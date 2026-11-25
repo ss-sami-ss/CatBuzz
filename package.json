@@ -21,12 +21,14 @@
     "db:migrate": "tsx src/server/db/migrate.ts",
     "db:seed": "tsx src/server/db/seed.ts",
     "test:db": "vitest run --config vitest.db.config.mts",
-    "realtime": "tsx --env-file=.env.local scripts/group-realtime.ts"
+    "realtime": "tsx --env-file=.env.local scripts/group-realtime.ts",
+    "worker": "tsx --env-file=.env.local scripts/notification-worker.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1176.0",
     "@base-ui/react": "1.9.0",
     "@fontsource-variable/vazirmatn": "5.3.0",
+    "bullmq": "6.7.10",
     "drizzle-orm": "0.45.4",
     "ioredis": "6.0.0",
     "maplibre-gl": "6.19.0",

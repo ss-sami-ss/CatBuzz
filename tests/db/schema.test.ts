@@ -1,3 +1,5 @@
+import { deliverOutboxEvent, enqueueDueEvents } from "@/server/jobs/outbox";
+import { createOutboxConsumer, createOutboxQueue, relayOutbox } from "@/server/jobs/queue";
 import { createScheduleHandlers } from "@/server/scheduling/handlers";
 import { createFundingHandlers } from "@/server/funding/handlers";
 import { once } from "node:events";
@@ -25,7 +27,7 @@ import { PublicMapItem } from "@/shared/contracts/map";
 import { createMapHandler } from "@/server/geo/map-handler";
 import { createDb } from "@/server/db/client";
 import { runMigrations } from "@/server/db/migrate";
-import { resetTestDb, TEST_URL } from "./test-env";
+import { resetTestDb, TEST_REDIS_URL, TEST_URL } from "./test-env";
 import * as s from "@/server/db/schema";
 import { seed } from "@/server/db/seed";
 
@@ -950,4 +952,75 @@ describe("Q12 schedule recurrence and edits", () => {
       .toEqual(["2026-03-08T14:00:00.000Z", "2026-03-09T14:00:00.000Z"]);
     expect((await (await make(stranger).occurrences(new Request(path + range))).json()).data).toEqual([]);
   });
+});
+
+describe("Q09 and Q13 persistent notification jobs", () => {
+  it("recovers after consumer restart, deduplicates inbox delivery and retains exhausted jobs", async () => {
+    const owner = await newUser("sample_job_owner");
+    const now = new Date("2026-03-01T12:00:00Z");
+    const policy = { reminderMinutes: 30, urgentEscalationMinutes: 30, escalationRecipients: [owner] };
+    const [cat] = await db.insert(s.cats).values({ createdBy: owner }).returning();
+    const [help] = await db.insert(s.helpRequests).values({
+      catId: cat!.id, reporterId: owner, needType: "sample", urgency: "critical",
+      createdAt: new Date("2026-03-01T10:00:00Z"),
+    }).returning();
+    const scheduledAt = new Date("2026-03-01T12:15:00Z");
+    const [schedule] = await db.insert(s.schedules).values({
+      targetKind: "cat", targetId: cat!.id, ownerId: owner, title: "Fictional reminder", recurrence: "once",
+      localTime: "12:15:00", startsOn: scheduledAt,
+    }).returning();
+    const [occurrence] = await db.insert(s.occurrences).values({
+      scheduleId: schedule!.id, scheduledAt, assigneeId: owner,
+    }).returning();
+    const [invalid] = await db.insert(s.outboxEvents).values({ type: "sample.unsupported", aggregateId: cat!.id }).returning();
+    await Promise.all([enqueueDueEvents(db, now, policy), enqueueDueEvents(db, now, policy)]);
+    const [reminder] = await db.select().from(s.outboxEvents).where(eq(s.outboxEvents.aggregateId, occurrence!.id));
+    const name = "catbuzz-qa-" + crypto.randomUUID();
+    let queue = createOutboxQueue(TEST_REDIS_URL, name);
+    let consumer: ReturnType<typeof createOutboxConsumer> | undefined;
+
+    try {
+      await queue.waitUntilReady();
+      await relayOutbox(db, queue, 350);
+      expect(await (await queue.getJob(reminder!.id))?.getState()).toBe("waiting");
+      await queue.close();
+
+      queue = createOutboxQueue(TEST_REDIS_URL, name);
+      await queue.waitUntilReady();
+      consumer = createOutboxConsumer(TEST_REDIS_URL, async (id, attempt) => {
+        if (id === reminder!.id && attempt === 1) {
+          await queue.pause();
+          throw new Error("Fictional transient failure");
+        }
+        await deliverOutboxEvent(db, id, attempt, now, policy);
+      }, name);
+      consumer.on("error", () => undefined);
+      await consumer.waitUntilReady();
+      await expect.poll(async () => (await queue.getJob(reminder!.id))?.attemptsMade, { timeout: 12_000, interval: 50 }).toBe(1);
+      await consumer.close();
+      consumer = createOutboxConsumer(TEST_REDIS_URL, (id, attempt) => deliverOutboxEvent(db, id, attempt, now, policy), name);
+      consumer.on("error", () => undefined);
+      await consumer.waitUntilReady();
+      await queue.resume();
+      await expect.poll(async () => {
+        const job = await queue.getJob(reminder!.id);
+        const state = await job?.getState();
+        return state === "failed" ? job?.failedReason : state;
+      }, { timeout: 6000 }).toBe("completed");
+      await expect.poll(async () => (await queue.getJob(invalid!.id))?.getState(), { timeout: 12_000 }).toBe("failed");
+      await relayOutbox(db, queue);
+      await deliverOutboxEvent(db, reminder!.id, 3, now, policy);
+      await enqueueDueEvents(db, now, policy);
+      const inbox = await db.select().from(s.notifications).where(eq(s.notifications.recipientId, owner));
+      expect(inbox.filter((row) => row.eventType === "occurrence.reminder")).toHaveLength(1);
+      expect(inbox.filter((row) => row.eventType === "help.escalated")).toHaveLength(1);
+      expect(await db.select().from(s.helpRequests).where(eq(s.helpRequests.id, help!.id))).toMatchObject([{ status: "open" }]);
+      expect(await db.select().from(s.outboxEvents).where(eq(s.outboxEvents.id, reminder!.id))).toMatchObject([{ status: "published", attempts: 2 }]);
+      expect(await db.select().from(s.outboxEvents).where(eq(s.outboxEvents.id, invalid!.id))).toMatchObject([{ status: "failed", attempts: 4 }]);
+    } finally {
+      await consumer?.close();
+      await queue.obliterate({ force: true });
+      await queue.close();
+    }
+  }, 25_000);
 });
