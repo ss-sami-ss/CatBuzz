@@ -121,7 +121,9 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | PATCH /schedules/{id}/future | مالک و version فعلی؛ جایگزینی نوبت‌های زمان‌بندی‌شده از زمان from و نگهداری سوابق قبلی |
 | GET /occurrences | بازهٔ from تا to حداکثر ۳۱ روز برای مالک یا مسئول نوبت |
 | PATCH /occurrences/{id} | status یا scheduledAt یا assigneeId به همراه version؛ ویرایش یک نوبت توسط مالک برنامه |
-| GET /notifications | کاربر جاری، cursor؛ mark-read مستقل از delivery |
+| GET /notifications | اعلان‌های حساب فعال، cursor محدود به حساب؛ دادهٔ خصوصی رویداد در پاسخ نیست |
+| PATCH /notifications/{id}/read | مالک اعلان؛ زمان نخستین خواندن ثابت می‌ماند |
+| GET/PUT /notifications/preferences | ساعات سکوت برای یادآوری به وقت تهران و رضایت اعلان فوری؛ وضعیت مجوز مرورگر از تنظیمات محلی مرورگر خوانده می‌شود |
 | POST /counseling-requests | درخواست خود فرد یا دعوت بدون انتشار اطلاعات شخص ثالث |
 | POST /counseling-requests/{id}/consents | subject احرازشده، purpose/version و انتخاب صریح |
 | POST /counseling-requests/{id}/revoke-consent | ابطال فوری و لغو jobهای تماس آینده |

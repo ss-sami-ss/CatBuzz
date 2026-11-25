@@ -1,3 +1,4 @@
+import { createNotificationHandlers } from "@/server/notifications/handlers";
 import { deliverOutboxEvent, enqueueDueEvents } from "@/server/jobs/outbox";
 import { createOutboxConsumer, createOutboxQueue, relayOutbox } from "@/server/jobs/queue";
 import { createScheduleHandlers } from "@/server/scheduling/handlers";
@@ -1023,4 +1024,58 @@ describe("Q09 and Q13 persistent notification jobs", () => {
       await queue.close();
     }
   }, 25_000);
+});
+
+describe("T27 notification inbox", () => {
+  it("scopes the inbox and cursor, preserves the first read time, and applies quiet hours", async () => {
+    const recipient = await newUser("sample_inbox_recipient");
+    const other = await newUser("sample_inbox_other");
+    const now = new Date("2026-03-04T12:00:00Z");
+    const handlers = (userId: string) => createNotificationHandlers(() => db,
+      async () => ({ userId, sessionId: userId, status: "active" }), () => "fictional-test-cursor-secret");
+    const url = "http://localhost/notifications";
+    const prefs = (quietStart: string | null, quietEnd: string | null) => handlers(recipient).savePreferences(new Request(url, {
+      method: "PUT", body: JSON.stringify({ urgent: false, quietStart, quietEnd }),
+    }));
+    expect((await prefs("23:00", null)).status).toBe(422);
+    expect((await prefs("14:00", "16:00")).status).toBe(200);
+    expect((await (await handlers(recipient).preferences(new Request(url))).json()).data)
+      .toEqual({ urgent: false, quietStart: "14:00", quietEnd: "16:00" });
+
+    const [cat] = await db.insert(s.cats).values({ createdBy: recipient }).returning();
+    const [schedule] = await db.insert(s.schedules).values({
+      targetKind: "cat", targetId: cat!.id, ownerId: recipient, title: "Sample quiet hours", timezone: "Asia/Tehran",
+      recurrence: "once", localTime: "15:45", startsOn: now,
+    }).returning();
+    const [row] = await db.insert(s.occurrences).values({
+      scheduleId: schedule!.id, scheduledAt: new Date("2026-03-04T12:15:00Z"), assigneeId: recipient,
+    }).returning();
+    const [help] = await db.insert(s.helpRequests).values({ catId: cat!.id, reporterId: recipient, urgency: "critical",
+      needType: "sample", createdAt: new Date("2026-03-04T09:00:00Z"),
+    }).returning();
+    const policy = { reminderMinutes: 30, urgentEscalationMinutes: 30, escalationRecipients: [recipient] };
+    await enqueueDueEvents(db, now, policy);
+    expect(await db.select().from(s.outboxEvents).where(eq(s.outboxEvents.aggregateId, row!.id))).toEqual([]);
+    const [escalation] = await db.select().from(s.outboxEvents).where(eq(s.outboxEvents.aggregateId, help!.id));
+    await deliverOutboxEvent(db, escalation!.id, 1, now, policy);
+    expect(await db.select().from(s.notifications).where(eq(s.notifications.recipientId, recipient))).toEqual([]);
+    await enqueueDueEvents(db, new Date("2026-03-04T12:30:00Z"), policy);
+    expect(await db.select().from(s.outboxEvents).where(eq(s.outboxEvents.aggregateId, row!.id))).toHaveLength(1);
+
+    const [first] = await db.insert(s.notifications).values([
+      { recipientId: recipient, eventType: "occurrence.reminder", dedupeKey: "sample-inbox-1", createdAt: now, payload: { hidden: "sensitive fixture" } },
+      { recipientId: recipient, eventType: "mission.created", dedupeKey: "sample-inbox-2", createdAt: now },
+    ]).returning();
+    const page = await (await handlers(recipient).list(new Request(url + "?limit=1"))).json();
+    expect(page.data).toHaveLength(1);
+    expect(page.data[0]).not.toHaveProperty("payload");
+    const urlWithCursor = url + "?cursor=" + encodeURIComponent(page.meta.nextCursor);
+    expect((await handlers(other).list(new Request(urlWithCursor))).status).toBe(422);
+    expect((await (await handlers(recipient).list(new Request(urlWithCursor))).json()).data).toHaveLength(1);
+    const params = { params: Promise.resolve({ id: first!.id }) };
+    expect((await handlers(other).read(new Request(url, { method: "PATCH" }), params)).status).toBe(404);
+    const read = () => handlers(recipient).read(new Request(url, { method: "PATCH" }), params);
+    const [firstRead, secondRead] = await Promise.all([read(), read()]);
+    expect((await firstRead.json()).data.readAt).toBe((await secondRead.json()).data.readAt);
+  });
 });

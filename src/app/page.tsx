@@ -11,7 +11,7 @@ export default function HomePage() {
         <nav aria-label="ناوبری اصلی" className={styles.nav}>
           <Link href="/cats">پروندهٔ گربه‌ها</Link>
           <Link href="/clinics">کلینیک‌ها</Link><Link href="/missions">مأموریت‌ها</Link>
-          <Link href="/groups">گروه‌ها</Link><Link href="/account">حساب کاربری</Link>
+          <Link href="/groups">گروه‌ها</Link><Link href="/calendar">تقویم</Link><Link href="/account">حساب کاربری</Link>
         </nav>
       </header>
       <section className={styles.hero} aria-labelledby="hero-title">

@@ -153,6 +153,7 @@ export function createScheduleHandlers(db: () => Db, session: (request: Request)
         id: occurrences.id, scheduleId: schedules.id, title: schedules.title, timezone: schedules.timezone,
         scheduledAt: occurrences.scheduledAt, status: occurrences.status, assigneeId: occurrences.assigneeId,
         completedAt: occurrences.completedAt, version: occurrences.version,
+        canComplete: sql<boolean>`${schedules.ownerId} = ${actor}::uuid`,
       }).from(occurrences).innerJoin(schedules, eq(schedules.id, occurrences.scheduleId)).where(and(
         or(eq(schedules.ownerId, actor), eq(occurrences.assigneeId, actor)),
         gte(occurrences.scheduledAt, from), lt(occurrences.scheduledAt, to),

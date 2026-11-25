@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, text, time, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, jsonb, pgTable, text, time, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, id, tstz, version } from "./_shared";
 import { deliveryStatus, notificationChannel, occurrenceStatus } from "./enums";
 import { users } from "./identity";
@@ -80,3 +80,13 @@ export const notificationDeliveries = pgTable(
     check("delivery_attempts_non_negative", sql`${t.attempts} >= 0`),
   ],
 );
+
+export const notificationPreferences = pgTable("notification_preferences", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  urgent: boolean().notNull().default(true),
+  quietStart: time(),
+  quietEnd: time(),
+}, (t) => [
+  check("notification_quiet_hours_pair", sql`(${t.quietStart} is null and ${t.quietEnd} is null) or
+    (${t.quietStart} is not null and ${t.quietEnd} is not null and ${t.quietStart} <> ${t.quietEnd})`),
+]);

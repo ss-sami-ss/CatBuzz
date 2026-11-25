@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { assignments, helpRequests, missions, notificationDeliveries, notifications, occurrences, outboxEvents, users } from "../db/schema";
+import { assignments, helpRequests, missions, notificationDeliveries, notificationPreferences, notifications, occurrences, outboxEvents, users } from "../db/schema";
 
 export type NotificationPolicy = {
   reminderMinutes: number;
@@ -16,8 +16,13 @@ export async function enqueueDueEvents(db: Db, now: Date, policy: NotificationPo
     insert into outbox_events (id, type, aggregate_id, event_version)
     select candidate.id, 'occurrence.reminder', o.id, o.version
     from occurrences o
+    left join notification_preferences p on p.user_id = o.assignee_id
+    cross join lateral (select (${now.toISOString()}::timestamptz at time zone 'Asia/Tehran')::time as local_time) clock
     cross join lateral (select md5('occurrence.reminder:' || o.id::text || ':' || o.version::text)::uuid as id) candidate
     where o.status = 'scheduled' and o.assignee_id is not null
+      and not coalesce(case when p.quiet_start < p.quiet_end
+        then clock.local_time >= p.quiet_start and clock.local_time < p.quiet_end
+        else clock.local_time >= p.quiet_start or clock.local_time < p.quiet_end end, false)
       and o.scheduled_at between ${reminderSince.toISOString()}::timestamptz and ${reminderUntil.toISOString()}::timestamptz
       and not exists (select 1 from outbox_events e where e.id = candidate.id)
     order by o.scheduled_at, o.id limit 100
@@ -80,7 +85,12 @@ export async function deliverOutboxEvent(db: Db, id: string, attempt: number, no
     const candidates = [...new Set(await recipients(tx, event, now, policy))];
     if (candidates.length) {
       const eligible = await tx.select({ id: users.id }).from(users)
-        .where(and(inArray(users.id, candidates), eq(users.status, "active"))).for("share");
+                .where(and(inArray(users.id, candidates), eq(users.status, "active"),
+          event.type === "help.escalated" || event.type === "help.reported" ? sql`not exists (
+            select 1 from ${notificationPreferences} where ${notificationPreferences.userId} = ${users.id}
+            and not ${notificationPreferences.urgent}
+          )` : undefined,
+        )).for("share");
       const rows = eligible.map(({ id: recipientId }) => ({
         recipientId, eventType: event.type, dedupeKey: event.id + ":" + recipientId,
         payload: { resourceId: event.aggregateId }, createdAt: now,
