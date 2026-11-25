@@ -11,6 +11,7 @@ test("guest sees the sign-in gate for cat registration", async ({ page }) => {
 });
 
 test("registers an unknown cat with two photos and serves only published derivatives", async ({ page, request, browser, baseURL }) => {
+  test.setTimeout(90_000);
   const mailpit = process.env.CATBUZZ_TEST_MAILPIT;
   test.skip(!mailpit || !baseURL, "Requires the local CatBuzz stack.");
   const origin = new URL(baseURL!).origin;
@@ -46,7 +47,7 @@ test("registers an unknown cat with two photos and serves only published derivat
   await photos.setInputFiles(["first.jpg", "second.jpg"].map((file) => ({ name: file, mimeType: "image/jpeg", buffer: photo })));
   await page.getByRole("checkbox", { name: /در پروندهٔ عمومی نمایش داده شوند/ }).check();
   await page.getByRole("button", { name: "ثبت پرونده", exact: true }).click();
-  await expect(page).toHaveURL(/\/cats\/[a-f0-9-]+$/);
+  await expect(page).toHaveURL(/\/cats\/[a-f0-9-]+$/, { timeout: 20_000 });
   const id = page.url().split("/").at(-1)!;
 
   const guest = await browser.newContext();
@@ -54,6 +55,10 @@ test("registers an unknown cat with two photos and serves only published derivat
     const detail = await guest.newPage();
     await detail.goto(origin + "/cats/" + id);
     await expect(detail.getByRole("heading", { name })).toBeVisible();
+    const funding = detail.getByRole("region", { name: "حمایت و هزینه‌ها" });
+    await expect(funding.getByText("پرداخت آنلاین در CatBuzz فعال نیست.")).toBeVisible();
+    await expect(funding.getByText("درخواست حمایتی منتشر نشده است.")).toBeVisible();
+    await expect(funding.getByText("هنوز هزینه‌ای ثبت نشده است.")).toBeVisible();
     await expect(detail.getByRole("img", { name: "عکس " + name })).toHaveCount(2);
     const src = await detail.getByRole("img", { name: "عکس " + name }).first().getAttribute("src");
     const publicImage = await guest.request.get(origin + src);

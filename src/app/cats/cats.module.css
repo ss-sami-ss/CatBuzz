@@ -22,3 +22,4 @@
 .photo { display: block; inline-size: 100%; block-size: auto; max-block-size: 28rem; aspect-ratio: 4 / 3; object-fit: contain; background: var(--color-surface-muted); border-radius: var(--radius-lg); }
 .error { color: var(--color-urgent); }
 .muted { color: var(--color-muted); }
+.fundingList { display: grid; gap: var(--space-3); padding: 0; list-style: none; overflow-wrap: anywhere; }

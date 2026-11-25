@@ -1,3 +1,5 @@
+import { OccurrenceQuery, OccurrenceUpdate, ReplaceSchedule, ScheduleInput } from "@/shared/contracts/schedules";
+import { ExpenseInput, FundraiserInput, FundraiserReceipt, FundingReceipt, FundingReview, FundingTarget, PublicExpense, PublicFundraiser } from "@/shared/contracts/funding";
 import { z } from "zod";
 import { AuthChallengeRequest, AuthChallengeResponse, AuthVerifyRequest } from "@/shared/contracts/auth";
 import { CareLogReceipt, CareLogRequest, ConfirmHealthRequest, HealthConfirmation, HealthReportReceipt, HealthReportRequest, PrivateCareLog, PrivateHealthRecord, PublicHealthRecord } from "@/shared/contracts/care";
@@ -32,8 +34,8 @@ function toSchema(schema: z.ZodType, io: "input" | "output"): JsonSchema {
   return json;
 }
 
-const REQUESTS = { CreateGroupInput, SendGroupMessage, GroupReviewInput, CreateMissionInput, MissionAcceptanceInput, MissionUpdateInput, HelpRequestInput, TriageInput, ResolveHelpInput, MergeDecision, MergeRequest, CareLogRequest, ConfirmHealthRequest, HealthReportRequest, UploadIntentRequest, ArchiveRequest, UpdateCatRequest, CreateSightingRequest, ChangeCaretakerRequest, ChangeMembershipRequest, CreateColonyRequest, UpdateColonyRequest, CredentialReviewRequest, AuthChallengeRequest, AuthVerifyRequest, UpdateMeRequest, PutCapabilitiesRequest, CreateCatRequest, CreatePlacementRequest, PlacementDecisionRequest };
-const RESPONSES = { GroupDetail, GroupDto, GroupMessage, GroupMemberEntry, GroupMembershipDto, AcceptanceDto, MissionDto, MissionListItem, HelpReportDto, PublicClinic, MergeDecisionReceipt, MergeReceipt, MergeReviewEntry, SimilarCat, CareLogReceipt, HealthConfirmation, HealthReportReceipt, PrivateCareLog, PrivateHealthRecord, PublicHealthRecord, ReadyImageDto, SignedImageDto, UploadIntentDto, PublicCatDetail, PublicColony, SightingReceipt, AuthChallengeResponse, MeDto, CapabilitiesDto, CredentialStatusDto, PublicUserSummary, PublicCatSummary, PublicMapItem, PublicCaregiverSummary, ErrorEnvelope };
+const REQUESTS = { OccurrenceUpdate, ReplaceSchedule, ScheduleInput, ExpenseInput, FundraiserInput, FundingReview, CreateGroupInput, SendGroupMessage, GroupReviewInput, CreateMissionInput, MissionAcceptanceInput, MissionUpdateInput, HelpRequestInput, TriageInput, ResolveHelpInput, MergeDecision, MergeRequest, CareLogRequest, ConfirmHealthRequest, HealthReportRequest, UploadIntentRequest, ArchiveRequest, UpdateCatRequest, CreateSightingRequest, ChangeCaretakerRequest, ChangeMembershipRequest, CreateColonyRequest, UpdateColonyRequest, CredentialReviewRequest, AuthChallengeRequest, AuthVerifyRequest, UpdateMeRequest, PutCapabilitiesRequest, CreateCatRequest, CreatePlacementRequest, PlacementDecisionRequest };
+const RESPONSES = { FundraiserReceipt, FundingReceipt, PublicExpense, PublicFundraiser, GroupDetail, GroupDto, GroupMessage, GroupMemberEntry, GroupMembershipDto, AcceptanceDto, MissionDto, MissionListItem, HelpReportDto, PublicClinic, MergeDecisionReceipt, MergeReceipt, MergeReviewEntry, SimilarCat, CareLogReceipt, HealthConfirmation, HealthReportReceipt, PrivateCareLog, PrivateHealthRecord, PublicHealthRecord, ReadyImageDto, SignedImageDto, UploadIntentDto, PublicCatDetail, PublicColony, SightingReceipt, AuthChallengeResponse, MeDto, CapabilitiesDto, CredentialStatusDto, PublicUserSummary, PublicCatSummary, PublicMapItem, PublicCaregiverSummary, ErrorEnvelope };
 
 type Operation = {
   method: "get" | "post" | "put" | "patch" | "delete";
@@ -114,6 +116,19 @@ const OPERATIONS: Operation[] = [
   { method: "post", path: "/groups/{id}/membership-requests/review", summary: "تصمیم عضویت و نقش", task: "T21", auth: true, body: "GroupReviewInput", success: { status: 200, data: "GroupMembershipDto" }, errors: [401, 403, 404, 409, 422] },
   { method: "delete", path: "/groups/{id}/membership", summary: "خروج یا پس گرفتن درخواست ورود", task: "T21", auth: true, success: { status: 200, data: "GroupMembershipDto" }, errors: [401, 403, 404, 409] },
   { method: "get", path: "/caregivers", summary: "جست‌وجوی نگهدارنده", task: "T28", auth: false, query: CaregiverListQuery, success: { status: 200, data: "PublicCaregiverSummary", list: true }, errors: [422] },
+  { method: "get", path: "/funding-reviews", summary: "صف بازبینی مالی", task: "T23", auth: true, success: { status: 200 }, errors: [401, 403] },
+  { method: "get", path: "/fundraisers", summary: "درخواست‌های حمایت منتشرشده", task: "T23", auth: false, query: FundingTarget, success: { status: 200, data: "PublicFundraiser", list: true }, errors: [404, 422] },
+  { method: "post", path: "/fundraisers", summary: "ثبت درخواست حمایت در انتظار بررسی", task: "T23", auth: true, body: "FundraiserInput", idempotent: true, success: { status: 201, data: "FundraiserReceipt" }, errors: [400, 401, 403, 404, 409, 422] },
+  { method: "post", path: "/fundraisers/{id}/reviews", summary: "بررسی مستقل درخواست حمایت", task: "T23", auth: true, body: "FundingReview", success: { status: 200, data: "FundraiserReceipt" }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/expenses", summary: "فهرست عمومی هزینه‌ها", task: "T23", auth: false, query: FundingTarget, success: { status: 200, data: "PublicExpense", list: true }, errors: [404, 422] },
+  { method: "post", path: "/expenses", summary: "ثبت هزینهٔ بیرون از درگاه", task: "T23", auth: true, body: "ExpenseInput", idempotent: true, success: { status: 201, data: "FundingReceipt" }, errors: [400, 401, 403, 404, 409, 422] },
+  { method: "post", path: "/expenses/{id}/reviews", summary: "بررسی مستقل هزینه", task: "T23", auth: true, body: "FundingReview", success: { status: 200, data: "FundingReceipt" }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/expenses/{id}/invoice", summary: "خواندن فاکتور عمومی یا نسخهٔ خصوصی مجاز", task: "T23", auth: false, success: { status: 200, jpeg: true }, errors: [401, 403, 404, 503] },
+  { method: "get", path: "/schedules", summary: "برنامه‌های حساب جاری", task: "T25", auth: true, success: { status: 200 }, errors: [401, 403] },
+  { method: "post", path: "/schedules", summary: "ساخت برنامه و نوبت‌ها", task: "T25", auth: true, body: "ScheduleInput", idempotent: true, success: { status: 201 }, errors: [400, 401, 403, 404, 409, 422] },
+  { method: "patch", path: "/schedules/{id}/future", summary: "تغییر نوبت‌های آینده", task: "T25", auth: true, body: "ReplaceSchedule", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/occurrences", summary: "نوبت‌های مجاز در بازه", task: "T25", auth: true, query: OccurrenceQuery, success: { status: 200 }, errors: [401, 403, 422] },
+  { method: "patch", path: "/occurrences/{id}", summary: "ویرایش یک نوبت", task: "T25", auth: true, body: "OccurrenceUpdate", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
   { method: "post", path: "/placement-requests", summary: "درخواست نگهداری", task: "T28", auth: true, body: "CreatePlacementRequest", idempotent: true, success: { status: 201 }, errors: [401, 403, 409, 422] },
   { method: "post", path: "/placement-requests/{id}/decision", summary: "پذیرش یا رد درخواست", task: "T28", auth: true, body: "PlacementDecisionRequest", idempotent: true, success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
 ];

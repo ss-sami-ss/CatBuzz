@@ -77,13 +77,16 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | GET /uploads/{id}/access | مالک عکس آماده؛ URL دانلود امضاشده با اعتبار ۵ دقیقه |
 | GET /public-images/{id} | JPEG پاک‌سازی‌شده با رضایت انتشار و اتصال به پروندهٔ خیابانی فعال؛ no-store |
 | GET /uploads/{id}/content | مالک و token دانلود؛ فقط JPEG پاک‌سازی‌شده، private/no-store |
-| GET/POST /fundraisers | هدف، currency و recipient؛ کنترل انتشار مالی |
+| GET/POST /fundraisers | GET با targetKind و targetId فقط درخواست منتشرشده؛ POST با Idempotency-Key در انتظار بررسی. checkoutAvailable در هر دو پاسخ false است |
+| GET /funding-reviews | صف درخواست و هزینهٔ در انتظار بررسی برای بازبین فعال مالی |
+| POST /fundraisers/{id}/reviews | پذیرش یا رد با reason توسط بازبین مستقل |
 | POST /fundraisers/{id}/checkout | amountMinor و Idempotency-Key؛ ایجاد پرداخت pending |
 | POST /payments/webhooks/{provider} | raw body، امضا و event id؛ session کاربر لازم نیست |
 | GET /payments/{id} | مالک/مالی؛ وضعیت سرور |
 | POST /payments/{id}/refund-requests | دلیل و مبلغ؛ policy و سقف قابل‌بازپرداخت |
-| GET/POST /expenses | هدف و مبلغ و سند؛ نسخهٔ عمومی پالایش‌شده |
-| POST /expenses/{id}/reviews | reviewer مستقل، نتیجه و reason |
+| GET/POST /expenses | GET بر اساس هدف؛ POST با Idempotency-Key، مبلغ و تصویر خصوصی یا توضیح نبود سند |
+| POST /expenses/{id}/reviews | بازبین مستقل، نتیجه و reason |
+| GET /expenses/{id}/invoice | نسخهٔ عمومی پوشانده‌شده پس از تأیید؛ original=true یا preview=true فقط برای ثبت‌کننده یا بازبین مجاز |
 | GET/POST /posts | feed cursor، mediaIds و target اختیاری |
 | PUT/DELETE /posts/{id}/reaction | یک واکنش کاربر؛ تکرار درخواست بی‌اثر |
 | GET/POST /posts/{id}/comments | متن محدود، author و moderation |
@@ -114,8 +117,10 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | POST /placements/{id}/end | outcome (returned/adopted/transferred/terminated_early)، version؛ adopted با claim باز 409 |
 | POST /placements/{id}/reviews | فقط طرفین پس از ended، یک بار تا 14 روز؛ انتشار کور |
 | POST /admin/caregiver-profiles/{id}/decisions | ناظر دارای scope؛ publish/reject/suspend برای کنترل محتوا، reason و audit |
-| GET/POST /schedules | recurrence، timezone، localTime و target |
-| PATCH /occurrences/{id} | status، assignee و version؛ مستقل از کل سری |
+| GET/POST /schedules | برنامه‌های حساب فعال؛ POST با Idempotency-Key و روز آغاز، ساعت محلی و timezone از IANA. برای recurrence روزانه و هفتگی تاریخ پایان حداکثر تا ۳۶۵ روز بعد لازم است |
+| PATCH /schedules/{id}/future | مالک و version فعلی؛ جایگزینی نوبت‌های زمان‌بندی‌شده از زمان from و نگهداری سوابق قبلی |
+| GET /occurrences | بازهٔ from تا to حداکثر ۳۱ روز برای مالک یا مسئول نوبت |
+| PATCH /occurrences/{id} | status یا scheduledAt یا assigneeId به همراه version؛ ویرایش یک نوبت توسط مالک برنامه |
 | GET /notifications | کاربر جاری، cursor؛ mark-read مستقل از delivery |
 | POST /counseling-requests | درخواست خود فرد یا دعوت بدون انتشار اطلاعات شخص ثالث |
 | POST /counseling-requests/{id}/consents | subject احرازشده، purpose/version و انتخاب صریح |

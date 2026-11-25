@@ -1,9 +1,9 @@
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { CatListQuery, CreateCatRequest, CreateSightingRequest, PublicCatSummary, UpdateCatRequest } from "@/shared/contracts/cats";
 import { IsoDateTime, Uuid } from "@/shared/contracts/common";
 import type { Db } from "../db/client";
-import { auditLogs, catMedia, catNames, cats, helpEvidence, media, missionUpdates, sightings } from "../db/schema";
+import { auditLogs, catMedia, catNames, cats, expenses, helpEvidence, media, missionUpdates, sightings } from "../db/schema";
 import { publicCellCenter, publicCellId } from "../geo/public-cell";
 import { ApiError } from "../http/api-error";
 import { decodeCursor, encodeCursor } from "../http/cursor";
@@ -112,6 +112,10 @@ export async function createCat(db: Db, actorId: string, input: z.output<typeof 
         sql`${media.mime} like 'image/%'`,
 
       )).orderBy(media.id).for("update");
+      const invoice = await tx.select({ id: expenses.id }).from(expenses).where(or(
+        inArray(expenses.originalInvoiceMediaId, mediaIds), inArray(expenses.redactedInvoiceMediaId, mediaIds),
+      )).limit(1);
+      if (invoice.length) throw new ApiError("FORBIDDEN");
       const attached = await tx.select({ id: catMedia.mediaId }).from(catMedia).where(inArray(catMedia.mediaId, mediaIds)).limit(1);
       const evidence = await tx.select({ id: helpEvidence.mediaId }).from(helpEvidence).where(inArray(helpEvidence.mediaId, mediaIds)).limit(1);
       const missionEvidence = await tx.select({ id: missionUpdates.id }).from(missionUpdates)

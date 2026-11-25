@@ -1,3 +1,5 @@
+import { createScheduleHandlers } from "@/server/scheduling/handlers";
+import { createFundingHandlers } from "@/server/funding/handlers";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { WebSocket } from "ws";
@@ -805,5 +807,147 @@ describe("community membership", () => {
     expect((await handler.requests(req(admin, undefined, "GET"), ctx(group.id))).status).toBe(403);
     const rows = await db.select().from(s.groupMemberships).where(eq(s.groupMemberships.groupId, group.id));
     expect(rows).toEqual(expect.arrayContaining([expect.objectContaining({ userId: admin, status: "left" }), expect.objectContaining({ userId: member, role: "admin", status: "active" })]));
+  });
+});
+
+describe("T23 finance and Q19 invoice access", () => {
+  it("publishes funding only after independent review and never exposes checkout", async () => {
+    const owner = await newUser("sample_fundraiser_owner");
+    const reviewer = await newUser("sample_fundraiser_reviewer");
+    const [cat] = await db.insert(s.cats).values({ createdBy: owner }).returning();
+    const make = (userId: string) => createFundingHandlers({
+      db: () => db, session: async () => ({ userId, sessionId: userId, status: "active" }),
+      reviewer: () => true, readImage: async () => null, now: () => new Date(),
+    });
+    const url = "http://localhost/fundraisers";
+    const target = { targetKind: "cat", targetId: cat!.id };
+    const list = () => make(owner).fundraisers(new Request(url + "?" + new URLSearchParams(target)));
+    const post = (body: object) => new Request(url, {
+      method: "POST", headers: { "Idempotency-Key": "sample-fundraiser-1" }, body: JSON.stringify(body),
+    });
+    const submitted = await make(owner).createFundraiser(post({
+      ...target, title: "Fictional fundraiser", goalMinor: 1000, currency: "IRR",
+      recipientDescription: "Fictional recipient", excessPolicy: "No collection through CatBuzz",
+    }));
+    expect(submitted.status).toBe(201);
+    const { data: receipt } = await submitted.json();
+    expect(receipt).toMatchObject({ status: "pending_review", checkoutAvailable: false });
+    expect((await (await list()).json()).data).toEqual([]);
+    const route = { params: Promise.resolve({ id: receipt.id }) };
+    const review = () => post({ decision: "approve", reason: "Fictional request reviewed" });
+    expect((await make(owner).reviewFundraiser(review(), route)).status).toBe(403);
+    const results = await Promise.all([make(reviewer).reviewFundraiser(review(), route), make(reviewer).reviewFundraiser(review(), route)]);
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect((await (await list()).json()).data).toMatchObject([{ id: receipt.id, status: "published", checkoutAvailable: false }]);
+  });
+  it("deduplicates concurrent expenses and exposes only the independently approved redacted invoice", async () => {
+    const payer = await newUser("sample_invoice_payer");
+    const reviewer = await newUser("sample_invoice_reviewer");
+    const other = await newUser("sample_invoice_other");
+    const now = new Date("2026-02-01T00:00:00Z");
+    const [cat] = await db.insert(s.cats).values({ createdBy: payer }).returning();
+    const store = getMediaStorage();
+    const prefix = "sample/invoice/" + crypto.randomUUID();
+    const originalKey = prefix + "/original";
+    const redactedKey = prefix + "/redacted";
+    const originalJpeg = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#151515" } }).jpeg().toBuffer();
+    const redactedJpeg = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#efefef" } }).jpeg().toBuffer();
+    try {
+      await Promise.all([store.write(originalKey, originalJpeg, "image/jpeg"), store.write(redactedKey, redactedJpeg, "image/jpeg")]);
+      const [original, redacted] = await db.insert(s.media).values([
+        { ownerId: payer, mime: "image/jpeg", sizeBytes: originalJpeg.length, storageKey: originalKey, status: "ready" },
+        { ownerId: payer, mime: "image/jpeg", sizeBytes: redactedJpeg.length, storageKey: redactedKey, status: "ready" },
+      ]).returning();
+      const make = (userId: string) => createFundingHandlers({
+        db: () => db,
+        session: async () => ({ userId, sessionId: userId, status: "active" }),
+        reviewer: (id) => id === reviewer || id === payer,
+        readImage: (key, max) => store.read(key, max),
+        now: () => now,
+      });
+      const url = "http://localhost/expenses";
+      const target = { targetKind: "cat", targetId: cat!.id };
+      const create = (amountMinor = 5000) => new Request(url, {
+        method: "POST", headers: { "Idempotency-Key": "sample-expense-1" },
+        body: JSON.stringify({ ...target, amountMinor, currency: "IRR", category: "food",
+          incurredAt: now.toISOString(), originalInvoiceMediaId: original!.id, redactedInvoiceMediaId: redacted!.id }),
+      });
+      const responses = await Promise.all([make(payer).createExpense(create()), make(payer).createExpense(create())]);
+      expect(responses.map((response) => response.status)).toEqual([201, 201]);
+      const payloads = await Promise.all(responses.map((response) => response.json()));
+      expect(payloads[0]!.data).toEqual(payloads[1]!.data);
+      const id = payloads[0]!.data.id as string;
+      expect((await make(payer).createExpense(create(6000))).status).toBe(409);
+      const route = { params: Promise.resolve({ id }) };
+      const originalRequest = new Request(url + "?original=true");
+      const preview = new Request(url + "?preview=true");
+      expect((await make(other).invoice(originalRequest, route)).status).toBe(403);
+      expect((await make(other).invoice(preview, route)).status).toBe(403);
+      expect((await make(other).invoice(new Request(url), route)).status).toBe(404);
+      const review = () => new Request(url, { method: "POST", body: JSON.stringify({ decision: "approve", reason: "Redaction reviewed" }) });
+      expect((await make(payer).reviewExpense(review(), route)).status).toBe(403);
+      expect((await make(reviewer).reviewExpense(review(), route)).status).toBe(200);
+      const publicInvoice = await make(other).invoice(new Request(url), route);
+      expect(new Uint8Array(await publicInvoice.arrayBuffer())).toEqual(new Uint8Array(redactedJpeg));
+      expect(new Uint8Array(await (await make(payer).invoice(originalRequest, route)).arrayBuffer())).toEqual(new Uint8Array(originalJpeg));
+      const list = await make(other).expenses(new Request(url + "?" + new URLSearchParams(target)));
+      const { data } = await list.json();
+      expect(data).toMatchObject([{ invoiceUrl: "/api/v1/expenses/" + id + "/invoice", reviewStatus: "approved" }]);
+      expect(JSON.stringify(data)).not.toContain(original!.id);
+      expect(JSON.stringify(data)).not.toContain(payer);
+    } finally {
+      await Promise.all([store.remove(originalKey), store.remove(redactedKey)]);
+    }
+  });
+});
+
+describe("Q12 schedule recurrence and edits", () => {
+  it("keeps local wall time across DST, rejects duplicate slots, and preserves completed history", async () => {
+    const owner = await newUser("sample_schedule_owner");
+    const stranger = await newUser("sample_schedule_stranger");
+    const [cat] = await db.insert(s.cats).values({ createdBy: owner }).returning();
+    let current = new Date("2026-03-06T00:00:00Z");
+    const make = (userId: string) => createScheduleHandlers(() => db,
+      async () => ({ userId, sessionId: userId, status: "active" }), () => current);
+    const ownerApi = make(owner);
+    const path = "http://localhost/api/v1/schedules";
+    const request = (method: string, body: unknown) => new Request(path, {
+      method, body: JSON.stringify(body), headers: { "Idempotency-Key": "sample-schedule-1" },
+    });
+    const params = (id: string) => ({ params: Promise.resolve({ id }) });
+    const input = {
+      title: "Sample care plan", timezone: "America/New_York", recurrence: "daily", localTime: "09:00",
+      startDate: "2026-03-07", endDate: "2026-03-09",
+    };
+    const { data } = await (await ownerApi.create(request("POST", { ...input, targetKind: "cat", targetId: cat!.id }))).json();
+    expect(data.occurrences.map((row: { scheduledAt: string }) => row.scheduledAt)).toEqual([
+      "2026-03-07T14:00:00.000Z", "2026-03-08T13:00:00.000Z", "2026-03-09T13:00:00.000Z",
+    ]);
+    const replay = await ownerApi.create(request("POST", { ...input, targetKind: "cat", targetId: cat!.id }));
+    expect((await replay.json()).data).toEqual(data);
+    const [first, second, third] = data.occurrences;
+    expect((await make(stranger).update(request("PATCH", { version: 0, status: "cancelled" }), params(first.id))).status).toBe(404);
+    expect((await ownerApi.update(request("PATCH", { version: 0, scheduledAt: third.scheduledAt }), params(second.id))).status).toBe(409);
+    current = new Date("2026-03-07T15:00:00Z");
+    expect((await ownerApi.update(request("PATCH", { version: 0, status: "done" }), params(first.id))).status).toBe(200);
+    const replace = () => ownerApi.replace(request("PATCH", {
+      ...input, version: 0, from: second.scheduledAt, startDate: "2026-03-08", localTime: "10:00",
+    }), params(data.schedule.id));
+    const both = await Promise.all([replace(), replace()]);
+    expect(both.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect((await ownerApi.replace(request("PATCH", {
+      ...input, version: 1, from: current.toISOString(), startDate: "2026-03-08",
+    }), params(data.schedule.id))).status).toBe(409);
+    const old = await db.select().from(s.occurrences).where(eq(s.occurrences.scheduleId, data.schedule.id));
+    expect(old).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: first.id, status: "done", completedAt: current }),
+      expect.objectContaining({ id: second.id, status: "cancelled" }),
+      expect.objectContaining({ id: third.id, status: "cancelled" }),
+    ]));
+    const range = "?from=2026-03-07T00:00:00Z&to=2026-03-10T00:00:00Z";
+    const { data: listed } = await (await ownerApi.occurrences(new Request(path + range))).json();
+    expect(listed.filter((row: { status: string }) => row.status === "scheduled").map((row: { scheduledAt: string }) => row.scheduledAt))
+      .toEqual(["2026-03-08T14:00:00.000Z", "2026-03-09T14:00:00.000Z"]);
+    expect((await (await make(stranger).occurrences(new Request(path + range))).json()).data).toEqual([]);
   });
 });

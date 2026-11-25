@@ -8,6 +8,7 @@ import { ApiError } from "@/server/http/api-error";
 import { needLabels } from "../../home/discovery";
 import { ageLabels, dateFormat, sexLabels } from "../labels";
 import styles from "../cats.module.css";
+import { FundingPanel } from "./funding-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,7 @@ export default async function CatPage({ params }: { params: Promise<{ id: string
         <dt>مراقبت</dt><dd>{cat.careStatus === "has_caretaker" ? "دارای مراقب" : "نامشخص"}</dd>
         {cat.needs.length > 0 && <><dt>نیازها</dt><dd>{cat.needs.map((item) => needLabels[item]).join("، ")}</dd></>}
       </dl>
+      <FundingPanel catId={cat.id} />
     </article>
   );
 }
