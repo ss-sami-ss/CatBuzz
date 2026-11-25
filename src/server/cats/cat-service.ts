@@ -71,6 +71,14 @@ export async function listCats(db: ReadDb, query: z.output<typeof CatListQuery>,
   };
 }
 
+export async function getPublicCanonicalCatId(db: ReadDb, id: string) {
+  const [alias] = await db.select({ canonicalId: cats.canonicalCatId }).from(cats)
+    .where(and(eq(cats.id, id), eq(cats.lifecycle, "merged"), eq(cats.custody, "street"), isNull(cats.archivedAt)));
+  if (!alias?.canonicalId) return null;
+  const [canonical] = await db.select({ id: cats.id }).from(cats).where(and(publicFilter, eq(cats.id, alias.canonicalId)));
+  return canonical?.id ?? null;
+}
+
 export async function getCat(db: ReadDb, id: string) {
   const [row] = await db.select(fields).from(cats).where(and(publicFilter, eq(cats.id, id)));
   if (!row) throw new ApiError("NOT_FOUND");

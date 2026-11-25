@@ -1,0 +1,68 @@
+import { randomUUID } from "node:crypto";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+
+async function signUp(page: Page, request: APIRequestContext, mailpit: string) {
+  const email = randomUUID() + "@example.test";
+  const started = await page.request.post("/api/v1/auth/challenges", {
+    data: { contact: { kind: "email", value: email }, purpose: "sign_up" },
+  });
+  expect(started.status()).toBe(201);
+  const { data: challenge } = await started.json();
+  let code: string | undefined;
+  await expect.poll(async () => {
+    const response = await request.get(mailpit + "/api/v1/search", { params: { query: "to:" + email } });
+    if (response.ok()) {
+      const body = await response.json() as { messages?: { Subject: string }[] };
+      code = body.messages?.[0]?.Subject.match(/\b\d{6}\b/)?.[0];
+    }
+    return code;
+  }).toBeTruthy();
+  expect((await page.request.post("/api/v1/auth/verify", { data: { challengeId: challenge.challengeId, code } })).status()).toBe(200);
+}
+
+test("groups directory is accessible from the home navigation", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "گروه‌ها", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "گروه‌ها" })).toBeVisible();
+  await expect(page.getByLabel("محدودهٔ گروه")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("two signed-in users exchange messages and revocation clears the room", async ({ page, browser, request, baseURL }) => {
+  const mailpit = process.env.CATBUZZ_TEST_MAILPIT;
+  test.skip(!mailpit || !baseURL, "Requires the local CatBuzz and Mailpit stack.");
+  test.setTimeout(60_000);
+  const ready = expect.configure({ timeout: 15_000 });
+  const origin = new URL(baseURL!).origin;
+  const name = "گروه آزمایشی " + randomUUID().slice(0, 8);
+  const memberContext = await browser.newContext({ baseURL: origin, viewport: page.viewportSize() ?? undefined });
+  const memberPage = await memberContext.newPage();
+  try {
+    await signUp(page, request, mailpit!);
+    await signUp(memberPage, request, mailpit!);
+
+    await page.goto("/groups");
+    await page.getByLabel("نام گروه").fill(name);
+    await page.getByRole("button", { name: "ایجاد گروه" }).click();
+    await ready(page.getByRole("heading", { name })).toBeVisible();
+    const groupUrl = page.url();
+
+    await memberPage.goto(groupUrl);
+    await memberPage.getByRole("button", { name: "عضویت در گروه", exact: true }).click();
+    await ready(memberPage.getByText("متصل", { exact: true })).toBeVisible();
+    await memberPage.getByLabel("پیام شما").fill("پیام ساختگی برای آزمون گروه");
+    await memberPage.getByRole("button", { name: "ارسال پیام" }).click();
+    await expect(page.getByRole("log").getByText("پیام ساختگی برای آزمون گروه")).toBeVisible();
+    await expect(memberPage.getByRole("log").getByText("پیام ساختگی برای آزمون گروه")).toHaveCount(1);
+    expect(await memberPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    await page.reload();
+    await expect(page.getByRole("button", { name: "حذف عضو" })).toBeVisible();
+    page.once("dialog", (dialog) => void dialog.accept());
+    await page.getByRole("button", { name: "حذف عضو" }).click();
+    await expect(memberPage.getByRole("log")).toHaveCount(0);
+    await expect(memberPage.getByRole("button", { name: "عضویت در گروه", exact: true })).toBeVisible();
+  } finally {
+    await memberContext.close();
+  }
+});

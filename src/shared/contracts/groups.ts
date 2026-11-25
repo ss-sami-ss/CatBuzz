@@ -19,6 +19,7 @@ export const GroupMembershipDto = z.object({
   id: Uuid, role: z.enum(["member", "moderator", "admin"]),
   status: z.enum(["requested", "active", "left", "removed", "rejected"]),
 }).meta({ id: "GroupMembershipDto" });
+export const GroupDetail = z.object({ group: GroupDto, membership: GroupMembershipDto.nullable() }).meta({ id: "GroupDetail" });
 export const GroupMemberEntry = GroupMembershipDto.extend({ username: z.string().nullable() }).meta({ id: "GroupMemberEntry" });
 export const GroupReviewInput = z.strictObject({
   membershipId: Uuid, action: z.enum(["approve", "reject", "remove", "promote", "demote", "transfer_admin"]),

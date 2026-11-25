@@ -9,6 +9,8 @@ import { groupMemberships as members, groups, users } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { ok, parseJson, parseQuery, withApi } from "../http/respond";
 
+import { notifyGroupChanged } from "./realtime-signal";
+
 type Params = { id: string };
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const fields = { id: groups.id, name: groups.name, description: groups.description, scope: groups.scope,
@@ -42,6 +44,19 @@ export function createGroupHandlers(db: () => Db, session: (request: Request) =>
         query.scope ? eq(groups.scope, query.scope) : undefined,
         query.areaCellId ? eq(groups.areaCellId, query.areaCellId) : undefined,
       )).orderBy(desc(groups.createdAt), desc(groups.id)).limit(50));
+    }),
+    detail: withApi<Params>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = idFrom(ctx.params.id);
+      return db().transaction(async (tx) => {
+        const [group] = await tx.select(fields).from(groups).where(eq(groups.id, id)).for("share");
+        if (!group) throw new ApiError("NOT_FOUND");
+        const [membership] = await tx.select(membershipFields).from(members).where(and(
+          eq(members.groupId, id), eq(members.userId, actor), live,
+        ));
+        if (group.visibility === "hidden" && membership?.status !== "active") throw new ApiError("NOT_FOUND");
+        return ok(ctx, { group, membership: membership ?? null });
+      });
     }),
     create: withApi(async (request, ctx) => {
       const actor = await active(request);
@@ -81,6 +96,7 @@ export function createGroupHandlers(db: () => Db, session: (request: Request) =>
         if (member.role === "admin") throw new ApiError("CONFLICT", { message: "ابتدا مدیریت گروه را واگذار کنید." });
         const [updated] = await tx.update(members).set({ status: "left", leftAt: clock() })
           .where(eq(members.id, member.id)).returning(membershipFields);
+        await notifyGroupChanged(tx, id);
         return updated;
       }));
     }),
@@ -123,6 +139,7 @@ export function createGroupHandlers(db: () => Db, session: (request: Request) =>
           input.action === "remove" ? { status: "removed" as const, leftAt: now } :
           { role: input.action === "promote" ? "moderator" as const : "member" as const };
         const [updated] = await tx.update(members).set(changes).where(eq(members.id, member.id)).returning(membershipFields);
+        await notifyGroupChanged(tx, id);
         return updated;
       }));
     }),

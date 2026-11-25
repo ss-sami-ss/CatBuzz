@@ -7,7 +7,7 @@ import { getDb, type Db } from "../db/client";
 import { serverEnv } from "../env";
 import { ApiError } from "../http/api-error";
 import { noContent, ok, parseJson, parseQuery, withApi } from "../http/respond";
-import { addSighting, archiveCat, createCat, getCat, listCats, updateCat } from "./cat-service";
+import { addSighting, archiveCat, createCat, getCat, getPublicCanonicalCatId, listCats, updateCat } from "./cat-service";
 import { archiveColony, changeCaretaker, changeMembership, createColony, getColony, listColonies, updateColony } from "./colony-service";
 
 type IdParams = { id: string };
@@ -41,7 +41,15 @@ export function createCatHandlers(deps: Dependencies) {
       const input = await parseJson(request, CreateCatRequest);
       return ok(ctx, await createCat(deps.db(), actorId, input, deps.now()), { status: 201 });
     }),
-    get: withApi<IdParams>(async (_request, ctx) => ok(ctx, await getCat(deps.db(), idFrom(ctx.params)))),
+    get: withApi<IdParams>(async (_request, ctx) => {
+      const db = deps.db();
+      const id = idFrom(ctx.params);
+      const canonicalId = await getPublicCanonicalCatId(db, id);
+      if (canonicalId) return new Response(null, { status: 307, headers: {
+        Location: "/api/v1/cats/" + canonicalId, "Cache-Control": "no-store", "x-request-id": ctx.requestId,
+      } });
+      return ok(ctx, await getCat(db, id));
+    }),
     update: withApi<IdParams>(async (request, ctx) => {
       const actorId = await requireActive(request);
       const input = await parseJson(request, UpdateCatRequest);

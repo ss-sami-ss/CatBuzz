@@ -1,3 +1,6 @@
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
+import { WebSocket } from "ws";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import sharp from "sharp";
@@ -7,6 +10,10 @@ import { createDuplicateHandlers } from "@/server/cats/duplicate-handlers";
 import { getClinic, listClinics } from "@/server/clinics/directory";
 import { createMissionHandlers } from "@/server/missions/handlers";
 import { createGroupHandlers } from "@/server/groups/handlers";
+import { createGroupMessageHandlers } from "@/server/groups/message-handlers";
+import { createGroupRealtimeServer } from "@/server/groups/realtime-server";
+import { groupRealtimeChannel } from "@/server/groups/realtime-signal";
+import { requireGroupRole } from "@/server/auth/access-policy";
 import { createHelpHandlers } from "@/server/help/handlers";
 import { createCareHandlers } from "@/server/care/handlers";
 import { createCatHandlers } from "@/server/cats/handlers";
@@ -509,6 +516,130 @@ describe("duplicate cat requests", () => {
   });
 });
 
+
+describe("Q10 and Q11 group messages", () => {
+  it("replays messages in order and closes the socket when membership is revoked", async () => {
+    const admin = await newUser("sample_chat_admin");
+    const member = await newUser("sample_chat_member");
+    const session = (userId: string) => async () => ({ userId, sessionId: userId, status: "active" as const });
+    const create = (id: string) => createGroupHandlers(() => db, session(id), () => new Date());
+    const url = "http://localhost/api/v1/groups";
+    const post = (body: unknown, method = "POST") => new Request(url, { method, body: JSON.stringify(body) });
+    const { data: group } = await (await create(admin).create(post({ name: "Fictional QA group", scope: "public", visibility: "open" }))).json();
+    const route = { params: Promise.resolve({ id: group.id }) };
+    const { data: membership } = await (await create(member).join(new Request(url, { method: "POST" }), route)).json();
+    const chat = createGroupMessageHandlers(() => db, session(member), () => "fictional-test-cursor-secret");
+
+    const origin = "http://localhost";
+    const realtime = createGroupRealtimeServer(origin, (request, groupId) => requireGroupRole(
+      db, request.headers.get("cookie") ?? "", groupId, ["member", "moderator", "admin"],
+    ));
+    const listener = createDb(TEST_URL, { max: 1 }).sql;
+    let socket: WebSocket | undefined;
+    try {
+      await listener.listen(groupRealtimeChannel, realtime.notify);
+      realtime.server.listen(0, "127.0.0.1");
+      await once(realtime.server, "listening");
+      const port = (realtime.server.address() as AddressInfo).port;
+      const address = "ws://127.0.0.1:" + port + "/realtime/groups/" + group.id;
+      const unauthorized = new WebSocket(address, { origin: "http://other.invalid", headers: { cookie: member } });
+      const [upgradeError] = await once(unauthorized, "error");
+      expect(upgradeError).toMatchObject({ message: "Unexpected server response: 403" });
+
+      socket = new WebSocket(address, { origin, headers: { cookie: member } });
+      expect(String((await once(socket, "message"))[0])).toBe("sync");
+      const event = once(socket, "message");
+      const key = crypto.randomUUID();
+      const send = (body: string, clientMessageId = key) => chat.send(post({ body, clientMessageId }), route);
+      const responses = await Promise.all([send("first"), send("first")]);
+      expect(responses.map((response) => response.status).sort()).toEqual([200, 201]);
+      expect(String((await event)[0])).toBe("sync");
+      expect((await send("changed")).status).toBe(409);
+      const initial = await (await chat.list(new Request(url), route)).json();
+      expect(initial.data.map((message: { body: string }) => message.body)).toEqual(["first"]);
+      expect((await send("second", crypto.randomUUID())).status).toBe(201);
+      expect((await send("third", crypto.randomUUID())).status).toBe(201);
+      const catchup = new Request(url + "?cursor=" + encodeURIComponent(initial.meta.nextCursor));
+      const { data: replay } = await (await chat.list(catchup, route)).json();
+      expect(replay.map((message: { body: string }) => message.body)).toEqual(["second", "third"]);
+
+      const revoked = once(socket, "close");
+      expect((await create(admin).review(post({ membershipId: membership.id, action: "remove" }), route)).status).toBe(200);
+      expect((await revoked)[0]).toBe(1008);
+      expect((await chat.list(new Request(url), route)).status).toBe(403);
+      expect((await send("after removal", crypto.randomUUID())).status).toBe(403);
+    } finally {
+      socket?.terminate();
+      await realtime.close();
+      await listener.end();
+    }
+  });
+});
+
+describe("Q23 duplicate merge", () => {
+  it("requires an independent reviewer and preserves evidence and original health access", async () => {
+    const actor = await newUser("sample_merge_author");
+    const reviewer = await newUser("sample_merge_reviewer");
+    const session = (userId: string) => async () => ({ userId, sessionId: userId, status: "active" as const });
+    const now = new Date("2026-01-01T00:00:00Z");
+    const [source, canonical] = await db.insert(s.cats).values([
+      { createdBy: actor, publicCellId: "g0.01:101:102", lastSeenAt: now },
+      { createdBy: actor, publicCellId: "g0.01:102:101", lastSeenAt: now },
+    ]).returning();
+    const [observation] = await db.insert(s.sightings).values({
+      catId: source!.id, observerId: actor, observedAt: now, precision: "exact",
+      location: { x: 1.01, y: 1.02 }, publicCellId: "g0.01:101:102",
+    }).returning();
+    const [expense] = await db.insert(s.expenses).values({
+      targetKind: "cat", targetId: source!.id, payerId: actor, amountMinor: 1000, category: "food", incurredAt: now,
+    }).returning();
+    const [record] = await db.insert(s.healthRecords).values({
+      catId: source!.id, authorId: actor, source: "volunteer", category: "treatment", occurredAt: now,
+      visibility: "public_summary", vetConfirmedBy: reviewer, vetConfirmedAt: now,
+    }).returning();
+
+    const authorHandlers = createDuplicateHandlers(() => db, session(actor), () => true);
+    const reviewerHandlers = createDuplicateHandlers(() => db, session(reviewer), (id) => id === reviewer);
+    const url = "http://localhost/api/v1/cats/" + source!.id;
+    const request = await authorHandlers.request(new Request(url, { method: "POST", body: JSON.stringify({
+      candidateId: canonical!.id, reason: "Matching fictional records",
+    }) }), { params: Promise.resolve({ id: source!.id }) });
+    expect(request.status).toBe(201);
+    const { data: { id: mergeId } } = await request.json();
+    const queue = await reviewerHandlers.reviewQueue(new Request(url));
+    expect((await queue.json()).data).toContainEqual(expect.objectContaining({
+      id: mergeId, catId: source!.id, candidateId: canonical!.id,
+    }));
+    const noReview = createDuplicateHandlers(() => db, session(actor), () => false);
+    expect((await noReview.reviewQueue(new Request(url))).status).toBe(403);
+    const approve = () => new Request(url, { method: "PATCH", body: JSON.stringify({
+      decision: "approve", canonicalId: canonical!.id, reason: "Evidence reviewed",
+    }) });
+    const route = { params: Promise.resolve({ id: source!.id, mergeId }) };
+    expect((await authorHandlers.decide(approve(), route)).status).toBe(403);
+    const results = await Promise.all([reviewerHandlers.decide(approve(), route), reviewerHandlers.decide(approve(), route)]);
+    expect(results.map(({ status }) => status).sort()).toEqual([200, 409]);
+
+    const cats = createCatHandlers({ db: () => db, session: session(actor), now: () => now, secret: () => "test-secret" });
+    const redirect = await cats.get(new Request(url), route);
+    expect(redirect.status).toBe(307);
+    expect(redirect.headers.get("location")).toBe("/api/v1/cats/" + canonical!.id);
+    expect(await db.select().from(s.sightings).where(eq(s.sightings.id, observation!.id)))
+      .toMatchObject([{ catId: canonical!.id }]);
+    expect(await db.select().from(s.expenses).where(eq(s.expenses.id, expense!.id)))
+      .toMatchObject([{ targetId: canonical!.id, amountMinor: 1000 }]);
+    expect(await db.select().from(s.healthRecords).where(eq(s.healthRecords.id, record!.id)))
+      .toMatchObject([{ catId: source!.id, authorId: actor }]);
+    const care = createCareHandlers({ db: () => db, session: session(actor), now: () => now });
+    const health = await care.publicHealth(new Request(url), { params: Promise.resolve({ id: canonical!.id }) });
+    expect((await health.json()).data).toEqual([{ id: record!.id, category: "treatment", day: "2026-01-01", confirmed: true }]);
+    const audit = await db.select().from(s.auditLogs).where(eq(s.auditLogs.resourceId, mergeId));
+    expect(audit).toContainEqual(expect.objectContaining({
+      action: "cat.merge_approved", actorId: reviewer,
+      changes: expect.objectContaining({ sourceId: source!.id, canonicalId: canonical!.id, expenses: [expense!.id] }),
+    }));
+  });
+});
 
 describe("public clinic directory", () => {
   it("publishes coordinates and contact only with explicit consent", async () => {

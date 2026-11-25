@@ -66,7 +66,10 @@ export function createCareHandlers(deps: Dependencies) {
         id: healthRecords.id, category: healthRecords.category,
         day: sql<string>`to_char(${healthRecords.occurredAt} at time zone 'UTC', 'YYYY-MM-DD')`,
       }).from(healthRecords).where(and(
-        eq(healthRecords.catId, catId), eq(healthRecords.visibility, "public_summary"),
+        sql`(${healthRecords.catId} = ${catId}::uuid or ${healthRecords.catId} in (
+          select id from cats where canonical_cat_id = ${catId}::uuid and custody = 'street'
+            and lifecycle = 'merged' and archived_at is null
+        ))`, eq(healthRecords.visibility, "public_summary"),
         sql`${healthRecords.vetConfirmedAt} is not null`,
         sql`not exists (select 1 from health_records revision where revision.amends_record_id = health_records.id and revision.vet_confirmed_at is not null)`,
       )).orderBy(desc(healthRecords.occurredAt), desc(healthRecords.id)).limit(50);

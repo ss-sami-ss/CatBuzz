@@ -6,9 +6,10 @@ import { CatListQuery, CreateCatRequest, CreateSightingRequest, PublicCatDetail,
 import { ChangeCaretakerRequest, ChangeMembershipRequest, CreateColonyRequest, PublicColony, UpdateColonyRequest } from "@/shared/contracts/colonies";
 import { PublicClinic } from "@/shared/contracts/clinics";
 import { ArchiveRequest, PageQuery } from "@/shared/contracts/common";
-import { MergeReceipt, MergeRequest, SimilarCat } from "@/shared/contracts/duplicates";
+import { MergeDecision, MergeDecisionReceipt, MergeReceipt, MergeRequest, MergeReviewEntry, SimilarCat } from "@/shared/contracts/duplicates";
 import { ErrorEnvelope } from "@/shared/contracts/errors";
-import { CreateGroupInput, GroupDto, GroupMemberEntry, GroupMembershipDto, GroupQuery, GroupReviewInput } from "@/shared/contracts/groups";
+import { GroupMessage, GroupMessageQuery, SendGroupMessage } from "@/shared/contracts/group-messages";
+import { CreateGroupInput, GroupDetail, GroupDto, GroupMemberEntry, GroupMembershipDto, GroupQuery, GroupReviewInput } from "@/shared/contracts/groups";
 import { HelpReportDto, HelpRequestInput, ResolveHelpInput, TriageInput } from "@/shared/contracts/help";
 import { AcceptanceDto, CreateMissionInput, MissionAcceptanceInput, MissionDto, MissionListItem, MissionQuery, MissionUpdateInput } from "@/shared/contracts/missions";
 import { MapQuery, PublicMapItem } from "@/shared/contracts/map";
@@ -31,8 +32,8 @@ function toSchema(schema: z.ZodType, io: "input" | "output"): JsonSchema {
   return json;
 }
 
-const REQUESTS = { CreateGroupInput, GroupReviewInput, CreateMissionInput, MissionAcceptanceInput, MissionUpdateInput, HelpRequestInput, TriageInput, ResolveHelpInput, MergeRequest, CareLogRequest, ConfirmHealthRequest, HealthReportRequest, UploadIntentRequest, ArchiveRequest, UpdateCatRequest, CreateSightingRequest, ChangeCaretakerRequest, ChangeMembershipRequest, CreateColonyRequest, UpdateColonyRequest, CredentialReviewRequest, AuthChallengeRequest, AuthVerifyRequest, UpdateMeRequest, PutCapabilitiesRequest, CreateCatRequest, CreatePlacementRequest, PlacementDecisionRequest };
-const RESPONSES = { GroupDto, GroupMemberEntry, GroupMembershipDto, AcceptanceDto, MissionDto, MissionListItem, HelpReportDto, PublicClinic, MergeReceipt, SimilarCat, CareLogReceipt, HealthConfirmation, HealthReportReceipt, PrivateCareLog, PrivateHealthRecord, PublicHealthRecord, ReadyImageDto, SignedImageDto, UploadIntentDto, PublicCatDetail, PublicColony, SightingReceipt, AuthChallengeResponse, MeDto, CapabilitiesDto, CredentialStatusDto, PublicUserSummary, PublicCatSummary, PublicMapItem, PublicCaregiverSummary, ErrorEnvelope };
+const REQUESTS = { CreateGroupInput, SendGroupMessage, GroupReviewInput, CreateMissionInput, MissionAcceptanceInput, MissionUpdateInput, HelpRequestInput, TriageInput, ResolveHelpInput, MergeDecision, MergeRequest, CareLogRequest, ConfirmHealthRequest, HealthReportRequest, UploadIntentRequest, ArchiveRequest, UpdateCatRequest, CreateSightingRequest, ChangeCaretakerRequest, ChangeMembershipRequest, CreateColonyRequest, UpdateColonyRequest, CredentialReviewRequest, AuthChallengeRequest, AuthVerifyRequest, UpdateMeRequest, PutCapabilitiesRequest, CreateCatRequest, CreatePlacementRequest, PlacementDecisionRequest };
+const RESPONSES = { GroupDetail, GroupDto, GroupMessage, GroupMemberEntry, GroupMembershipDto, AcceptanceDto, MissionDto, MissionListItem, HelpReportDto, PublicClinic, MergeDecisionReceipt, MergeReceipt, MergeReviewEntry, SimilarCat, CareLogReceipt, HealthConfirmation, HealthReportReceipt, PrivateCareLog, PrivateHealthRecord, PublicHealthRecord, ReadyImageDto, SignedImageDto, UploadIntentDto, PublicCatDetail, PublicColony, SightingReceipt, AuthChallengeResponse, MeDto, CapabilitiesDto, CredentialStatusDto, PublicUserSummary, PublicCatSummary, PublicMapItem, PublicCaregiverSummary, ErrorEnvelope };
 
 type Operation = {
   method: "get" | "post" | "put" | "patch" | "delete";
@@ -44,6 +45,7 @@ type Operation = {
   body?: keyof typeof REQUESTS;
   idempotent?: boolean;
   imageBody?: boolean;
+  canonicalRedirect?: boolean;
   success: { status: 200 | 201 | 204; data?: keyof typeof RESPONSES; list?: boolean; jpeg?: boolean };
   errors: number[];
 };
@@ -63,7 +65,7 @@ const OPERATIONS: Operation[] = [
   { method: "get", path: "/map", summary: "نشانگرهای عمومی نقشه", task: "T11", auth: false, query: MapQuery, success: { status: 200, data: "PublicMapItem", list: true }, errors: [422] },
   { method: "get", path: "/cats", summary: "فهرست عمومی گربه‌ها", task: "T12", auth: false, query: CatListQuery, success: { status: 200, data: "PublicCatSummary", list: true }, errors: [422] },
   { method: "post", path: "/cats", summary: "ثبت گربه", task: "T12", auth: true, body: "CreateCatRequest", success: { status: 201, data: "PublicCatDetail" }, errors: [401, 403, 422] },
-  { method: "get", path: "/cats/{id}", summary: "پروندهٔ عمومی گربه", task: "T12", auth: false, success: { status: 200, data: "PublicCatDetail" }, errors: [404] },
+  { method: "get", path: "/cats/{id}", summary: "پروندهٔ عمومی گربه", task: "T12", auth: false, success: { status: 200, data: "PublicCatDetail" }, canonicalRedirect: true, errors: [404] },
   { method: "patch", path: "/cats/{id}", summary: "ویرایش نسخه‌دار گربه", task: "T12", auth: true, body: "UpdateCatRequest", success: { status: 200, data: "PublicCatDetail" }, errors: [401, 403, 404, 409, 422] },
   { method: "delete", path: "/cats/{id}", summary: "بایگانی گربه", task: "T12", auth: true, body: "ArchiveRequest", success: { status: 204 }, errors: [401, 403, 404, 409, 422] },
   { method: "post", path: "/cats/{id}/sightings", summary: "ثبت مشاهدهٔ خصوصی", task: "T12", auth: true, body: "CreateSightingRequest", success: { status: 201, data: "SightingReceipt" }, errors: [401, 403, 404, 422] },
@@ -87,6 +89,8 @@ const OPERATIONS: Operation[] = [
   { method: "get", path: "/cats/{id}/care-logs", summary: "یادداشت‌های مجاز مراقبت", task: "T15", auth: true, success: { status: 200, data: "PrivateCareLog", list: true }, errors: [401, 403, 404] },
   { method: "post", path: "/cats/{id}/care-logs", summary: "ثبت مراقبت غیرپزشکی", task: "T15", auth: true, body: "CareLogRequest", success: { status: 201, data: "CareLogReceipt" }, errors: [401, 403, 404, 422] },
   { method: "get", path: "/cats/{id}/similar", summary: "پرونده‌های همسایه برای مقایسهٔ دستی", task: "T16", auth: false, success: { status: 200, data: "SimilarCat", list: true }, errors: [404] },
+  { method: "get", path: "/cat-merge-reviews", summary: "صف درخواست‌های باز ادغام", task: "T16", auth: true, success: { status: 200, data: "MergeReviewEntry", list: true }, errors: [401, 403] },
+  { method: "patch", path: "/cats/{id}/merge-requests/{mergeId}", summary: "تصمیم بازبین دربارهٔ ادغام", task: "T16", auth: true, body: "MergeDecision", success: { status: 200, data: "MergeDecisionReceipt" }, errors: [401, 403, 404, 409, 422] },
   { method: "post", path: "/cats/{id}/merge-requests", summary: "ثبت درخواست بررسی ادغام", task: "T16", auth: true, body: "MergeRequest", success: { status: 201, data: "MergeReceipt" }, errors: [401, 403, 404, 409, 422] },
   { method: "get", path: "/clinics", summary: "فهرست عمومی کلینیک‌ها", task: "T17", auth: false, query: PageQuery, success: { status: 200, data: "PublicClinic", list: true }, errors: [422] },
   { method: "get", path: "/clinics/{id}", summary: "پروفایل عمومی کلینیک", task: "T17", auth: false, success: { status: 200, data: "PublicClinic" }, errors: [404] },
@@ -100,6 +104,9 @@ const OPERATIONS: Operation[] = [
   { method: "post", path: "/missions", summary: "ایجاد مأموریت توسط مسئول گزارش", task: "T19", auth: true, body: "CreateMissionInput", success: { status: 201, data: "MissionDto" }, errors: [401, 403, 404, 409, 422] },
   { method: "post", path: "/missions/{id}/acceptances", summary: "پذیرش اتمیک مأموریت", task: "T19", auth: true, body: "MissionAcceptanceInput", idempotent: true, success: { status: 201, data: "AcceptanceDto" }, errors: [400, 401, 403, 404, 409, 422] },
   { method: "post", path: "/missions/{id}/updates", summary: "انصراف، ثبت نتیجه یا تأیید پایان مأموریت", task: "T19", auth: true, body: "MissionUpdateInput", success: { status: 200, data: "MissionDto" }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/groups/{id}", summary: "جزئیات گروه و عضویت حساب", task: "T22", auth: true, success: { status: 200, data: "GroupDetail" }, errors: [401, 403, 404] },
+  { method: "get", path: "/groups/{id}/messages", summary: "پیام‌های گروه و بازیابی پس از قطع اتصال", task: "T22", auth: true, query: GroupMessageQuery, success: { status: 200, data: "GroupMessage", list: true }, errors: [401, 403, 404, 422] },
+  { method: "post", path: "/groups/{id}/messages", summary: "ثبت پیام گروه با شناسهٔ تکرار امن", task: "T22", auth: true, body: "SendGroupMessage", success: { status: 201, data: "GroupMessage" }, errors: [401, 403, 404, 409, 422] },
   { method: "get", path: "/groups", summary: "فهرست گروه‌های عمومی و محلی", task: "T21", auth: false, query: GroupQuery, success: { status: 200, data: "GroupDto", list: true }, errors: [422] },
   { method: "post", path: "/groups", summary: "ایجاد گروه", task: "T21", auth: true, body: "CreateGroupInput", success: { status: 201, data: "GroupDto" }, errors: [401, 403, 422] },
   { method: "post", path: "/groups/{id}/membership-requests", summary: "عضویت یا درخواست ورود", task: "T21", auth: true, success: { status: 200, data: "GroupMembershipDto" }, errors: [401, 403, 404] },
@@ -150,6 +157,10 @@ function buildOperation(op: Operation) {
                 ? { "image/jpeg": { schema: { type: "string", format: "binary" } } }
                 : { "application/json": { schema: { type: "object", required: ["data", "meta"], properties: { data: dataSchema, meta } } } },
             },
+      ...(op.canonicalRedirect ? { 307: {
+        description: "هدایت به پروندهٔ اصلی",
+        headers: { Location: { schema: { type: "string" } } },
+      } } : {}),
       ...Object.fromEntries(
         op.errors.map((status) => [status, { description: "خطا", content: { "application/json": { schema: ref("ErrorEnvelope") } } }]),
       ),

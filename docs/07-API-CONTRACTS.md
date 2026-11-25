@@ -41,6 +41,9 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | GET /cats/{id}/access/location | دسترسی دقیق با assignment یا grant فعال، audit و no-store |
 | GET /cats/{id}/similar | حداکثر ۲۰ پروندهٔ خیابانی فعال در سلول عمومی و سلول‌های مجاور هم‌اندازه؛ برای مقایسهٔ دستی |
 | POST /cats/{id}/merge-requests | candidateId و reason؛ ثبت در صف بررسی و audit؛ هر جفت پرونده فقط یک درخواست باز |
+| GET /cat-merge-reviews | حداکثر ۱۰۰ درخواست باز ادغام به ترتیب ثبت، فقط برای بازبین فعال |
+| PATCH /cats/{id}/merge-requests/{mergeId} | بازبین فعال و مستقل در `TRIAGE_REVIEWER_IDS`؛ تصمیم `approve` با `canonicalId` یا `reject`، هر دو با `reason`؛ ثبت پاسخ و audit در یک تراکنش |
+| GET /cats/{id} (پروندهٔ ادغام‌شده) | پاسخ ۳۰۷ با `Location` پروندهٔ اصلی، اگر پروندهٔ اصلی عمومی است |
 | GET/POST /colonies | فهرست عمومی صفحه‌بندی‌شده و ایجاد توسط حساب فعال |
 | GET/PATCH/DELETE /colonies/{id} | خواندن تقریبی، ویرایش نسخه‌دار توسط ثبت‌کننده یا مراقب فعال، بایگانی فقط توسط ثبت‌کننده |
 | POST /colonies/{id}/memberships | catId، action، at و version؛ شروع با اختیار کلونی و ثبت‌کنندهٔ گربه، پایان با اختیار کلونی؛ تاریخچه حفظ می‌شود |
@@ -57,6 +60,10 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | GET/POST /groups/{id}/membership-requests | ثبت درخواست ورود توسط حساب فعال؛ فهرست اعضا و درخواست‌ها فقط برای مدیر و ناظر |
 | POST /groups/{id}/membership-requests/review | پذیرش، رد و حذف عضو؛ تغییر نقش و واگذاری مدیریت فقط توسط مدیر |
 | DELETE /groups/{id}/membership | خروج خود یا لغو درخواست؛ مدیر ابتدا مدیریت را واگذار می‌کند |
+| GET /groups/{id} | جزئیات گروه و عضویت حساب فعال؛ گروه پنهان فقط برای عضو فعال |
+| GET /groups/{id}/messages | ۲۰ پیام آخر به‌صورت پیش‌فرض؛ با cursor پیام‌های بعدی به ترتیب قدیمی به جدید، فقط برای عضو فعال |
+| POST /groups/{id}/messages | `clientMessageId` و `body`؛ ایجاد ۲۰۱، تکرار همان پیام از همان نویسنده ۲۰۰ و محتوای متفاوت ۴۰۹ |
+| WebSocket /realtime/groups/{id} | نشست معتبر، عضویت فعال و Origin مجاز؛ سیگنال `sync` پس از commit و بازیابی پیام با HTTP؛ قطع با کد ۱۰۰۸ هنگام لغو دسترسی |
 | GET/POST /conversations/{id}/messages | participant فعال، cursor/clientMessageId |
 | GET /clinics | فهرست صفحه‌بندی‌شده با وضعیت تأیید؛ مختصات، نشانی و تماس فقط با رضایت صریح انتشار |
 | GET /clinics/{id} | پروفایل عمومی، ساعات کاری ساختاریافته، منطقهٔ زمانی و خدمات |

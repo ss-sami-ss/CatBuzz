@@ -1,8 +1,8 @@
 import Image from "next/image";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Uuid } from "@/shared/contracts/common";
-import { getCat } from "@/server/cats/cat-service";
+import { getCat, getPublicCanonicalCatId } from "@/server/cats/cat-service";
 import { getDb } from "@/server/db/client";
 import { ApiError } from "@/server/http/api-error";
 import { needLabels } from "../../home/discovery";
@@ -14,9 +14,12 @@ export const dynamic = "force-dynamic";
 export default async function CatPage({ params }: { params: Promise<{ id: string }> }) {
   const id = Uuid.safeParse((await params).id);
   if (!id.success) notFound();
+  const db = getDb();
+  const canonicalId = await getPublicCanonicalCatId(db, id.data);
+  if (canonicalId) redirect("/cats/" + canonicalId);
   let cat;
   try {
-    cat = await getCat(getDb(), id.data);
+    cat = await getCat(db, id.data);
   } catch (error) {
     if (error instanceof ApiError && error.code === "NOT_FOUND") notFound();
     throw error;
