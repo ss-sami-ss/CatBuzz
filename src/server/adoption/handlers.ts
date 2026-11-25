@@ -1,0 +1,224 @@
+import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { Uuid } from "@/shared/contracts/common";
+import { AdoptionApplicationInput, AdoptionDecision, AdoptionInput, ClaimInput, LostFoundInput, OwnershipDecision } from "@/shared/contracts/adoption";
+import { authHandlers } from "../auth/handlers";
+import type { SessionUser } from "../auth/auth-service";
+import { getDb, type Db } from "../db/client";
+import { adoptionApplications, adoptionListings, auditLogs, cats, lostFoundReports, media, ownershipClaims } from "../db/schema";
+import { ApiError } from "../http/api-error";
+import { getMediaStorage } from "../media/storage";
+import { ok, parseJson, withApi } from "../http/respond";
+
+type Params = { id: string };
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+const publicCat = and(eq(cats.custody, "street"), eq(cats.lifecycle, "active"), isNull(cats.archivedAt), isNotNull(cats.publicCellId));
+const listingFields = { id: adoptionListings.id, catId: adoptionListings.catId, kind: adoptionListings.kind,
+  description: adoptionListings.description, createdAt: adoptionListings.createdAt };
+
+function idFrom({ id }: Params) {
+  const parsed = Uuid.safeParse(id);
+  if (!parsed.success) throw new ApiError("NOT_FOUND");
+  return parsed.data;
+}
+
+async function lockPublicCat(tx: Tx, id: string) {
+  const [cat] = await tx.select({ creator: cats.createdBy }).from(cats).where(and(eq(cats.id, id), publicCat)).for("update");
+  if (!cat) throw new ApiError("NOT_FOUND");
+  return cat;
+}
+
+export function createAdoptionHandlers(db: () => Db, session: (request: Request) => Promise<SessionUser>,
+  reviewer: (id: string) => boolean = () => false) {
+  async function active(request: Request) {
+    const actor = await session(request);
+    if (actor.status !== "active") throw new ApiError("FORBIDDEN");
+    return actor.userId;
+  }
+
+  return {
+    list: withApi(async (_request, ctx) => ok(ctx, await db().select(listingFields).from(adoptionListings)
+      .innerJoin(cats, eq(cats.id, adoptionListings.catId))
+      .where(and(publicCat, eq(adoptionListings.status, "open")))
+      .orderBy(desc(adoptionListings.createdAt), desc(adoptionListings.id)).limit(50))),
+    create: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      const input = await parseJson(request, AdoptionInput);
+      const row = await db().transaction(async (tx) => {
+        if ((await lockPublicCat(tx, input.catId)).creator !== actor) throw new ApiError("FORBIDDEN");
+        const [existing] = await tx.select({ id: adoptionListings.id }).from(adoptionListings)
+          .where(and(eq(adoptionListings.catId, input.catId), eq(adoptionListings.kind, input.kind), eq(adoptionListings.status, "open")));
+        if (existing) throw new ApiError("CONFLICT");
+        const [saved] = await tx.insert(adoptionListings).values({ ...input, createdBy: actor, status: "open" }).returning(listingFields);
+        return saved;
+      });
+      return ok(ctx, row, { status: 201 });
+    }),
+    apply: withApi<Params>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = idFrom(ctx.params);
+      const input = await parseJson(request, AdoptionApplicationInput);
+      const result = await db().transaction(async (tx) => {
+        const [listing] = await tx.select().from(adoptionListings).where(eq(adoptionListings.id, id)).for("update");
+        if (!listing || listing.status !== "open") throw new ApiError("NOT_FOUND");
+        if (listing.createdBy === actor) throw new ApiError("FORBIDDEN");
+        await lockPublicCat(tx, listing.catId);
+        const [row] = await tx.insert(adoptionApplications).values({
+          listingId: id, applicantId: actor, privateDetails: input,
+        }).onConflictDoNothing().returning({ id: adoptionApplications.id, status: adoptionApplications.status, version: adoptionApplications.version });
+        if (!row) throw new ApiError("CONFLICT");
+        return row;
+      });
+      return ok(ctx, result, { status: 201 });
+    }),
+    applications: withApi<Params>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = idFrom(ctx.params);
+      const [listing] = await db().select().from(adoptionListings).where(eq(adoptionListings.id, id));
+      if (!listing) throw new ApiError("NOT_FOUND");
+      const rows = await db().select({
+        id: adoptionApplications.id, status: adoptionApplications.status, version: adoptionApplications.version,
+        privateDetails: adoptionApplications.privateDetails, decisionReason: adoptionApplications.decisionReasonPrivate,
+      }).from(adoptionApplications).where(and(eq(adoptionApplications.listingId, id),
+        listing.createdBy === actor ? undefined : eq(adoptionApplications.applicantId, actor),
+      )).orderBy(desc(adoptionApplications.createdAt), desc(adoptionApplications.id)).limit(50);
+      return ok(ctx, rows);
+    }),
+    decision: withApi<Params>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = idFrom(ctx.params);
+      const input = await parseJson(request, AdoptionDecision);
+      const result = await db().transaction(async (tx) => {
+        const [candidate] = await tx.select({ listingId: adoptionApplications.listingId }).from(adoptionApplications).where(eq(adoptionApplications.id, id));
+        if (!candidate) throw new ApiError("NOT_FOUND");
+        const [listing] = await tx.select().from(adoptionListings).where(eq(adoptionListings.id, candidate.listingId)).for("update");
+        if (!listing || listing.createdBy !== actor) throw new ApiError("NOT_FOUND");
+        await lockPublicCat(tx, listing.catId);
+        const [app] = await tx.select().from(adoptionApplications).where(eq(adoptionApplications.id, id)).for("update");
+        if (!app || listing.status !== "open" || app.version !== input.version || !["submitted", "reviewing"].includes(app.status)) throw new ApiError("CONFLICT");
+        if (input.decision === "accept") {
+          const [claim] = await tx.select({ id: ownershipClaims.id }).from(ownershipClaims).where(and(
+            eq(ownershipClaims.catId, listing.catId), inArray(ownershipClaims.status, ["open", "reviewing", "approved"]),
+          )).limit(1);
+          if (claim) throw new ApiError("CONFLICT");
+          const [accepted] = await tx.select({ id: adoptionApplications.id }).from(adoptionApplications)
+            .innerJoin(adoptionListings, eq(adoptionApplications.listingId, adoptionListings.id))
+            .where(and(eq(adoptionListings.catId, listing.catId), eq(adoptionApplications.status, "accepted"))).limit(1);
+          if (accepted) throw new ApiError("CONFLICT");
+          await tx.update(adoptionListings).set({ status: "closed", version: listing.version + 1 }).where(eq(adoptionListings.id, listing.id));
+        }
+        const status = input.decision === "accept" ? "accepted" : "rejected";
+        await tx.update(adoptionApplications).set({ status, decisionReasonPrivate: input.reason, reviewedBy: actor, version: app.version + 1 })
+          .where(eq(adoptionApplications.id, id));
+        await tx.insert(auditLogs).values({ actorId: actor, action: "adoption.application_decided", resourceKind: "adoption_application",
+          resourceId: id, requestId: ctx.requestId, changes: { status } });
+        return { id, status, version: app.version + 1 };
+      });
+      return ok(ctx, result);
+    }),
+    claim: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      const input = await parseJson(request, ClaimInput);
+      const result = await db().transaction(async (tx) => {
+        await lockPublicCat(tx, input.catId);
+        if (input.proofMediaId) {
+          const [proof] = await tx.select({ id: media.id }).from(media).where(and(
+            eq(media.id, input.proofMediaId), eq(media.ownerId, actor), eq(media.status, "ready"), eq(media.visibility, "private"),
+          )).for("share");
+          if (!proof) throw new ApiError("FORBIDDEN");
+        }
+        const [row] = await tx.insert(ownershipClaims).values({
+          catId: input.catId, claimantId: actor, proofMediaId: input.proofMediaId, privateNote: input.note,
+        }).onConflictDoNothing().returning({ id: ownershipClaims.id, status: ownershipClaims.status, version: ownershipClaims.version });
+        if (!row) throw new ApiError("CONFLICT");
+        return row;
+      });
+      return ok(ctx, result, { status: 201 });
+    }),
+    claims: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      const rows = await db().select({
+        id: ownershipClaims.id, catId: ownershipClaims.catId, status: ownershipClaims.status, version: ownershipClaims.version,
+        hasProof: isNotNull(ownershipClaims.proofMediaId), createdAt: ownershipClaims.createdAt,
+      }).from(ownershipClaims).where(reviewer(actor) ? or(eq(ownershipClaims.claimantId, actor),
+        inArray(ownershipClaims.status, ["open", "reviewing"])) : eq(ownershipClaims.claimantId, actor))
+        .orderBy(desc(ownershipClaims.createdAt), desc(ownershipClaims.id)).limit(50);
+      return ok(ctx, rows);
+    }),
+    claimDetail: withApi<Params>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = idFrom(ctx.params);
+      const [row] = await db().select().from(ownershipClaims).where(eq(ownershipClaims.id, id));
+      if (!row || (row.claimantId !== actor && !reviewer(actor))) throw new ApiError("NOT_FOUND");
+      return ok(ctx, { id, catId: row.catId, note: row.privateNote, status: row.status, version: row.version,
+        proofUrl: row.proofMediaId ? "/api/v1/ownership-claims/" + id + "/proof" : null });
+    }),
+    claimProof: withApi<Params>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = idFrom(ctx.params);
+      const [row] = await db().select({ claimantId: ownershipClaims.claimantId, key: media.storageKey }).from(ownershipClaims)
+        .innerJoin(media, eq(media.id, ownershipClaims.proofMediaId))
+        .where(and(eq(ownershipClaims.id, id), eq(media.ownerId, ownershipClaims.claimantId), eq(media.status, "ready"),
+          eq(media.visibility, "private"), eq(media.mime, "image/jpeg")));
+      if (!row || (row.claimantId !== actor && !reviewer(actor))) throw new ApiError("NOT_FOUND");
+      const bytes = await getMediaStorage().read(row.key, 8 * 1024 * 1024);
+      if (!bytes) throw new ApiError("NOT_FOUND");
+      await db().insert(auditLogs).values({ actorId: actor, action: "ownership.proof_accessed", resourceKind: "ownership_claim",
+        resourceId: id, requestId: ctx.requestId, changes: {} });
+      return new Response(new Uint8Array(bytes), { headers: {
+        "Content-Type": "image/jpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "x-request-id": ctx.requestId,
+      } });
+    }),
+    decideClaim: withApi<Params>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = idFrom(ctx.params);
+      const input = await parseJson(request, OwnershipDecision);
+      const result = await db().transaction(async (tx) => {
+        const [claim] = await tx.select().from(ownershipClaims).where(eq(ownershipClaims.id, id));
+        if (!claim || (input.decision === "withdraw" ? claim.claimantId !== actor : !reviewer(actor) || claim.claimantId === actor)) {
+          throw new ApiError("NOT_FOUND");
+        }
+        await tx.select({ id: cats.id }).from(cats).where(eq(cats.id, claim.catId)).for("update");
+        const status = input.decision === "withdraw" ? "withdrawn" : input.decision === "approve" ? "approved" : "rejected";
+        const [saved] = await tx.update(ownershipClaims).set({ status, version: input.version + 1,
+          reviewedBy: input.decision === "withdraw" ? null : actor,
+        }).where(and(eq(ownershipClaims.id, id), eq(ownershipClaims.version, input.version),
+          inArray(ownershipClaims.status, ["open", "reviewing"]),
+        )).returning({ id: ownershipClaims.id, status: ownershipClaims.status, version: ownershipClaims.version });
+        if (!saved) throw new ApiError("CONFLICT");
+        await tx.insert(auditLogs).values({ actorId: actor, action: "ownership.claim_decided", resourceKind: "ownership_claim",
+          resourceId: id, requestId: ctx.requestId, changes: { status } });
+        return saved;
+      });
+      return ok(ctx, result);
+    }),
+    lostFound: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      const input = await parseJson(request, LostFoundInput);
+      const lastSeenAt = input.lastSeenAt ? new Date(input.lastSeenAt) : undefined;
+      if (lastSeenAt && lastSeenAt > new Date()) throw new ApiError("VALIDATION_FAILED");
+      const [saved] = await db().transaction(async (tx) => {
+        if (input.catId) {
+          const [cat] = await tx.select({ id: cats.id }).from(cats).where(and(eq(cats.id, input.catId), isNull(cats.archivedAt),
+            or(eq(cats.custody, "street"), eq(cats.ownerUserId, actor)),
+          )).for("share");
+          if (!cat) throw new ApiError("NOT_FOUND");
+        }
+        return tx.insert(lostFoundReports).values({ ...input, lastSeenAt, reporterId: actor })
+          .returning({ id: lostFoundReports.id, status: lostFoundReports.status });
+      });
+      return ok(ctx, saved, { status: 201 });
+    }),
+    ownLostFound: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      const rows = await db().select({ id: lostFoundReports.id, type: lostFoundReports.type, status: lostFoundReports.status,
+        description: lostFoundReports.description, lastSeenAt: lostFoundReports.lastSeenAt, createdAt: lostFoundReports.createdAt,
+      }).from(lostFoundReports).where(eq(lostFoundReports.reporterId, actor))
+        .orderBy(desc(lostFoundReports.createdAt), desc(lostFoundReports.id)).limit(50);
+      return ok(ctx, rows);
+    }),
+  };
+}
+
+export const adoptionHandlers = createAdoptionHandlers(getDb, (request) => authHandlers().requireSession(request),
+  (id) => (process.env.OWNERSHIP_REVIEWER_IDS ?? "").split(",").some((value) => value.trim().toLowerCase() === id));

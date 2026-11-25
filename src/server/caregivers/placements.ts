@@ -1,0 +1,176 @@
+import { createHash } from "node:crypto";
+import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { Uuid } from "@/shared/contracts/common";
+import { CreatePlacementRequest, PlacementDecisionRequest } from "@/shared/contracts/placements";
+import { authHandlers } from "../auth/handlers";
+import type { SessionUser } from "../auth/auth-service";
+import { getDb, type Db } from "../db/client";
+import { auditLogs, caregiverProfiles, cats, idempotencyKeys, ownershipClaims, placementCats, placementRequestCats, placementRequests, placements, users } from "../db/schema";
+import { ApiError } from "../http/api-error";
+import { ok, parseJson, withApi } from "../http/respond";
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type Request = typeof placementRequests.$inferSelect;
+type Profile = typeof caregiverProfiles.$inferSelect;
+const today = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Tehran" });
+
+async function lockedProfile(tx: Tx, id: string) {
+  const [profile] = await tx.select().from(caregiverProfiles).where(eq(caregiverProfiles.id, id)).for("update");
+  if (!profile) throw new ApiError("NOT_FOUND");
+  return profile;
+}
+
+async function checkDates(tx: Tx, profile: Profile, input: Pick<Request, "fromDate" | "toDate" | "kind" | "mode">, count: number) {
+  const { fromDate: from, toDate: to, kind, mode } = input;
+  if (profile.status !== "published" || !profile.serviceKinds.includes(kind) || !profile.modes.includes(mode)) throw new ApiError("CONFLICT");
+  const [person] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, profile.userId), eq(users.status, "active")));
+  if (!person) throw new ApiError("CONFLICT");
+  const [validation] = await tx.execute<{ available: boolean; reserved: number }>(sql`
+    select exists (select 1 from caregiver_availability where profile_id = ${profile.id}::uuid and not is_closed
+      and from_date <= ${from}::date and to_date >= ${to}::date)
+      and not exists (select 1 from caregiver_availability where profile_id = ${profile.id}::uuid and is_closed
+      and from_date < ${to}::date and to_date > ${from}::date) as available,
+    coalesce((
+      select max(occupied.total)::int from (
+        select day, count(pc.cat_id) as total
+        from generate_series(${from}::date::timestamp, (${to}::date - 1)::timestamp, '1 day') as day
+        left join placements p on p.caregiver_id = ${profile.userId}::uuid and p.status in ('accepted', 'in_care')
+          and p.from_date <= day::date and p.to_date > day::date
+        left join placement_cats pc on pc.placement_id = p.id and pc.active
+        group by day
+      ) occupied
+    ), 0) as reserved
+  `);
+  if (!validation?.available || validation.reserved + count > profile.capacity) throw new ApiError("CONFLICT");
+}
+
+async function checkCats(tx: Tx, ids: string[], actor: string, kind: Request["kind"]) {
+  const rows = await tx.select().from(cats).where(and(inArray(cats.id, ids), isNull(cats.archivedAt), eq(cats.lifecycle, "active")))
+    .orderBy(cats.id).for("update");
+  if (rows.length !== ids.length || rows.some((cat) => kind === "sitting"
+    ? cat.custody !== "owned" || cat.ownerUserId !== actor
+    : cat.custody !== "street" || cat.createdBy !== actor)) throw new ApiError("NOT_FOUND");
+}
+
+export function createPlacementHandlers(db: () => Db, session: (request: globalThis.Request) => Promise<SessionUser>, clock: () => Date) {
+  async function active(request: globalThis.Request) {
+    const actor = await session(request);
+    if (actor.status !== "active") throw new ApiError("FORBIDDEN");
+    return actor.userId;
+  }
+
+  return {
+    list: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      const rows = await db().select({
+        id: placementRequests.id, kind: placementRequests.kind, mode: placementRequests.mode,
+        fromDate: placementRequests.fromDate, toDate: placementRequests.toDate, status: placementRequests.status,
+        version: placementRequests.version, placementId: placements.id,
+        canDecide: sql<boolean>`${caregiverProfiles.userId} = ${actor}::uuid and ${placementRequests.status} = 'pending'`,
+      }).from(placementRequests).innerJoin(caregiverProfiles, eq(caregiverProfiles.id, placementRequests.caregiverProfileId))
+        .leftJoin(placements, eq(placements.requestId, placementRequests.id))
+        .where(or(eq(placementRequests.requesterId, actor), eq(caregiverProfiles.userId, actor)))
+        .orderBy(desc(placementRequests.createdAt), desc(placementRequests.id)).limit(50);
+      return ok(ctx, rows);
+    }),
+    request: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      const input = await parseJson(request, CreatePlacementRequest);
+      const ids = [...new Set(input.catIds.map((id) => id.toLowerCase()))].sort();
+      const key = request.headers.get("idempotency-key");
+      if (!key || !/^[A-Za-z0-9._:-]{8,128}$/.test(key)) throw new ApiError("BAD_REQUEST");
+      if (ids.length !== input.catIds.length ||
+        Date.parse(input.to) - Date.parse(input.from) > 366 * 86_400_000) throw new ApiError("VALIDATION_FAILED");
+      const result = await db().transaction(async (tx) => {
+        await tx.select({ id: users.id }).from(users).where(eq(users.id, actor)).for("no key update");
+        const [existing] = await tx.select().from(placementRequests).where(and(
+          eq(placementRequests.requesterId, actor), eq(placementRequests.idempotencyKey, key),
+        ));
+        if (existing) {
+          const previous = await tx.select({ id: placementRequestCats.catId }).from(placementRequestCats)
+            .where(eq(placementRequestCats.requestId, existing.id)).orderBy(placementRequestCats.catId);
+          if (existing.caregiverProfileId !== input.caregiverId.toLowerCase() || existing.kind !== input.kind ||
+            existing.mode !== input.mode || existing.fromDate !== input.from || existing.toDate !== input.to ||
+            existing.note !== (input.note ?? null) || previous.map(({ id }) => id).join(",") !== ids.join(",")) {
+            throw new ApiError("IDEMPOTENCY_KEY_REUSED");
+          }
+          return existing;
+        }
+        if (input.from < today.format(clock())) throw new ApiError("VALIDATION_FAILED");
+        const profile = await lockedProfile(tx, input.caregiverId);
+        if (profile.userId === actor) throw new ApiError("FORBIDDEN");
+        await checkCats(tx, ids, actor, input.kind);
+        await checkDates(tx, profile, { ...input, fromDate: input.from, toDate: input.to }, ids.length);
+        const [created] = await tx.insert(placementRequests).values({
+          requesterId: actor, caregiverProfileId: profile.id, kind: input.kind, mode: input.mode,
+          fromDate: input.from, toDate: input.to, note: input.note, idempotencyKey: key,
+        }).returning();
+        await tx.insert(placementRequestCats).values(ids.map((catId) => ({ requestId: created!.id, catId })));
+        return created!;
+      });
+      return ok(ctx, { id: result.id, status: result.status, version: result.version }, { status: 201 });
+    }),
+    decide: withApi<{ id: string }>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = Uuid.safeParse(ctx.params.id);
+      if (!id.success) throw new ApiError("NOT_FOUND");
+      const input = await parseJson(request, PlacementDecisionRequest);
+      const key = request.headers.get("idempotency-key");
+      if (!key || !/^[A-Za-z0-9._:-]{8,128}$/.test(key)) throw new ApiError("BAD_REQUEST");
+      const hash = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+      const endpoint = "/placement-requests/" + id.data.toLowerCase() + "/decision";
+      const data = await db().transaction(async (tx) => {
+        const [row] = await tx.select().from(placementRequests).where(eq(placementRequests.id, id.data)).for("update");
+        if (!row) throw new ApiError("NOT_FOUND");
+        const profile = await lockedProfile(tx, row.caregiverProfileId);
+        if (profile.userId !== actor) throw new ApiError("NOT_FOUND");
+        const now = clock();
+        const scope = and(eq(idempotencyKeys.actorId, actor), eq(idempotencyKeys.endpoint, endpoint), eq(idempotencyKeys.key, key));
+        const [prior] = await tx.select().from(idempotencyKeys).where(scope);
+        if (prior && prior.expiresAt > now) {
+          if (prior.requestHash !== hash) throw new ApiError("IDEMPOTENCY_KEY_REUSED");
+          return prior.responseBody;
+        }
+        if (prior) await tx.delete(idempotencyKeys).where(scope);
+        const receipt = async (data: { id: string; status: string; version: number; placementId?: string }) => {
+          await tx.insert(idempotencyKeys).values({ actorId: actor, endpoint, key, requestHash: hash,
+            responseStatus: 200, responseBody: data, expiresAt: new Date(now.getTime() + 86_400_000) });
+          return data;
+        };
+        if (row.version !== input.version || row.status !== "pending") throw new ApiError("CONFLICT");
+        if (input.decision === "decline") {
+          await tx.update(placementRequests).set({ status: "declined", version: row.version + 1, declineReasonPrivate: input.declineReason })
+            .where(eq(placementRequests.id, row.id));
+          return receipt({ id: row.id, status: "declined", version: row.version + 1 });
+        }
+        if (row.fromDate < today.format(clock()) || (row.respondBy && row.respondBy <= clock())) throw new ApiError("CONFLICT");
+        const catsInRequest = await tx.select({ id: placementRequestCats.catId }).from(placementRequestCats)
+          .where(eq(placementRequestCats.requestId, row.id)).orderBy(placementRequestCats.catId);
+        const ids = catsInRequest.map(({ id }) => id);
+        if (!ids.length) throw new ApiError("CONFLICT");
+        await checkCats(tx, ids, row.requesterId, row.kind);
+        await checkDates(tx, profile, row, ids.length);
+        const [claim] = await tx.select({ id: ownershipClaims.id }).from(ownershipClaims).where(and(
+          inArray(ownershipClaims.catId, ids), inArray(ownershipClaims.status, ["open", "reviewing", "approved"]),
+        )).limit(1);
+        const period = `[${row.fromDate},${row.toDate})`;
+        const [overlap] = await tx.select({ id: placementCats.catId }).from(placementCats).where(and(
+          inArray(placementCats.catId, ids), eq(placementCats.active, true), sql`${placementCats.period} && ${period}::daterange`,
+        )).limit(1);
+        if (claim || overlap) throw new ApiError("CONFLICT");
+        const [placement] = await tx.insert(placements).values({
+          kind: row.kind, mode: row.mode, requestId: row.id, caregiverId: actor, requesterId: row.requesterId,
+          fromDate: row.fromDate, toDate: row.toDate,
+        }).returning({ id: placements.id });
+        await tx.insert(placementCats).values(ids.map((catId) => ({ placementId: placement!.id, catId, period })));
+        await tx.update(placementRequests).set({ status: "accepted", version: row.version + 1 }).where(eq(placementRequests.id, row.id));
+        await tx.insert(auditLogs).values({ actorId: actor, action: "placement.accepted", resourceKind: "placement",
+          resourceId: placement!.id, requestId: ctx.requestId, changes: { requestId: row.id } });
+        return receipt({ id: row.id, placementId: placement!.id, status: "accepted", version: row.version + 1 });
+      });
+      return ok(ctx, data);
+    }),
+  };
+}
+
+export const placementHandlers = createPlacementHandlers(getDb, (request) => authHandlers().requireSession(request), () => new Date());

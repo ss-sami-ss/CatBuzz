@@ -1,3 +1,8 @@
+import { DailyPlacementReport, PlacementEnd, PlacementHandover, PlacementReview } from "@/shared/contracts/placement-care";
+import { AdoptionApplicationInput, AdoptionDecision, AdoptionInput, ClaimInput, LostFoundInput, OwnershipDecision } from "@/shared/contracts/adoption";
+import { CaregiverAvailabilityInput, CaregiverInput, CaregiverModeration, CaregiverVersion } from "@/shared/contracts/caregiver-profile";
+import { InKindDelivery, InKindInput, MotherRelationship } from "@/shared/contracts/in-kind";
+import { CounselingAssignment, CounselingConsent, CounselingInput, CounselingRevoke } from "@/shared/contracts/counseling";
 import { NotificationPreferences } from "@/shared/contracts/notifications";
 import { OccurrenceQuery, OccurrenceUpdate, ReplaceSchedule, ScheduleInput } from "@/shared/contracts/schedules";
 import { ExpenseInput, FundraiserInput, FundraiserReceipt, FundingReceipt, FundingReview, FundingTarget, PublicExpense, PublicFundraiser } from "@/shared/contracts/funding";
@@ -35,7 +40,7 @@ function toSchema(schema: z.ZodType, io: "input" | "output"): JsonSchema {
   return json;
 }
 
-const REQUESTS = { NotificationPreferences, OccurrenceUpdate, ReplaceSchedule, ScheduleInput, ExpenseInput, FundraiserInput, FundingReview, CreateGroupInput, SendGroupMessage, GroupReviewInput, CreateMissionInput, MissionAcceptanceInput, MissionUpdateInput, HelpRequestInput, TriageInput, ResolveHelpInput, MergeDecision, MergeRequest, CareLogRequest, ConfirmHealthRequest, HealthReportRequest, UploadIntentRequest, ArchiveRequest, UpdateCatRequest, CreateSightingRequest, ChangeCaretakerRequest, ChangeMembershipRequest, CreateColonyRequest, UpdateColonyRequest, CredentialReviewRequest, AuthChallengeRequest, AuthVerifyRequest, UpdateMeRequest, PutCapabilitiesRequest, CreateCatRequest, CreatePlacementRequest, PlacementDecisionRequest };
+const REQUESTS = { OwnershipDecision, PlacementReview, DailyPlacementReport, PlacementEnd, PlacementHandover, AdoptionApplicationInput, AdoptionDecision, AdoptionInput, ClaimInput, LostFoundInput, CaregiverAvailabilityInput, CaregiverInput, CaregiverModeration, CaregiverVersion, InKindDelivery, InKindInput, MotherRelationship, CounselingAssignment, CounselingConsent, CounselingInput, CounselingRevoke, NotificationPreferences, OccurrenceUpdate, ReplaceSchedule, ScheduleInput, ExpenseInput, FundraiserInput, FundingReview, CreateGroupInput, SendGroupMessage, GroupReviewInput, CreateMissionInput, MissionAcceptanceInput, MissionUpdateInput, HelpRequestInput, TriageInput, ResolveHelpInput, MergeDecision, MergeRequest, CareLogRequest, ConfirmHealthRequest, HealthReportRequest, UploadIntentRequest, ArchiveRequest, UpdateCatRequest, CreateSightingRequest, ChangeCaretakerRequest, ChangeMembershipRequest, CreateColonyRequest, UpdateColonyRequest, CredentialReviewRequest, AuthChallengeRequest, AuthVerifyRequest, UpdateMeRequest, PutCapabilitiesRequest, CreateCatRequest, CreatePlacementRequest, PlacementDecisionRequest };
 const RESPONSES = { NotificationPreferences, FundraiserReceipt, FundingReceipt, PublicExpense, PublicFundraiser, GroupDetail, GroupDto, GroupMessage, GroupMemberEntry, GroupMembershipDto, AcceptanceDto, MissionDto, MissionListItem, HelpReportDto, PublicClinic, MergeDecisionReceipt, MergeReceipt, MergeReviewEntry, SimilarCat, CareLogReceipt, HealthConfirmation, HealthReportReceipt, PrivateCareLog, PrivateHealthRecord, PublicHealthRecord, ReadyImageDto, SignedImageDto, UploadIntentDto, PublicCatDetail, PublicColony, SightingReceipt, AuthChallengeResponse, MeDto, CapabilitiesDto, CredentialStatusDto, PublicUserSummary, PublicCatSummary, PublicMapItem, PublicCaregiverSummary, ErrorEnvelope };
 
 type Operation = {
@@ -116,7 +121,10 @@ const OPERATIONS: Operation[] = [
   { method: "get", path: "/groups/{id}/membership-requests", summary: "صف درخواست و فهرست اعضا برای مدیر و ناظر", task: "T21", auth: true, success: { status: 200, data: "GroupMemberEntry", list: true }, errors: [401, 403, 404] },
   { method: "post", path: "/groups/{id}/membership-requests/review", summary: "تصمیم عضویت و نقش", task: "T21", auth: true, body: "GroupReviewInput", success: { status: 200, data: "GroupMembershipDto" }, errors: [401, 403, 404, 409, 422] },
   { method: "delete", path: "/groups/{id}/membership", summary: "خروج یا پس گرفتن درخواست ورود", task: "T21", auth: true, success: { status: 200, data: "GroupMembershipDto" }, errors: [401, 403, 404, 409] },
-  { method: "get", path: "/caregivers", summary: "جست‌وجوی نگهدارنده", task: "T28", auth: false, query: CaregiverListQuery, success: { status: 200, data: "PublicCaregiverSummary", list: true }, errors: [422] },
+  { method: "get", path: "/in-kind-pledges", summary: "تعهدهای غیرنقدی حساب جاری", task: "T31", auth: true, success: { status: 200 }, errors: [401, 403] },
+  { method: "post", path: "/in-kind-pledges", summary: "ثبت تعهد کمک غیرنقدی", task: "T31", auth: true, body: "InKindInput", idempotent: true, success: { status: 201 }, errors: [400, 401, 403, 404, 409, 422] },
+  { method: "post", path: "/in-kind-pledges/{id}/deliveries", summary: "تأیید تحویل کامل توسط گیرنده", task: "T31", auth: true, body: "InKindDelivery", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
+  { method: "post", path: "/cats/{id}/relationships", summary: "ثبت رابطهٔ مادر و بچه در انتظار بررسی", task: "T31", auth: true, body: "MotherRelationship", success: { status: 201 }, errors: [401, 403, 404, 409, 422] },
   { method: "get", path: "/funding-reviews", summary: "صف بازبینی مالی", task: "T23", auth: true, success: { status: 200 }, errors: [401, 403] },
   { method: "get", path: "/fundraisers", summary: "درخواست‌های حمایت منتشرشده", task: "T23", auth: false, query: FundingTarget, success: { status: 200, data: "PublicFundraiser", list: true }, errors: [404, 422] },
   { method: "post", path: "/fundraisers", summary: "ثبت درخواست حمایت در انتظار بررسی", task: "T23", auth: true, body: "FundraiserInput", idempotent: true, success: { status: 201, data: "FundraiserReceipt" }, errors: [400, 401, 403, 404, 409, 422] },
@@ -125,6 +133,13 @@ const OPERATIONS: Operation[] = [
   { method: "post", path: "/expenses", summary: "ثبت هزینهٔ بیرون از درگاه", task: "T23", auth: true, body: "ExpenseInput", idempotent: true, success: { status: 201, data: "FundingReceipt" }, errors: [400, 401, 403, 404, 409, 422] },
   { method: "post", path: "/expenses/{id}/reviews", summary: "بررسی مستقل هزینه", task: "T23", auth: true, body: "FundingReview", success: { status: 200, data: "FundingReceipt" }, errors: [401, 403, 404, 409, 422] },
   { method: "get", path: "/expenses/{id}/invoice", summary: "خواندن فاکتور عمومی یا نسخهٔ خصوصی مجاز", task: "T23", auth: false, success: { status: 200, jpeg: true }, errors: [401, 403, 404, 503] },
+  { method: "get", path: "/counseling-requests", summary: "درخواست‌های خصوصی حساب جاری", task: "T29", auth: true, success: { status: 200 }, errors: [401, 403] },
+  { method: "post", path: "/counseling-requests", summary: "ثبت درخواست خصوصی مشاوره", task: "T29", auth: true, body: "CounselingInput", success: { status: 201 }, errors: [401, 403, 422] },
+  { method: "get", path: "/counseling-requests/{id}", summary: "پروندهٔ خصوصی فرد یا مشاور تخصیص‌یافته", task: "T29", auth: true, success: { status: 200 }, errors: [401, 403, 404] },
+  { method: "post", path: "/counseling-requests/{id}/consents", summary: "ثبت رضایت نسخه‌دار فرد", task: "T29", auth: true, body: "CounselingConsent", success: { status: 201 }, errors: [401, 403, 404, 409, 422] },
+  { method: "post", path: "/counseling-requests/{id}/revoke-consent", summary: "ابطال رضایت", task: "T29", auth: true, body: "CounselingRevoke", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
+  { method: "post", path: "/counseling-requests/{id}/assignments", summary: "تخصیص مشاور دارای صلاحیت", task: "T29", auth: true, body: "CounselingAssignment", success: { status: 201 }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/counseling-requests/reviews", summary: "صف تخصیص مشاوره بدون متن خصوصی", task: "T29", auth: true, success: { status: 200 }, errors: [401, 403] },
   { method: "get", path: "/notifications", summary: "صندوق اعلان‌های حساب جاری", task: "T27", auth: true, query: PageQuery, success: { status: 200 }, errors: [401, 403, 422] },
   { method: "patch", path: "/notifications/{id}/read", summary: "علامت‌گذاری اعلان به‌عنوان خوانده‌شده", task: "T27", auth: true, success: { status: 200 }, errors: [401, 403, 404] },
   { method: "get", path: "/notifications/preferences", summary: "ترجیحات اعلان", task: "T27", auth: true, success: { status: 200, data: "NotificationPreferences" }, errors: [401, 403] },
@@ -134,8 +149,37 @@ const OPERATIONS: Operation[] = [
   { method: "patch", path: "/schedules/{id}/future", summary: "تغییر نوبت‌های آینده", task: "T25", auth: true, body: "ReplaceSchedule", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
   { method: "get", path: "/occurrences", summary: "نوبت‌های مجاز در بازه", task: "T25", auth: true, query: OccurrenceQuery, success: { status: 200 }, errors: [401, 403, 422] },
   { method: "patch", path: "/occurrences/{id}", summary: "ویرایش یک نوبت", task: "T25", auth: true, body: "OccurrenceUpdate", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
-  { method: "post", path: "/placement-requests", summary: "درخواست نگهداری", task: "T28", auth: true, body: "CreatePlacementRequest", idempotent: true, success: { status: 201 }, errors: [401, 403, 409, 422] },
-  { method: "post", path: "/placement-requests/{id}/decision", summary: "پذیرش یا رد درخواست", task: "T28", auth: true, body: "PlacementDecisionRequest", idempotent: true, success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/adoption-listings", summary: "فهرست آگهی‌های سرپرستی", task: "T28", auth: false, success: { status: 200 }, errors: [] },
+  { method: "post", path: "/adoption-listings", summary: "ثبت آگهی سرپرستی", task: "T28", auth: true, body: "AdoptionInput", success: { status: 201 }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/adoption-listings/{id}/applications", summary: "درخواست‌های خصوصی سرپرستی", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403, 404] },
+  { method: "post", path: "/adoption-listings/{id}/applications", summary: "درخواست خصوصی سرپرستی", task: "T28", auth: true, body: "AdoptionApplicationInput", success: { status: 201 }, errors: [401, 403, 404, 409, 422] },
+  { method: "post", path: "/adoption-applications/{id}/decision", summary: "تصمیم دربارهٔ درخواست سرپرستی", task: "T28", auth: true, body: "AdoptionDecision", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/ownership-claims", summary: "ادعاهای خود فرد یا صف بازبین", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403] },
+  { method: "get", path: "/ownership-claims/{id}", summary: "جزئیات خصوصی ادعا", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403, 404] },
+  { method: "get", path: "/ownership-claims/{id}/proof", summary: "تصویر خصوصی مدرک ادعا", task: "T28", auth: true, success: { status: 200, jpeg: true }, errors: [401, 403, 404, 503] },
+  { method: "post", path: "/ownership-claims/{id}/decision", summary: "تصمیم بازبین یا پس‌گرفتن ادعا", task: "T28", auth: true, body: "OwnershipDecision", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
+  { method: "post", path: "/ownership-claims", summary: "ثبت ادعای خصوصی مالکیت", task: "T28", auth: true, body: "ClaimInput", success: { status: 201 }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/lost-found-reports", summary: "گزارش‌های خصوصی حساب جاری", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403] },
+  { method: "post", path: "/lost-found-reports", summary: "ثبت خصوصی گزارش گمشده یا پیداشده", task: "T28", auth: true, body: "LostFoundInput", success: { status: 201 }, errors: [401, 403, 404, 422] },
+  { method: "get", path: "/caregivers/{id}", summary: "پروفایل عمومی نگهدارنده", task: "T28", auth: false, success: { status: 200, data: "PublicCaregiverSummary" }, errors: [404] },
+  { method: "get", path: "/caregivers/{id}/reviews", summary: "نظرهای منتشرشدهٔ درخواست‌دهندگان", task: "T28", auth: false, query: PageQuery, success: { status: 200 }, errors: [404, 422] },
+  { method: "get", path: "/admin/caregiver-profiles", summary: "صف بررسی محتوای نگهدارنده", task: "T30", auth: true, success: { status: 200 }, errors: [401, 403] },
+  { method: "get", path: "/caregivers", summary: "فهرست عمومی نگهدارندگان بر اساس دسترسی", task: "T28", auth: false, query: CaregiverListQuery, success: { status: 200, data: "PublicCaregiverSummary", list: true }, errors: [422] },
+  { method: "get", path: "/me/caregiver-profile", summary: "پروفایل خصوصی خود نگهدارنده", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403] },
+  { method: "put", path: "/me/caregiver-profile", summary: "ذخیرهٔ پیش‌نویس نگهدارنده", task: "T28", auth: true, body: "CaregiverInput", success: { status: 200 }, errors: [401, 403, 409, 422] },
+  { method: "post", path: "/me/caregiver-profile/submit", summary: "ارسال پروفایل برای بررسی محتوا", task: "T28", auth: true, body: "CaregiverVersion", success: { status: 200 }, errors: [401, 403, 409, 422] },
+  { method: "put", path: "/me/caregiver-profile/availability", summary: "ذخیرهٔ بازه‌های دسترس‌پذیری", task: "T28", auth: true, body: "CaregiverAvailabilityInput", success: { status: 200 }, errors: [401, 403, 409, 422] },
+  { method: "post", path: "/admin/caregiver-profiles/{id}/decisions", summary: "تصمیم دربارهٔ انتشار محتوای پروفایل", task: "T28", auth: true, body: "CaregiverModeration", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/placements/{id}", summary: "جزئیات خصوصی نگهداری برای طرفین", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403, 404] },
+  { method: "post", path: "/placements/{id}/handover", summary: "تأیید یک طرف برای تحویل", task: "T28", auth: true, body: "PlacementHandover", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/placements/{id}/reports", summary: "گزارش‌های خصوصی نگهداری", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403, 404] },
+  { method: "post", path: "/placements/{id}/reports", summary: "ثبت گزارش روزانهٔ نگهدارنده", task: "T28", auth: true, body: "DailyPlacementReport", success: { status: 201 }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/placements/{id}/report-images/{mediaId}", summary: "خواندن تصویر خصوصی گزارش نگهداری", task: "T28", auth: true, success: { status: 200, jpeg: true }, errors: [401, 403, 404, 503] },
+  { method: "post", path: "/placements/{id}/reviews", summary: "نظر کور پس از پایان نگهداری", task: "T28", auth: true, body: "PlacementReview", success: { status: 201 }, errors: [401, 403, 404, 409, 422] },
+  { method: "post", path: "/placements/{id}/end", summary: "تأیید پایان نگهداری", task: "T28", auth: true, body: "PlacementEnd", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/placement-requests", summary: "درخواست‌های نگهداری خود طرفین", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403] },
+  { method: "post", path: "/placement-requests", summary: "درخواست نگهداری", task: "T28", auth: true, body: "CreatePlacementRequest", idempotent: true, success: { status: 201 }, errors: [400, 401, 403, 404, 409, 422] },
+  { method: "post", path: "/placement-requests/{id}/decision", summary: "پذیرش یا رد درخواست", task: "T28", auth: true, body: "PlacementDecisionRequest", idempotent: true, success: { status: 200 }, errors: [400, 401, 403, 404, 409, 422] },
 ];
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });

@@ -1,3 +1,9 @@
+import { createPlacementCareHandlers } from "@/server/caregivers/placement-care";
+import { createCaregiverHandlers } from "@/server/caregivers/handlers";
+import { createPlacementHandlers } from "@/server/caregivers/placements";
+import { createAdoptionHandlers } from "@/server/adoption/handlers";
+import { createInKindHandlers } from "@/server/in-kind/handlers";
+import { createCounselingHandlers } from "@/server/counseling/handlers";
 import { createNotificationHandlers } from "@/server/notifications/handlers";
 import { deliverOutboxEvent, enqueueDueEvents } from "@/server/jobs/outbox";
 import { createOutboxConsumer, createOutboxQueue, relayOutbox } from "@/server/jobs/queue";
@@ -1077,5 +1083,192 @@ describe("T27 notification inbox", () => {
     const read = () => handlers(recipient).read(new Request(url, { method: "PATCH" }), params);
     const [firstRead, secondRead] = await Promise.all([read(), read()]);
     expect((await firstRead.json()).data.readAt).toBe((await secondRead.json()).data.readAt);
+  });
+});
+
+describe("Q14 counseling consent", () => {
+  it("requires the subject, current policy and a qualified assignment and revokes access and pending work", async () => {
+    const subject = await newUser("sample_counseling_subject");
+    const reviewer = await newUser("sample_counseling_reviewer");
+    const counselor = await newUser("sample_counseling_professional");
+    const now = new Date("2026-05-01T12:00:00Z");
+    await db.insert(s.userPrivate).values({ userId: subject, verifiedEmail: "counseling-fixture@example.test" });
+    const handlersFor = (userId: string) => createCounselingHandlers({
+      db: () => db, session: async () => ({ userId, sessionId: userId, status: "active" }),
+      now: () => now, reviewer: (id) => id === reviewer,
+    });
+    const url = "http://localhost/counseling";
+    const post = (value: object) => new Request(url, { method: "POST", body: JSON.stringify(value) });
+    const response = await handlersFor(subject).create(post({ topic: "Fictional topic", description: "Private test note" }));
+    expect(response.status).toBe(201);
+    const { data: request } = await response.json();
+    const ctx = { params: Promise.resolve({ id: request.id }) };
+    const consent = { version: 0, purpose: "animal_behavior_counseling", policyVersion: "2026-11-25-v1", channel: "email", accepted: true };
+    expect((await handlersFor(reviewer).consent(post(consent), ctx)).status).toBe(404);
+    expect((await handlersFor(subject).consent(post({ ...consent, policyVersion: "old" }), ctx)).status).toBe(422);
+    expect((await handlersFor(subject).consent(post(consent), ctx)).status).toBe(201);
+    expect((await (await handlersFor(subject).list(new Request(url))).json()).data)
+      .toContainEqual(expect.objectContaining({ id: request.id, hasConsent: true }));
+    const queue = await (await handlersFor(reviewer).queue(new Request(url))).json();
+    expect(queue.data).toContainEqual(expect.objectContaining({ id: request.id }));
+    expect(JSON.stringify(queue)).not.toContain("Private test note");
+    expect((await handlersFor(reviewer).get(new Request(url), ctx)).status).toBe(404);
+    expect((await handlersFor(reviewer).assign(post({ counselorId: counselor, version: 1 }), ctx)).status).toBe(403);
+    await db.insert(s.professionalCredentials).values({ userId: counselor, profession: "counselor",
+      status: "verified", verifiedBy: reviewer, verifiedAt: now });
+    expect((await handlersFor(reviewer).assign(post({ counselorId: counselor, version: 1 }), ctx)).status).toBe(201);
+    expect((await (await handlersFor(counselor).get(new Request(url), ctx)).json()).data).toMatchObject({
+      contact: { channel: "email", value: "counseling-fixture@example.test" },
+    });
+    await db.insert(s.outboxEvents).values({ type: "counseling.contact", aggregateId: request.id });
+    expect((await handlersFor(reviewer).revoke(post({ version: 2 }), ctx)).status).toBe(404);
+    expect((await handlersFor(subject).revoke(post({ version: 2 }), ctx)).status).toBe(200);
+    expect((await handlersFor(subject).revoke(post({ version: 2 }), ctx)).status).toBe(200);
+    expect((await handlersFor(counselor).get(new Request(url), ctx)).status).toBe(404);
+    expect(await db.select().from(s.counselingAssignments).where(eq(s.counselingAssignments.requestId, request.id)))
+      .toMatchObject([{ endedAt: now }]);
+    expect(await db.select().from(s.outboxEvents).where(eq(s.outboxEvents.aggregateId, request.id))).toMatchObject([{ status: "failed" }]);
+  });
+});
+
+describe("T31 non-cash support and mother-child records", () => {
+  it("records exact units and an independent one-time receipt and disallows a self-relationship", async () => {
+    const caretaker = await newUser("sample_in_kind_receiver");
+    const donor = await newUser("sample_in_kind_donor");
+    const [mother, child] = await db.insert(s.cats).values([{ createdBy: caretaker }, { createdBy: caretaker }]).returning();
+    const handlersFor = (userId: string) => createInKindHandlers(() => db, async () => ({ userId, sessionId: userId, status: "active" }));
+    const post = (body: object) => new Request("http://localhost/api", {
+      method: "POST", headers: { "Idempotency-Key": "sample-pledge-001" }, body: JSON.stringify(body),
+    });
+    const pledge = { targetKind: "cat", targetId: mother!.id, item: "Fictional supplies", quantity: "1.250", unit: "kg" };
+    const [created, repeated] = await Promise.all([handlersFor(donor).pledge(post(pledge)), handlersFor(donor).pledge(post(pledge))]);
+    expect(created.status).toBe(201);
+    expect(repeated.status).toBe(201);
+    const { data } = await created.json();
+    expect(data).toMatchObject({ quantity: "1.250", unit: "kg" });
+    expect((await repeated.json()).data.id).toBe(data.id);
+    const params = (id: string) => ({ params: Promise.resolve({ id }) });
+    expect((await handlersFor(donor).deliver(post({}), params(data.id))).status).toBe(403);
+    const receipts = await Promise.all([handlersFor(caretaker).deliver(post({}), params(data.id)), handlersFor(caretaker).deliver(post({}), params(data.id))]);
+    expect(receipts.map(({ status }) => status)).toEqual([200, 200]);
+    expect(await db.select().from(s.inKindDeliveries).where(eq(s.inKindDeliveries.pledgeId, data.id))).toHaveLength(1);
+    expect((await handlersFor(caretaker).relationship(post({ childCatId: mother!.id }), params(mother!.id))).status).toBe(422);
+    expect((await handlersFor(caretaker).relationship(post({ childCatId: child!.id }), params(mother!.id))).status).toBe(201);
+    expect((await handlersFor(caretaker).relationship(post({ childCatId: mother!.id }), params(child!.id))).status).toBe(409);
+  });
+});
+
+describe("T28 adoption and claims", () => {
+  it("keeps application and claim details private and blocks acceptance with an open ownership claim", async () => {
+    const caretaker = await newUser("sample_adoption_creator");
+    const applicant = await newUser("sample_adoption_applicant");
+    const claimant = await newUser("sample_ownership_claimant");
+    const [cat] = await db.insert(s.cats).values({ createdBy: caretaker, publicCellId: "g0.01:5100:3500" }).returning();
+    const handlersFor = (userId: string) => createAdoptionHandlers(() => db, async () => ({ userId, sessionId: userId, status: "active" }), (id) => id === caretaker);
+    const url = "http://localhost/adoption";
+    const post = (body: object) => new Request(url, { method: "POST", body: JSON.stringify(body) });
+    const params = (id: string) => ({ params: Promise.resolve({ id }) });
+    expect((await handlersFor(applicant).create(post({ catId: cat!.id, kind: "permanent" }))).status).toBe(403);
+    const listing = await handlersFor(caretaker).create(post({ catId: cat!.id, kind: "permanent" }));
+    expect(listing.status).toBe(201);
+    const { data: { id: listingId } } = await listing.json();
+    const submitted = await handlersFor(applicant).apply(post({ note: "Private sample application" }), params(listingId));
+    expect(submitted.status).toBe(201);
+    const { data: { id: applicationId } } = await submitted.json();
+    expect((await (await handlersFor(claimant).applications(new Request(url), params(listingId))).json()).data).toEqual([]);
+    const claim = await handlersFor(claimant).claim(post({ catId: cat!.id, note: "Private sample ownership claim" }));
+    expect(claim.status).toBe(201);
+    const { data: { id: claimId } } = await claim.json();
+    expect((await handlersFor(applicant).claimDetail(new Request(url), params(claimId))).status).toBe(404);
+    expect((await handlersFor(caretaker).claimDetail(new Request(url), params(claimId))).status).toBe(200);
+    const accept = () => handlersFor(caretaker).decision(post({ version: 0, decision: "accept", reason: "Sample review" }), params(applicationId));
+    expect((await accept()).status).toBe(409);
+    const publicList = await (await handlersFor(claimant).list(new Request(url))).json();
+    expect(publicList.data).toContainEqual(expect.objectContaining({ id: listingId }));
+    expect(JSON.stringify(publicList)).not.toContain("Private sample");
+    expect((await handlersFor(applicant).decideClaim(post({ version: 0, decision: "reject" }), params(claimId))).status).toBe(404);
+    expect((await handlersFor(caretaker).decideClaim(post({ version: 0, decision: "reject" }), params(claimId))).status).toBe(200);
+    expect((await accept()).status).toBe(200);
+  });
+});
+
+describe("T28 caregiver requests and capacity", () => {
+  it("lists reviewed caregiver content without private fields and serializes the final available place", async () => {
+    const caregiver = await newUser("sample_placement_caregiver");
+    const first = await newUser("sample_placement_first");
+    const second = await newUser("sample_placement_second");
+    const reviewer = await newUser("sample_placement_reviewer");
+    const session = (userId: string) => async () => ({ userId, sessionId: userId, status: "active" as const });
+    const handlersFor = (userId: string) => createCaregiverHandlers({ db: () => db, session: session(userId),
+      reviewer: (id) => id === reviewer, secret: () => "fictional-cursor-secret" });
+    const placement = (userId: string) => createPlacementHandlers(() => db, session(userId), () => new Date("2026-04-01T10:00:00Z"));
+    const url = "http://localhost/caregiver";
+    const post = (body: object, key = "sample-placement-key") => new Request(url, { method: "POST",
+      headers: { "Idempotency-Key": key }, body: JSON.stringify(body) });
+    const params = (id: string) => ({ params: Promise.resolve({ id }) });
+    const profileResponse = await handlersFor(caregiver).save(post({
+      serviceKinds: ["foster"], modes: ["host_home"], publicCellId: "g0.01:5100:3500", publicAreaLabel: "Sample district",
+      capacity: 1, pricing: { type: "free" }, home: { otherPets: false, children: false, postOpCare: false, medication: [] },
+    }));
+    expect(profileResponse.status).toBe(200);
+    const { data: profile } = await profileResponse.json();
+    expect((await handlersFor(caregiver).availability(post({ version: 0, windows: [{ from: "2026-04-02", to: "2026-04-15" }] }))).status).toBe(200);
+    expect((await handlersFor(caregiver).submit(post({ version: 1 }))).status).toBe(200);
+    expect((await handlersFor(reviewer).moderate(post({ version: 2, decision: "publish", reason: "Content reviewed" }), params(profile.id))).status).toBe(200);
+    const published = await (await handlersFor(first).browse(new Request(url + "?kind=foster&from=2026-04-03&to=2026-04-06"))).json();
+    const visible = published.data.find((row: { id: string }) => row.id === profile.id);
+    expect(visible).toMatchObject({ trust: { platformVerified: false, reviewsCount: 0, averageRating: null } });
+    expect(visible).not.toHaveProperty("userId");
+    expect(visible).not.toHaveProperty("location");
+    const [catA, catB] = await db.insert(s.cats).values([{ createdBy: first }, { createdBy: second }]).returning();
+    const ask = (userId: string, id: string, key: string) => placement(userId).request(post({
+      caregiverId: profile.id, catIds: [id], kind: "foster", mode: "host_home", from: "2026-04-03", to: "2026-04-06",
+    }, key));
+    const [a, b] = await Promise.all([ask(first, catA!.id, "sample-placement-one"), ask(second, catB!.id, "sample-placement-two")]);
+    expect([a.status, b.status]).toEqual([201, 201]);
+    const [aa, bb] = await Promise.all([a.json(), b.json()]);
+    const decided = await Promise.all([aa.data.id, bb.data.id].map((id) =>
+      placement(caregiver).decide(post({ decision: "accept", version: 0 }), params(id))));
+    expect(decided.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const deniedList = await (await placement(reviewer).list(new Request(url))).json();
+    expect(deniedList.data).toEqual([]);
+    const caregiverList = await (await placement(caregiver).list(new Request(url))).json();
+    expect(caregiverList.data).toHaveLength(2);
+    expect(caregiverList.data.filter((row: { placementId: string | null }) => row.placementId)).toHaveLength(1);
+    const saved = await db.select().from(s.placements).where(eq(s.placements.caregiverId, caregiver));
+    expect(saved).toHaveLength(1);
+    const stay = saved[0]!;
+    const care = (userId: string) => createPlacementCareHandlers(
+      () => db, session(userId), () => new Date("2026-04-04T10:00:00Z"),
+    );
+    const context = params(stay.id);
+    expect((await care(caregiver).handover(post({ version: 0 }), context)).status).toBe(200);
+    const report = { note: "Fictional care note", checklist: { food: true, water: true, litter: true, medication: false } };
+    expect((await care(caregiver).report(post(report), context)).status).toBe(409);
+    const confirmed = await care(stay.requesterId).handover(post({ version: 1 }), context);
+    expect((await confirmed.json()).data).toMatchObject({ status: "in_care", version: 2 });
+    const [proof] = await db.insert(s.media).values({
+      ownerId: caregiver, mime: "image/jpeg", sizeBytes: 1, storageKey: "sample/private-claim-proof", status: "ready",
+    }).returning();
+    await db.insert(s.ownershipClaims).values({ catId: catA!.id, claimantId: caregiver, proofMediaId: proof!.id });
+    expect((await care(caregiver).report(post({ ...report, mediaIds: [proof!.id] }), context)).status).toBe(409);
+    expect((await care(caregiver).report(post(report), context)).status).toBe(201);
+    expect((await care(caregiver).report(post(report), context)).status).toBe(409);
+    expect((await care(reviewer).reports(new Request(url), context)).status).toBe(404);
+    const agreed = await care(caregiver).end(post({ version: 2, outcome: "returned" }), context);
+    expect((await agreed.json()).data).toMatchObject({ status: "in_care", awaitingOtherParty: true });
+    const ended = await care(stay.requesterId).end(post({ version: 3, outcome: "returned" }), context);
+    expect((await ended.json()).data).toMatchObject({ status: "ended", awaitingOtherParty: false });
+    expect(await db.select().from(s.placementCats).where(eq(s.placementCats.placementId, stay.id))).toMatchObject([{ active: false }]);
+    const requesterReview = await care(stay.requesterId).review(post({ rating: 5, body: "Fictional review" }), context);
+    expect((await requesterReview.json()).data.status).toBe("pending");
+    const whileBlind = await (await handlersFor(first).browse(new Request(url))).json();
+    expect(whileBlind.data.find((row: { id: string }) => row.id === profile.id).trust.reviewsCount).toBe(0);
+    expect((await care(stay.requesterId).review(post({ rating: 4 }), context)).status).toBe(409);
+    const secondReview = await care(caregiver).review(post({ rating: 4 }), context);
+    expect((await secondReview.json()).data.status).toBe("published");
+    const updated = await (await handlersFor(first).browse(new Request(url))).json();
+    expect(updated.data.find((row: { id: string }) => row.id === profile.id).trust)
+      .toMatchObject({ reviewsCount: 1, averageRating: null, completedPlacements: 1, platformVerified: false });
   });
 });

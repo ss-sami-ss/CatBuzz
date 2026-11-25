@@ -3,7 +3,7 @@ import type { z } from "zod";
 import type { CatListQuery, CreateCatRequest, CreateSightingRequest, PublicCatSummary, UpdateCatRequest } from "@/shared/contracts/cats";
 import { IsoDateTime, Uuid } from "@/shared/contracts/common";
 import type { Db } from "../db/client";
-import { auditLogs, catMedia, catNames, cats, expenses, helpEvidence, media, missionUpdates, sightings } from "../db/schema";
+import { auditLogs, catMedia, catNames, cats, expenses, helpEvidence, inKindDeliveries, media, ownershipClaims, missionUpdates, placementReports, sightings } from "../db/schema";
 import { publicCellCenter, publicCellId } from "../geo/public-cell";
 import { ApiError } from "../http/api-error";
 import { decodeCursor, encodeCursor } from "../http/cursor";
@@ -116,6 +116,15 @@ export async function createCat(db: Db, actorId: string, input: z.output<typeof 
         inArray(expenses.originalInvoiceMediaId, mediaIds), inArray(expenses.redactedInvoiceMediaId, mediaIds),
       )).limit(1);
       if (invoice.length) throw new ApiError("FORBIDDEN");
+      const deliveryEvidence = await tx.select({ id: inKindDeliveries.id }).from(inKindDeliveries)
+        .where(inArray(inKindDeliveries.evidenceMediaId, mediaIds)).limit(1);
+      if (deliveryEvidence.length) throw new ApiError("FORBIDDEN");
+      const claimProof = await tx.select({ id: ownershipClaims.id }).from(ownershipClaims)
+        .where(inArray(ownershipClaims.proofMediaId, mediaIds)).limit(1);
+      if (claimProof.length) throw new ApiError("FORBIDDEN");
+      const carePhoto = await tx.select({ id: placementReports.id }).from(placementReports)
+        .where(sql`${placementReports.mediaIds} && array[${sql.join(mediaIds.map((id) => sql`${id}`), sql`, `)}]::uuid[]`).limit(1);
+      if (carePhoto.length) throw new ApiError("FORBIDDEN");
       const attached = await tx.select({ id: catMedia.mediaId }).from(catMedia).where(inArray(catMedia.mediaId, mediaIds)).limit(1);
       const evidence = await tx.select({ id: helpEvidence.mediaId }).from(helpEvidence).where(inArray(helpEvidence.mediaId, mediaIds)).limit(1);
       const missionEvidence = await tx.select({ id: missionUpdates.id }).from(missionUpdates)

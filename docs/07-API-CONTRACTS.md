@@ -98,34 +98,46 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | POST /appointments/holds | vetId و slotId؛ expiry و جلوگیری از تداخل |
 | POST /appointments/{id}/checkout | hold معتبر؛ مبلغ از سرور |
 | POST /appointments/{id}/cancel | policy لغو و outcome مالی |
-| GET/POST /adoption-listings | نوع دائم/موقت و cat |
+| GET/POST /adoption-listings | فهرست عمومی آگهی باز برای گربهٔ خیابانی قابل نمایش؛ ثبت آگهی با اختیار ثبت‌کنندهٔ پرونده |
+| GET /adoption-listings/{id}/applications | یادداشت خصوصی فقط برای ثبت‌کنندهٔ آگهی و متقاضی همان درخواست |
+| POST /adoption-applications/{id}/decision | تصمیم نسخه‌دار ثبت‌کننده؛ پذیرش با ادعای باز، در حال بررسی یا تأییدشده ممنوع |
+| GET/POST /lost-found-reports | ثبت و فهرست خصوصی گزارش‌های حساب جاری؛ اتصال به پروندهٔ گربهٔ خانگی فقط با اختیار مالک |
 | POST /adoption-listings/{id}/applications | اطلاعات خصوصی متقاضی |
-| POST /ownership-claims | مدرک خصوصی، عدم انتشار تماس مدعی |
+| GET/POST /ownership-claims | ادعاهای خود فرد یا صف بازبین؛ ثبت مدرک خصوصی |
+| GET /ownership-claims/{id} و /proof | متن و تصویر خصوصی برای مدعی یا بازبین مجاز |
+| POST /ownership-claims/{id}/decision | پس‌گرفتن توسط مدعی یا پذیرش/رد نسخه‌دار توسط بازبین؛ پذیرش به‌تنهایی انتقال مالکیت ایجاد نمی‌کند |
 | GET/PUT /me/caregiver-profile | پروفایل نگهدارندهٔ خود؛ فیلدهای خصوصی فقط خود فرد |
 | POST /me/caregiver-profile/submit | ارسال برای بررسی؛ draft → pending_review |
-| PUT /me/caregiver-profile/availability | بازه‌ها، الگوی هفتگی و timezone |
+| PUT /me/caregiver-profile/availability | بازه‌های تاریخ‌دار باز و بسته با version؛ پشتیبانی الگوی هفتگی باز است |
 | GET /caregivers | area یا bbox، from/to، kind، mode، postOp، pricing؛ فقط PublicCaregiverSummary از پروفایل published؛ فیلتر اختیاری حداقل امتیاز؛ بدون فاصلهٔ دقیق |
 | GET /caregivers/{id} | پروفایل عمومی، خلاصهٔ اعتبار و متن ثابت عدم تأیید |
 | GET /caregivers/{id}/reviews | نظرهای منتشرشدهٔ درخواست‌دهندگان قبلی؛ cursor؛ بدون نام واقعی |
+| GET /placement-requests | فهرست خصوصی درخواست‌های هر یک از طرفین و شناسهٔ نگهداری پس از پذیرش |
 | POST /placement-requests | catIds، caregiverId، kind، mode، from/to؛ Idempotency-Key؛ owned فقط صاحب، foster فقط نقش پرونده |
 | POST /placement-requests/{id}/decision | فقط نگهدارنده؛ accept/decline، version و Idempotency-Key؛ تراکنش ظرفیت؛ 409 `CAREGIVER_CAPACITY_FULL` یا `CAT_ALREADY_PLACED` |
 | POST /placement-requests/{id}/cancel | هر طرف پیش از تحویل، با reason؛ ابطال grant |
-| GET /placements/{id} | فقط دو طرف، مسئول پرونده و ناظر دارای scope |
-| GET /placements/{id}/contact | پس از accepted و تا پایان grant؛ نشانی و تلفن مجاز؛ no-store و audit |
+| GET /placements/{id} | دادهٔ خصوصی دو طرف و وضعیت صریح پرداخت غیرفعال |
+| GET /placements/{id}/contact | باز؛ رضایت اشتراک نشانی/تلفن و grant زمان‌دار هنوز اجرا نشده‌اند |
 | POST /placements/{id}/handover | تأیید نقش خود، یادداشت و mediaIds اختیاری؛ دو تأیید → in_care |
 | GET/POST /placements/{id}/reports | ثبت فقط نگهدارنده در in_care؛ خواندن طرفین و مسئول پرونده |
-| POST /placements/{id}/end | outcome (returned/adopted/transferred/terminated_early)، version؛ adopted با claim باز 409 |
+| POST /placements/{id}/end | تأیید هر دو طرف با outcome یکسان و version؛ returned/adopted/transferred. adopted با ادعای حل‌نشده ۴۰۹ می‌دهد. پایان زودهنگام باز است |
 | POST /placements/{id}/reviews | فقط طرفین پس از ended، یک بار تا 14 روز؛ انتشار کور |
 | POST /admin/caregiver-profiles/{id}/decisions | ناظر دارای scope؛ publish/reject/suspend برای کنترل محتوا، reason و audit |
 | GET/POST /schedules | برنامه‌های حساب فعال؛ POST با Idempotency-Key و روز آغاز، ساعت محلی و timezone از IANA. برای recurrence روزانه و هفتگی تاریخ پایان حداکثر تا ۳۶۵ روز بعد لازم است |
 | PATCH /schedules/{id}/future | مالک و version فعلی؛ جایگزینی نوبت‌های زمان‌بندی‌شده از زمان from و نگهداری سوابق قبلی |
 | GET /occurrences | بازهٔ from تا to حداکثر ۳۱ روز برای مالک یا مسئول نوبت |
 | PATCH /occurrences/{id} | status یا scheduledAt یا assigneeId به همراه version؛ ویرایش یک نوبت توسط مالک برنامه |
+| GET/POST /in-kind-pledges | تعهدهای حساب جاری؛ مقدار اعشاری با واحد؛ ثبت با Idempotency-Key |
+| POST /in-kind-pledges/{id}/deliveries | تأیید کامل تعهد توسط مسئول مقصد؛ رسید تکراری همان نتیجه را برمی‌گرداند |
+| POST /cats/{id}/relationships | ثبت رابطهٔ مادر و بچه در انتظار بازبینی؛ خودارجاع و رابطهٔ معکوس ممنوع |
 | GET /notifications | اعلان‌های حساب فعال، cursor محدود به حساب؛ دادهٔ خصوصی رویداد در پاسخ نیست |
 | PATCH /notifications/{id}/read | مالک اعلان؛ زمان نخستین خواندن ثابت می‌ماند |
 | GET/PUT /notifications/preferences | ساعات سکوت برای یادآوری به وقت تهران و رضایت اعلان فوری؛ وضعیت مجوز مرورگر از تنظیمات محلی مرورگر خوانده می‌شود |
-| POST /counseling-requests | درخواست خود فرد یا دعوت بدون انتشار اطلاعات شخص ثالث |
-| POST /counseling-requests/{id}/consents | subject احرازشده، purpose/version و انتخاب صریح |
+| GET/POST /counseling-requests | فهرست خصوصی و ثبت درخواست خود فرد؛ دعوت فقط با اشتراک‌گذاری لینک عمومی توسط خود کاربر |
+| GET /counseling-requests/{id} | فرد موضوع درخواست یا مشاورِ دارای تخصیص معتبر؛ اطلاعات تماس فقط برای مشاور، در کانال دارای رضایت |
+| GET /counseling-requests/reviews | صف تخصیص با رضایت معتبر؛ بدون موضوع، توضیحات و تماس |
+| POST /counseling-requests/{id}/assignments | بازبین مجاز، version و مشاور دارای مدرک معتبر |
+| POST /counseling-requests/{id}/consents | فرد احرازشده، version درخواست، policyVersion و انتخاب صریح کانال تماس تأییدشده |
 | POST /counseling-requests/{id}/revoke-consent | ابطال فوری و لغو jobهای تماس آینده |
 | POST /moderation-reports | نوع، target و شرح؛ محرمانه |
 | POST /moderation-reports/{id}/decisions | ناظر دارای scope، reason و audit |
