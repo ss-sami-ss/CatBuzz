@@ -1,11 +1,13 @@
+import { availableFor } from "./availability";
 import { createHash } from "node:crypto";
 import { and, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
-import { Uuid } from "@/shared/contracts/common";
+import { z } from "zod";
+import { Uuid, Version } from "@/shared/contracts/common";
 import { CreatePlacementRequest, PlacementDecisionRequest } from "@/shared/contracts/placements";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
-import { auditLogs, caregiverProfiles, cats, idempotencyKeys, ownershipClaims, placementCats, placementRequestCats, placementRequests, placements, users } from "../db/schema";
+import { auditLogs, caregiverProfiles, cats, contactGrants, idempotencyKeys, ownershipClaims, placementCats, placementRequestCats, placementRequests, placements, users } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { ok, parseJson, withApi } from "../http/respond";
 
@@ -26,10 +28,7 @@ async function checkDates(tx: Tx, profile: Profile, input: Pick<Request, "fromDa
   const [person] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, profile.userId), eq(users.status, "active")));
   if (!person) throw new ApiError("CONFLICT");
   const [validation] = await tx.execute<{ available: boolean; reserved: number }>(sql`
-    select exists (select 1 from caregiver_availability where profile_id = ${profile.id}::uuid and not is_closed
-      and from_date <= ${from}::date and to_date >= ${to}::date)
-      and not exists (select 1 from caregiver_availability where profile_id = ${profile.id}::uuid and is_closed
-      and from_date < ${to}::date and to_date > ${from}::date) as available,
+    select ${availableFor(profile.id, from, to)} as available,
     coalesce((
       select max(occupied.total)::int from (
         select day, count(pc.cat_id) as total
@@ -60,6 +59,14 @@ export function createPlacementHandlers(db: () => Db, session: (request: globalT
   }
 
   return {
+    eligibleCats: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      const entries = await db().select({ id: cats.id, name: cats.currentName, custody: cats.custody })
+        .from(cats).where(and(isNull(cats.archivedAt), eq(cats.lifecycle, "active"),
+          or(and(eq(cats.custody, "owned"), eq(cats.ownerUserId, actor)), and(eq(cats.custody, "street"), eq(cats.createdBy, actor))),
+        )).orderBy(desc(cats.createdAt), desc(cats.id)).limit(100);
+      return ok(ctx, entries);
+    }),
     list: withApi(async (request, ctx) => {
       const actor = await active(request);
       const rows = await db().select({
@@ -104,11 +111,40 @@ export function createPlacementHandlers(db: () => Db, session: (request: globalT
         const [created] = await tx.insert(placementRequests).values({
           requesterId: actor, caregiverProfileId: profile.id, kind: input.kind, mode: input.mode,
           fromDate: input.from, toDate: input.to, note: input.note, idempotencyKey: key,
+          respondBy: sql`((${input.from}::date + case when ${input.from}::date = ${today.format(clock())}::date then 1 else 0 end)::timestamp at time zone 'Asia/Tehran')`,
         }).returning();
         await tx.insert(placementRequestCats).values(ids.map((catId) => ({ requestId: created!.id, catId })));
         return created!;
       });
       return ok(ctx, { id: result.id, status: result.status, version: result.version }, { status: 201 });
+    }),
+    cancel: withApi<{ id: string }>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = Uuid.safeParse(ctx.params.id);
+      if (!id.success) throw new ApiError("NOT_FOUND");
+      const input = await parseJson(request, z.strictObject({ version: Version, reason: z.string().trim().min(2).max(500) }));
+      const result = await db().transaction(async (tx) => {
+        const [row] = await tx.select().from(placementRequests).where(eq(placementRequests.id, id.data)).for("update");
+        if (!row) throw new ApiError("NOT_FOUND");
+        const profile = await lockedProfile(tx, row.caregiverProfileId);
+        if (row.requesterId !== actor && profile.userId !== actor) throw new ApiError("NOT_FOUND");
+        if (row.status === "cancelled" && row.version === input.version + 1) return { id: row.id, status: row.status, version: row.version };
+        if (row.version !== input.version || !["pending", "accepted"].includes(row.status)) throw new ApiError("CONFLICT");
+        if (row.status === "accepted") {
+          const [stay] = await tx.select().from(placements).where(eq(placements.requestId, row.id)).for("update");
+          if (!stay || stay.status !== "accepted" || stay.caregiverHandoverAt || stay.requesterHandoverAt) throw new ApiError("CONFLICT");
+          await tx.update(placements).set({ status: "cancelled", version: stay.version + 1 }).where(eq(placements.id, stay.id));
+          await tx.update(placementCats).set({ active: false }).where(eq(placementCats.placementId, stay.id));
+          await tx.update(contactGrants).set({ revokedAt: clock(), addressPrivate: null }).where(and(eq(contactGrants.resourceKind, "placement"),
+            eq(contactGrants.resourceId, stay.id), isNull(contactGrants.revokedAt)));
+        }
+        await tx.update(placementRequests).set({ status: "cancelled", version: row.version + 1, declineReasonPrivate: input.reason })
+          .where(eq(placementRequests.id, row.id));
+        await tx.insert(auditLogs).values({ actorId: actor, action: "placement.request_cancelled", resourceKind: "placement_request",
+          resourceId: row.id, requestId: ctx.requestId, changes: {} });
+        return { id: row.id, status: "cancelled", version: row.version + 1 };
+      });
+      return ok(ctx, result);
     }),
     decide: withApi<{ id: string }>(async (request, ctx) => {
       const actor = await active(request);
@@ -171,6 +207,14 @@ export function createPlacementHandlers(db: () => Db, session: (request: globalT
       return ok(ctx, data);
     }),
   };
+}
+
+export async function expirePlacementRequests(db: Db, now: Date) {
+  await db.update(placementRequests).set({ status: "expired", version: sql`${placementRequests.version} + 1` })
+    .where(and(eq(placementRequests.status, "pending"), sql`
+      coalesce(${placementRequests.respondBy}, (${placementRequests.fromDate}::timestamp at time zone 'Asia/Tehran'))
+        <= ${now.toISOString()}::timestamptz
+    `));
 }
 
 export const placementHandlers = createPlacementHandlers(getDb, (request) => authHandlers().requireSession(request), () => new Date());

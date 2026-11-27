@@ -57,6 +57,13 @@
       "when": 1795610913252,
       "tag": "0007_tricky_layla_miller",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1795613686205,
+      "tag": "0008_safe_omega_sentinel",
+      "breakpoints": true
     }
   ]
 }

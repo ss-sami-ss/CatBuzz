@@ -108,7 +108,7 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | POST /ownership-claims/{id}/decision | پس‌گرفتن توسط مدعی یا پذیرش/رد نسخه‌دار توسط بازبین؛ پذیرش به‌تنهایی انتقال مالکیت ایجاد نمی‌کند |
 | GET/PUT /me/caregiver-profile | پروفایل نگهدارندهٔ خود؛ فیلدهای خصوصی فقط خود فرد |
 | POST /me/caregiver-profile/submit | ارسال برای بررسی؛ draft → pending_review |
-| PUT /me/caregiver-profile/availability | بازه‌های تاریخ‌دار باز و بسته با version؛ پشتیبانی الگوی هفتگی باز است |
+| PUT /me/caregiver-profile/availability | بازه‌های تاریخ‌دار و روزهای هفتگی ISO از ۱ تا ۷؛ بازهٔ بسته بر زمان باز اولویت دارد |
 | GET /caregivers | area یا bbox، from/to، kind، mode، postOp، pricing؛ فقط PublicCaregiverSummary از پروفایل published؛ فیلتر اختیاری حداقل امتیاز؛ بدون فاصلهٔ دقیق |
 | GET /caregivers/{id} | پروفایل عمومی، خلاصهٔ اعتبار و متن ثابت عدم تأیید |
 | GET /caregivers/{id}/reviews | نظرهای منتشرشدهٔ درخواست‌دهندگان قبلی؛ cursor؛ بدون نام واقعی |
@@ -117,7 +117,11 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | POST /placement-requests/{id}/decision | فقط نگهدارنده؛ accept/decline، version و Idempotency-Key؛ تراکنش ظرفیت؛ 409 `CAREGIVER_CAPACITY_FULL` یا `CAT_ALREADY_PLACED` |
 | POST /placement-requests/{id}/cancel | هر طرف پیش از تحویل، با reason؛ ابطال grant |
 | GET /placements/{id} | دادهٔ خصوصی دو طرف و وضعیت صریح پرداخت غیرفعال |
-| GET /placements/{id}/contact | باز؛ رضایت اشتراک نشانی/تلفن و grant زمان‌دار هنوز اجرا نشده‌اند |
+| GET/PUT /placements/{id}/contact | اشتراک یا لغو صریح نشانی یا تلفن تأییدشده پس از پذیرش؛ مشاهده فقط توسط طرف مقابل در مدت مجوز و با audit |
+| POST /placement-requests/{id}/cancel | انصراف نسخه‌دار پیش از تأیید تحویل، آزادسازی ظرفیت و ابطال مجوز تماس |
+| POST /placements/{id}/complaints | گزارش خصوصی تخلف توسط یکی از دو طرف؛ خطر رفاه مسیر کمک فوری را فعال می‌کند |
+| GET /admin/placement-complaints | صف خصوصی بازبین مجاز |
+| POST /admin/placement-complaints/{id}/decision | ثبت رسیدگی یا رد گزارش همراه دلیل |
 | POST /placements/{id}/handover | تأیید نقش خود، یادداشت و mediaIds اختیاری؛ دو تأیید → in_care |
 | GET/POST /placements/{id}/reports | ثبت فقط نگهدارنده در in_care؛ خواندن طرفین و مسئول پرونده |
 | POST /placements/{id}/end | تأیید هر دو طرف با outcome یکسان و version؛ returned/adopted/transferred. adopted با ادعای حل‌نشده ۴۰۹ می‌دهد. پایان زودهنگام باز است |

@@ -1,0 +1,134 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useReducer, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { api, Failure, message, value, write } from "../../data";
+import { uploadPhoto, validatePhotos } from "../../../cats/new/cat-data";
+import styles from "../../../cats/cats.module.css";
+
+type StayData = { status: string; version: number; role: "caregiver" | "requester"; mode: string;
+  fromDate: string; toDate: string; caregiverHandoverAt: string | null; requesterHandoverAt: string | null };
+type Contact = { address: string | null; phone: string | null };
+type Report = { id: string; reportDate: string; note: string | null; photoUrls: string[]; checklist: Record<string, boolean> };
+type State = { payload: { stay: StayData; contact: Contact | null; reports: Report[] } | null; pending: boolean; notice: string; error: string; gate: number; revision: number };
+type Intent = { type: "ready"; data: NonNullable<State["payload"]> } | { type: "failure"; error: string; gate?: number } |
+  { type: "pending" } | { type: "refresh"; notice: string };
+const initial: State = { payload: null, pending: false, notice: "", error: "", gate: 0, revision: 0 };
+function reduce(state: State, intent: Intent): State {
+  switch (intent.type) {
+    case "ready": return { ...state, payload: intent.data, pending: false };
+    case "failure": return { ...state, pending: false, error: intent.error, gate: intent.gate ?? 0 };
+    case "pending": return { ...state, pending: true, error: "", notice: "" };
+    case "refresh": return { ...state, pending: true, error: "", notice: intent.notice, revision: state.revision + 1 };
+  }
+}
+const statusLabels: Record<string, string> = { accepted: "پذیرفته شده", in_care: "در حال نگهداری", ended: "پایان یافته", cancelled: "لغو شده" };
+const checks = [["food", "غذا"], ["water", "آب"], ["litter", "دستشویی"], ["medication", "دارو"]] as const;
+
+export function Stay({ id }: { id: string }) {
+  const [state, dispatch] = useReducer(reduce, initial);
+  const path = "placements/" + id;
+  useEffect(() => {
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    void Promise.all([api<StayData>(path, options), api<Report[]>(path + "/reports", options),
+      api<Contact>(path + "/contact", options).catch((error: unknown) => {
+        if (error instanceof Failure && error.status === 404) return null;
+        throw error;
+      })]).then(([stay, reports, contact]) => {
+      if (!controller.signal.aborted) dispatch({ type: "ready", data: { stay, reports, contact } });
+    }, (error: unknown) => {
+      if (!controller.signal.aborted) dispatch({ type: "failure", error: message(error), gate: error instanceof Failure ? error.status : 0 });
+    });
+    return () => controller.abort();
+  }, [path, state.revision]);
+
+  async function act(run: () => Promise<unknown>, notice: string) {
+    dispatch({ type: "pending" });
+    try { await run(); dispatch({ type: "refresh", notice }); } catch (error) {
+      dispatch({ type: "failure", error: message(error), gate: error instanceof Failure && [401, 403].includes(error.status) ? error.status : 0 });
+    }
+  }
+  const send = (part: string, body: object, notice: string, method: "POST" | "PUT" = "POST") =>
+    void act(() => api(path + "/" + part, write(method, body)), notice);
+  if (state.gate === 401) return <p>برای دیدن این پرونده <Link href="/account">وارد حساب کاربری شوید</Link>.</p>;
+  if (state.gate === 403 || state.gate === 404) return <p role="alert">این پرونده در دسترس شما نیست.</p>;
+  if (!state.payload) return state.error ? <p role="alert">{state.error} <Button onClick={() => dispatch({ type: "refresh", notice: "" })}>تلاش دوباره</Button></p>
+    : <p role="status">در حال بارگذاری پروندهٔ نگهداری…</p>;
+  const { stay, contact, reports } = state.payload;
+  const handover = stay.role === "caregiver" ? stay.caregiverHandoverAt : stay.requesterHandoverAt;
+  const canShare = stay.status === "accepted" || stay.status === "in_care";
+  const addressSharer = stay.mode === "home_visit" ? stay.role === "requester" : stay.role === "caregiver";
+  function report(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const files = data.getAll("photos").filter((file): file is File => file instanceof File && file.size > 0);
+    void act(async () => {
+      if (files.length > 4) throw new Failure(422, "حداکثر چهار عکس برای هر گزارش مجاز است.");
+      validatePhotos(files);
+      const mediaIds = await Promise.all(files.map(uploadPhoto));
+      await api(path + "/reports", write("POST", {
+        note: value(data, "note"), mediaIds, checklist: Object.fromEntries(checks.map(([name]) => [name, data.has(name)])),
+      }));
+      form.reset();
+    }, "گزارش روزانه ثبت شد.");
+  }
+  return <>
+    <p>{statusLabels[stay.status]} <span dir="ltr">{stay.fromDate} – {stay.toDate}</span></p>
+    <p>پرداخت آنلاین غیرفعال است.</p>
+    {state.notice && <p role="status">{state.notice}</p>}{state.error && <p role="alert">{state.error}</p>}
+    {stay.status === "accepted" && (handover ? <p>تأیید شما ثبت شده و منتظر طرف دوم است.</p> :
+      <Button disabled={state.pending} onClick={() => send("handover", { version: stay.version }, "تأیید تحویل ثبت شد.")}>تأیید تحویل</Button>)}
+    {contact && <section aria-labelledby="contact-title">
+      <h2 id="contact-title">اطلاعات تماس خصوصی</h2>
+      {contact.address && <p>{contact.address}</p>}
+      {contact.phone && <p><bdi>{contact.phone}</bdi></p>}
+      {!contact.address && !contact.phone && <p>طرف مقابل هنوز اطلاعات تماسی به اشتراک نگذاشته است.</p>}
+      {canShare && <Button disabled={state.pending} onClick={() => send("contact", { scope: "phone", allowed: true }, "تلفن تأییدشده به اشتراک گذاشته شد.", "PUT")}>اشتراک تلفن تأییدشدهٔ من</Button>}
+      <Button variant="secondary" disabled={state.pending} onClick={() => send("contact", { scope: "phone", allowed: false }, "اشتراک تلفن لغو شد.", "PUT")}>لغو اشتراک تلفن من</Button>
+      {addressSharer && <>{canShare && <form className={styles.form} onSubmit={(event) => {
+        event.preventDefault();
+        send("contact", { scope: "address", allowed: true, address: value(new FormData(event.currentTarget), "address") }, "نشانی به اشتراک گذاشته شد.", "PUT");
+        event.currentTarget.reset();
+      }}><label>نشانی خصوصی محل نگهداری <textarea name="address" minLength={5} maxLength={300} required /></label>
+        <Button type="submit" disabled={state.pending}>اشتراک نشانی با طرف مقابل</Button></form>}
+      <Button variant="secondary" disabled={state.pending} onClick={() => send("contact", { scope: "address", allowed: false }, "اشتراک نشانی لغو شد.", "PUT")}>لغو اشتراک نشانی من</Button></>}
+    </section>}
+    <section aria-labelledby="report-title">
+      <h2 id="report-title">گزارش روزانه</h2>
+      {stay.status === "in_care" && stay.role === "caregiver" && <form className={styles.form} onSubmit={report}>
+        {checks.map(([name, label]) => <label key={name}><span><input type="checkbox" name={name} /> {label}</span></label>)}
+        <label>یادداشت مراقبت <textarea name="note" rows={3} maxLength={1000} /></label>
+        <label>عکس‌های خصوصی <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
+        <Button type="submit" disabled={state.pending}>ثبت گزارش روزانه</Button>
+      </form>}
+      {reports.length ? <ul className={styles.fundingList}>{reports.map((item) => <li className={styles.card} key={item.id}>
+        <time dateTime={item.reportDate}>{item.reportDate}</time>{item.note && <p>{item.note}</p>}
+        {checks.filter(([key]) => item.checklist[key]).map(([key, label]) => <span key={key}>{label}</span>)}
+        {item.photoUrls.map((url, index) => <a key={url} href={url}>مشاهدهٔ عکس خصوصی {index + 1}</a>)}
+      </li>)}</ul> : <p>هنوز گزارشی ثبت نشده است.</p>}
+    </section>
+    {stay.status === "in_care" && <form className={styles.form} onSubmit={(event) => {
+      event.preventDefault();
+      send("end", { version: stay.version, outcome: value(new FormData(event.currentTarget), "outcome") }, "تأیید پایان ثبت شد.");
+    }}><label>نتیجهٔ نگهداری <select name="outcome"><option value="returned">بازگشت</option><option value="transferred">انتقال</option><option value="adopted">سرپرستی دائم</option></select></label>
+      <Button type="submit" disabled={state.pending}>تأیید پایان نگهداری</Button></form>}
+    {stay.status === "ended" && <form className={styles.form} onSubmit={(event) => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      send("reviews", { rating: Number(value(fields, "rating")), body: value(fields, "body") }, "نظر ثبت شد.");
+    }}><label>امتیاز <input type="number" name="rating" min={1} max={5} required /></label>
+      <label>نظر <textarea name="body" rows={3} maxLength={750} /></label>
+      <p>نظرها تا ثبت نظر هر دو طرف یا گذشت ۱۴ روز پنهان می‌مانند.</p>
+      <Button type="submit" disabled={state.pending}>ثبت نظر</Button></form>}
+    <details><summary>گزارش تخلف یا خطر</summary><form className={styles.form} onSubmit={(event) => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      send("complaints", { category: value(fields, "category"), description: value(fields, "description") }, "گزارش برای بازبین ثبت شد.");
+    }}><label>دسته <select name="category"><option value="welfare">خطر برای گربه</option><option value="privacy">حریم خصوصی</option><option value="conduct">رفتار طرف مقابل</option></select></label>
+      <label>شرح خصوصی <textarea name="description" minLength={5} maxLength={1500} required /></label>
+      <Button type="submit" disabled={state.pending}>ثبت گزارش تخلف</Button></form></details>
+  </>;
+}

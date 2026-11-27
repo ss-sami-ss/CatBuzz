@@ -1,3 +1,4 @@
+import { expirePlacementRequests } from "@/server/caregivers/placements";
 import { publishDuePlacementReviews } from "@/server/caregivers/placement-care";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
@@ -35,6 +36,7 @@ async function main() {
     console.log("CatBuzz notification worker ready");
     while (!stop.signal.aborted) {
       try {
+        await expirePlacementRequests(db, new Date());
         await publishDuePlacementReviews(db, new Date());
         await enqueueDueEvents(db, new Date(), policy);
         await relayOutbox(db, queue);

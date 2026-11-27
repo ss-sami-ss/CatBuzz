@@ -1,3 +1,4 @@
+import { availableFor } from "./availability";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { PageQuery, Uuid } from "@/shared/contracts/common";
 import { CaregiverAvailabilityInput, CaregiverInput, CaregiverModeration, CaregiverVersion } from "@/shared/contracts/caregiver-profile";
@@ -93,7 +94,7 @@ export function createCaregiverHandlers(deps: Dependencies) {
     }),
     availability: withApi(async (request, ctx) => {
       const actor = await active(request);
-      const { version, windows } = await parseJson(request, CaregiverAvailabilityInput);
+      const { version, windows, weekdays } = await parseJson(request, CaregiverAvailabilityInput);
       const result = await deps.db().transaction(async (tx) => {
         const [profile] = await tx.update(caregiverProfiles).set({ version: version + 1, updatedAt: new Date() })
           .where(and(eq(caregiverProfiles.userId, actor), eq(caregiverProfiles.version, version),
@@ -103,7 +104,8 @@ export function createCaregiverHandlers(deps: Dependencies) {
         if (windows.length) await tx.insert(caregiverAvailability).values(windows.map(({ from, to, closed }) => ({
           profileId: profile.id, fromDate: from, toDate: to, isClosed: closed,
         })));
-        return { id: profile.id, version: version + 1, windows };
+        if (weekdays.length) await tx.insert(caregiverAvailability).values({ profileId: profile.id, weeklyPattern: [...new Set(weekdays)] });
+        return { id: profile.id, version: version + 1, windows, weekdays };
       });
       return ok(ctx, result);
     }),
@@ -173,7 +175,7 @@ export function createCaregiverHandlers(deps: Dependencies) {
     }),
     browse: withApi(async (request, ctx) => {
       const query = parseQuery(request, CaregiverListQuery);
-      if (Boolean(query.from) !== Boolean(query.to) || (query.from && query.to && query.from >= query.to)) throw new ApiError("VALIDATION_FAILED");
+      if (Boolean(query.from) !== Boolean(query.to) || (query.from && query.to && (query.from >= query.to || Date.parse(query.to) - Date.parse(query.from) > 366 * 86_400_000))) throw new ApiError("VALIDATION_FAILED");
       const key = deps.secret() + ":caregivers";
       const cursor = query.cursor ? decodeCursor(query.cursor, key) : undefined;
       if (cursor && !Uuid.safeParse(cursor.id).success) throw new ApiError("INVALID_CURSOR");
@@ -186,10 +188,7 @@ export function createCaregiverHandlers(deps: Dependencies) {
         query.postOp === undefined ? undefined : sql`coalesce(${caregiverProfiles.homeConditions}->'postOpCare', 'false'::jsonb) = to_jsonb(${query.postOp}::boolean)`,
         query.minRating === undefined ? undefined : sql`${publicFields.reviewCount} >= ${MIN_REVIEWS_FOR_AVERAGE} and ${publicFields.average} >= ${query.minRating}`,
         cursor ? sql`${caregiverProfiles.id} > ${cursor.id}::uuid` : undefined,
-        query.from && query.to ? sql`exists (select 1 from caregiver_availability a where a.profile_id = ${caregiverProfiles.id}
-          and not a.is_closed and a.from_date <= ${query.from}::date and a.to_date >= ${query.to}::date)
-          and not exists (select 1 from caregiver_availability a where a.profile_id = ${caregiverProfiles.id}
-          and a.is_closed and a.from_date < ${query.to}::date and a.to_date > ${query.from}::date)` : undefined,
+        query.from && query.to ? availableFor(sql`${caregiverProfiles.id}`, query.from, query.to) : undefined,
       );
       const found = await publicProfiles(deps.db())
         .where(conditions).orderBy(asc(caregiverProfiles.id)).limit(query.limit + 1);

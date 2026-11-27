@@ -13,6 +13,7 @@ export const CaregiverInput = z.strictObject({
 });
 export const CaregiverVersion = z.strictObject({ version: z.number().int().nonnegative() });
 export const CaregiverAvailabilityInput = CaregiverVersion.extend({
+  weekdays: z.array(z.number().int().min(1).max(7)).max(7).default([]),
   windows: z.array(z.strictObject({ from: z.iso.date(), to: z.iso.date(), closed: z.boolean().default(false) })
     .refine(({ from, to }) => from < to)).max(40),
 });

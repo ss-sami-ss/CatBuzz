@@ -1,0 +1,1 @@
+ALTER TABLE "contact_grants" ADD COLUMN "address_private" text;

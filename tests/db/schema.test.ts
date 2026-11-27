@@ -1,6 +1,7 @@
+import { createPlacementContactHandlers } from "@/server/caregivers/contact";
 import { createPlacementCareHandlers } from "@/server/caregivers/placement-care";
 import { createCaregiverHandlers } from "@/server/caregivers/handlers";
-import { createPlacementHandlers } from "@/server/caregivers/placements";
+import { createPlacementHandlers, expirePlacementRequests } from "@/server/caregivers/placements";
 import { createAdoptionHandlers } from "@/server/adoption/handlers";
 import { createInKindHandlers } from "@/server/in-kind/handlers";
 import { createCounselingHandlers } from "@/server/counseling/handlers";
@@ -1212,7 +1213,7 @@ describe("T28 caregiver requests and capacity", () => {
     }));
     expect(profileResponse.status).toBe(200);
     const { data: profile } = await profileResponse.json();
-    expect((await handlersFor(caregiver).availability(post({ version: 0, windows: [{ from: "2026-04-02", to: "2026-04-15" }] }))).status).toBe(200);
+    expect((await handlersFor(caregiver).availability(post({ version: 0, weekdays: [1, 2, 3, 4, 5, 6, 7], windows: [{ from: "2026-04-07", to: "2026-04-08", closed: true }] }))).status).toBe(200);
     expect((await handlersFor(caregiver).submit(post({ version: 1 }))).status).toBe(200);
     expect((await handlersFor(reviewer).moderate(post({ version: 2, decision: "publish", reason: "Content reviewed" }), params(profile.id))).status).toBe(200);
     const published = await (await handlersFor(first).browse(new Request(url + "?kind=foster&from=2026-04-03&to=2026-04-06"))).json();
@@ -1238,6 +1239,24 @@ describe("T28 caregiver requests and capacity", () => {
     const saved = await db.select().from(s.placements).where(eq(s.placements.caregiverId, caregiver));
     expect(saved).toHaveLength(1);
     const stay = saved[0]!;
+    const pendingId = [aa.data.id, bb.data.id].find((id) => id !== stay.requestId)!;
+    const closedDay = await (await handlersFor(first).browse(new Request(url + "?kind=foster&from=2026-04-07&to=2026-04-08"))).json();
+    expect(closedDay.data.some((row: { id: string }) => row.id === profile.id)).toBe(false);
+    await expirePlacementRequests(db, new Date("2026-04-03T00:00:00Z"));
+    expect(await db.select().from(s.placementRequests).where(eq(s.placementRequests.id, pendingId)))
+      .toMatchObject([{ status: "expired", version: 1 }]);
+    const contact = (userId: string) => createPlacementContactHandlers(() => db, session(userId), () => new Date("2026-04-04T10:00:00Z"));
+    const contactCtx = params(stay.id);
+    const readContact = (userId: string) => contact(userId).get(new Request(url), contactCtx);
+    expect((await readContact(reviewer)).status).toBe(404);
+    expect((await (await readContact(stay.requesterId)).json()).data).toEqual({ address: null, phone: null });
+    expect((await contact(stay.requesterId).change(post({ scope: "address", allowed: true, address: "Fictional address" }), contactCtx)).status).toBe(403);
+    await db.insert(s.userPrivate).values({ userId: caregiver, verifiedPhone: "+12025550123" });
+    expect((await contact(caregiver).change(post({ scope: "phone", allowed: true }), contactCtx)).status).toBe(200);
+    expect((await contact(caregiver).change(post({ scope: "address", allowed: true, address: "Fictional care address" }), contactCtx)).status).toBe(200);
+    expect((await (await readContact(stay.requesterId)).json()).data).toEqual({ address: "Fictional care address", phone: "+12025550123" });
+    expect((await contact(caregiver).change(post({ scope: "address", allowed: false }), contactCtx)).status).toBe(200);
+    expect((await (await readContact(stay.requesterId)).json()).data.address).toBeNull();
     const care = (userId: string) => createPlacementCareHandlers(
       () => db, session(userId), () => new Date("2026-04-04T10:00:00Z"),
     );

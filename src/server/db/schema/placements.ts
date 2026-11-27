@@ -270,6 +270,7 @@ export const contactGrants = pgTable(
     resourceKind: text().notNull(),
     resourceId: uuid().notNull(),
     scope: contactScope().notNull(),
+    addressPrivate: text(),
     validFrom: tstz().notNull(),
     validTo: tstz(),
     revokedAt: tstz(),
