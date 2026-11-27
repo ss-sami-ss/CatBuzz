@@ -1288,6 +1288,10 @@ describe("T28 caregiver requests and capacity", () => {
     const ended = await care(stay.requesterId).end(post({ version: 3, outcome: "terminated_early", reason: "mutual_agreement" }), context);
     expect((await ended.json()).data).toMatchObject({ status: "ended", awaitingOtherParty: false });
     expect(await db.select().from(s.placementCats).where(eq(s.placementCats.placementId, stay.id))).toMatchObject([{ active: false }]);
+    const afterContactGrace = createPlacementContactHandlers(
+      () => db, session(stay.requesterId), () => new Date("2026-04-11T10:00:00Z"),
+    );
+    expect((await afterContactGrace.get(new Request(url), contactCtx)).status).toBe(404);
     const requesterReview = await care(stay.requesterId).review(post({ rating: 5, body: "Fictional review" }), context);
     expect((await requesterReview.json()).data.status).toBe("pending");
     const whileBlind = await (await handlersFor(first).browse(new Request(url))).json();
