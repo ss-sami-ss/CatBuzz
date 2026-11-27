@@ -1,5 +1,5 @@
 import { createPlacementContactHandlers } from "@/server/caregivers/contact";
-import { createPlacementCareHandlers } from "@/server/caregivers/placement-care";
+import { createPlacementCareHandlers, publishDuePlacementReviews } from "@/server/caregivers/placement-care";
 import { createCaregiverHandlers } from "@/server/caregivers/handlers";
 import { createPlacementHandlers, expirePlacementRequests } from "@/server/caregivers/placements";
 import { createAdoptionHandlers } from "@/server/adoption/handlers";
@@ -1302,6 +1302,45 @@ describe("T28 caregiver requests and capacity", () => {
     const updated = await (await handlersFor(first).browse(new Request(url))).json();
     expect(updated.data.find((row: { id: string }) => row.id === profile.id).trust)
       .toMatchObject({ reviewsCount: 1, averageRating: null, completedPlacements: 1, platformVerified: false });
+    const endedAt = new Date("2026-04-04T10:00:00Z");
+    const period = { fromDate: "2026-04-03", toDate: "2026-04-06" };
+    const completedRequests = await db.insert(s.placementRequests).values([first, second].map((requesterId) => ({
+      ...period, requesterId, caregiverProfileId: profile.id, kind: "foster" as const, mode: "host_home" as const,
+      status: "accepted" as const, idempotencyKey: "fixture-completed-for-review",
+    }))).returning();
+    const completedStays = await db.insert(s.placements).values(completedRequests.map((request) => ({
+      ...period, requestId: request.id, requesterId: request.requesterId, caregiverId: caregiver,
+      kind: "foster" as const, mode: "host_home" as const, status: "ended" as const,
+      endOutcome: "terminated_early" as const, endedAt, caregiverHandoverAt: endedAt, requesterHandoverAt: endedAt,
+    }))).returning();
+    const firstCompletedStay = completedStays.find((item) => item.requesterId === first)!;
+    expect((await care(reviewer).review(post({ rating: 1 }), params(firstCompletedStay.id))).status).toBe(404);
+    for (const completedStay of completedStays) {
+      const response = await care(completedStay.requesterId).review(post({ rating: 2 }), params(completedStay.id));
+      expect(response.status).toBe(201);
+      expect((await response.json()).data.status).toBe("pending");
+    }
+    const publicReviews = () => handlersFor(first).reviews(new Request(url), params(profile.id)).then((response) => response.json());
+    await publishDuePlacementReviews(db, new Date("2026-04-18T09:59:59.999Z"));
+    expect((await publicReviews()).data).toHaveLength(1);
+    const deadline = new Date("2026-04-18T10:00:00Z");
+    await publishDuePlacementReviews(db, deadline);
+    await publishDuePlacementReviews(db, new Date("2026-04-19T10:00:00Z"));
+    const publishedReviews = (await publicReviews()).data;
+    expect(publishedReviews).toHaveLength(3);
+    expect(publishedReviews.filter((item: { rating: number }) => item.rating === 2)).toEqual([
+      expect.objectContaining({ publishedAt: deadline.toISOString() }),
+      expect.objectContaining({ publishedAt: deadline.toISOString() }),
+    ]);
+    const lateCare = createPlacementCareHandlers(() => db, session(caregiver), () => deadline);
+    expect((await lateCare.review(post({ rating: 1 }), params(firstCompletedStay.id))).status).toBe(409);
+    const trust = async () => (await (await handlersFor(first).browse(new Request(url))).json()).data
+      .find((row: { id: string }) => row.id === profile.id).trust;
+    expect(await trust()).toMatchObject({ reviewsCount: 3, averageRating: 3 });
+    const hiddenReview = publishedReviews.find((item: { rating: number }) => item.rating === 2);
+    await db.update(s.placementReviews).set({ status: "hidden" }).where(eq(s.placementReviews.id, hiddenReview.id));
+    expect((await publicReviews()).data).not.toContainEqual(expect.objectContaining({ id: hiddenReview.id }));
+    expect(await trust()).toMatchObject({ reviewsCount: 2, averageRating: null });
     const [newCat] = await db.insert(s.cats).values({ createdBy: first }).returning({ id: s.cats.id });
     const pending = await ask(first, newCat!.id, "sample-placement-after-end");
     expect(pending.status).toBe(201);
