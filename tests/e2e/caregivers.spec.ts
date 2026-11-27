@@ -8,3 +8,10 @@ test("guest can open the caregiver directory from the home page", async ({ page 
   await expect(page.getByRole("link", { name: "وارد حساب کاربری شوید" })).toBeVisible({ timeout: 15000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("operations queues require an authorized reviewer", async ({ page }) => {
+  await page.goto("/operations");
+  await expect(page.getByRole("heading", { name: "رسیدگی به نگهداری موقت" })).toBeVisible();
+  await expect(page.getByText("این صف به ورود با حساب بازبین مجاز نیاز دارد.")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "ثبت تصمیم" })).toHaveCount(0);
+});

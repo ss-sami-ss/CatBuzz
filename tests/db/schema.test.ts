@@ -1274,9 +1274,10 @@ describe("T28 caregiver requests and capacity", () => {
     expect((await care(caregiver).report(post(report), context)).status).toBe(201);
     expect((await care(caregiver).report(post(report), context)).status).toBe(409);
     expect((await care(reviewer).reports(new Request(url), context)).status).toBe(404);
-    const agreed = await care(caregiver).end(post({ version: 2, outcome: "returned" }), context);
+    expect((await care(caregiver).end(post({ version: 2, outcome: "terminated_early" }), context)).status).toBe(422);
+    const agreed = await care(caregiver).end(post({ version: 2, outcome: "terminated_early", reason: "availability" }), context);
     expect((await agreed.json()).data).toMatchObject({ status: "in_care", awaitingOtherParty: true });
-    const ended = await care(stay.requesterId).end(post({ version: 3, outcome: "returned" }), context);
+    const ended = await care(stay.requesterId).end(post({ version: 3, outcome: "terminated_early", reason: "mutual_agreement" }), context);
     expect((await ended.json()).data).toMatchObject({ status: "ended", awaitingOtherParty: false });
     expect(await db.select().from(s.placementCats).where(eq(s.placementCats.placementId, stay.id))).toMatchObject([{ active: false }]);
     const requesterReview = await care(stay.requesterId).review(post({ rating: 5, body: "Fictional review" }), context);

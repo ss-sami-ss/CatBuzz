@@ -112,8 +112,11 @@ export function Stay({ id }: { id: string }) {
     </section>
     {stay.status === "in_care" && <form className={styles.form} onSubmit={(event) => {
       event.preventDefault();
-      send("end", { version: stay.version, outcome: value(new FormData(event.currentTarget), "outcome") }, "تأیید پایان ثبت شد.");
-    }}><label>نتیجهٔ نگهداری <select name="outcome"><option value="returned">بازگشت</option><option value="transferred">انتقال</option><option value="adopted">سرپرستی دائم</option></select></label>
+      const fields = new FormData(event.currentTarget);
+      const outcome = value(fields, "outcome");
+      send("end", { version: stay.version, outcome, reason: outcome === "terminated_early" ? value(fields, "reason") : undefined }, "تأیید پایان ثبت شد.");
+    }}><label>نتیجهٔ نگهداری <select name="outcome"><option value="returned">بازگشت</option><option value="transferred">انتقال</option><option value="adopted">سرپرستی دائم</option><option value="terminated_early">پایان زودهنگام</option></select></label>
+      <label>دلیل پایان زودهنگام <select name="reason"><option value="">انتخاب دلیل</option><option value="welfare">رفاه گربه</option><option value="availability">تغییر امکان نگهداری</option><option value="mutual_agreement">توافق دو طرف</option><option value="other">سایر دلایل</option></select></label>
       <Button type="submit" disabled={state.pending}>تأیید پایان نگهداری</Button></form>}
     {stay.status === "ended" && <form className={styles.form} onSubmit={(event) => {
       event.preventDefault();

@@ -196,7 +196,7 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
           if (!catIds.length || adopted.length !== catIds.length) throw new ApiError("CONFLICT");
         }
         await tx.insert(auditLogs).values({ actorId: actor, action: "placement.end_confirmed", resourceKind: "placement",
-          resourceId: id, requestId: ctx.requestId, changes: { outcome: input.outcome } });
+          resourceId: id, requestId: ctx.requestId, changes: { outcome: input.outcome, ...(input.reason ? { reason: input.reason } : {}) } });
         const version = row.version + 1;
         await tx.update(placements).set(matching ? { status: "ended", endOutcome: input.outcome, endedAt: clock(), version } : { version })
           .where(eq(placements.id, id));
