@@ -3,6 +3,9 @@ import { Uuid } from "@/shared/contracts/common";
 import { CredentialReviewRequest, PutCapabilitiesRequest, UpdateMeRequest } from "@/shared/contracts/users";
 import { getCapabilities, setCapabilities, updateMe } from "../account/account-service";
 import { getDb } from "../db/client";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { auditLogs, media, professionalCredentials } from "../db/schema";
+import { getMediaStorage } from "../media/storage";
 import { createSmtpSender } from "../email/email-sender";
 import { serverEnv } from "../env";
 import { ApiError } from "../http/api-error";
@@ -22,6 +25,18 @@ export function createAuthHandlers(deps: AuthHandlerDeps) {
     if (!session) throw new ApiError("UNAUTHENTICATED");
     return session;
   }
+
+  async function requireCredentialReviewer(request: Request) {
+    const session = await requireSession(request);
+    if (session.status !== "active" || !deps.credentialReviewerIds?.has(session.userId)) {
+      throw new ApiError("FORBIDDEN");
+    }
+    return session.userId;
+  }
+
+  const readyEvidence = and(eq(media.id, professionalCredentials.evidenceMediaId),
+    eq(media.ownerId, professionalCredentials.userId), eq(media.status, "ready"),
+    eq(media.visibility, "private"), inArray(media.mime, ["image/jpeg", "application/pdf"]));
 
   return {
     challenge: withApi(async (request, ctx) => {
@@ -58,15 +73,44 @@ export function createAuthHandlers(deps: AuthHandlerDeps) {
       return ok(ctx, await listOwnCredentials(deps.db, session.userId, deps.now()));
     }),
 
+    credentialQueue: withApi(async (request, ctx) => {
+      const actor = await requireCredentialReviewer(request);
+      const rows = await deps.db.select({
+        id: professionalCredentials.id, profession: professionalCredentials.profession, subjectId: professionalCredentials.userId,
+        evidenceId: media.id,
+      }).from(professionalCredentials).leftJoin(media, readyEvidence)
+        .where(and(eq(professionalCredentials.status, "pending"), ne(professionalCredentials.userId, actor)))
+        .orderBy(asc(professionalCredentials.id)).limit(50);
+      return ok(ctx, rows.map(({ evidenceId, ...row }) => ({ ...row, hasEvidence: Boolean(evidenceId) })));
+    }),
+
+    credentialEvidence: withApi<{ id: string }>(async (request, ctx) => {
+      const actor = await requireCredentialReviewer(request);
+      const id = Uuid.safeParse(ctx.params.id);
+      if (!id.success) throw new ApiError("NOT_FOUND");
+      const [evidence] = await deps.db.select({ key: media.storageKey, mime: media.mime })
+        .from(professionalCredentials).innerJoin(media, readyEvidence).where(and(
+          eq(professionalCredentials.id, id.data), eq(professionalCredentials.status, "pending"),
+          ne(professionalCredentials.userId, actor),
+        ));
+      if (!evidence) throw new ApiError("NOT_FOUND");
+      const bytes = await getMediaStorage().read(evidence.key, 8 * 1024 * 1024);
+      if (!bytes) throw new ApiError("NOT_FOUND");
+      await deps.db.insert(auditLogs).values({ actorId: actor, action: "credential.evidence_accessed",
+        resourceKind: "professional_credential", resourceId: id.data, requestId: ctx.requestId, changes: {} });
+      return new Response(new Uint8Array(bytes), { headers: {
+        "Content-Type": evidence.mime, "Cache-Control": "private, no-store",
+        ...(evidence.mime === "application/pdf" && { "Content-Disposition": 'attachment; filename="credential.pdf"' }),
+        "X-Content-Type-Options": "nosniff", "x-request-id": ctx.requestId,
+      } });
+    }),
+
     reviewCredential: withApi<{ id: string }>(async (request, ctx) => {
-      const session = await requireSession(request);
-      if (session.status !== "active" || !deps.credentialReviewerIds?.has(session.userId)) {
-        throw new ApiError("FORBIDDEN");
-      }
+      const actor = await requireCredentialReviewer(request);
       const id = Uuid.safeParse(ctx.params.id);
       if (!id.success) throw new ApiError("NOT_FOUND");
       const input = await parseJson(request, CredentialReviewRequest);
-      return ok(ctx, await reviewCredential(deps.db, session.userId, id.data, input, deps.now(), ctx.requestId));
+      return ok(ctx, await reviewCredential(deps.db, actor, id.data, input, deps.now(), ctx.requestId));
     }),
 
     updateMe: withApi(async (request, ctx) => {

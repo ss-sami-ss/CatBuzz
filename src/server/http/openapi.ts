@@ -54,7 +54,7 @@ type Operation = {
   idempotent?: boolean;
   imageBody?: boolean;
   canonicalRedirect?: boolean;
-  success: { status: 200 | 201 | 204; data?: keyof typeof RESPONSES; list?: boolean; jpeg?: boolean };
+  success: { status: 200 | 201 | 204; data?: keyof typeof RESPONSES; list?: boolean; jpeg?: boolean; pdf?: boolean };
   errors: number[];
 };
 
@@ -69,6 +69,8 @@ const OPERATIONS: Operation[] = [
   { method: "get", path: "/me/capabilities", summary: "توانمندی‌های خود", task: "T08", auth: true, success: { status: 200, data: "CapabilitiesDto" }, errors: [401] },
   { method: "put", path: "/me/capabilities", summary: "تعیین توانمندی‌ها (صلاحیت دامپزشکی از این مسیر نیست)", task: "T08", auth: true, body: "PutCapabilitiesRequest", success: { status: 200, data: "CapabilitiesDto" }, errors: [401, 403, 422] },
   { method: "get", path: "/me/credentials", summary: "وضعیت صلاحیت‌های حرفه‌ای خود", task: "T09", auth: true, success: { status: 200, data: "CredentialStatusDto", list: true }, errors: [401] },
+  { method: "get", path: "/credentials/reviews", summary: "صف خصوصی صلاحیت در انتظار بررسی", task: "T30", auth: true, success: { status: 200 }, errors: [401, 403] },
+  { method: "get", path: "/credentials/{id}/evidence", summary: "دریافت مدرک خصوصی صلاحیت در انتظار بررسی", task: "T30", auth: true, success: { status: 200, jpeg: true, pdf: true }, errors: [401, 403, 404, 503] },
   { method: "post", path: "/credentials/{id}/review", summary: "ثبت تصمیم بازبین صلاحیت", task: "T09", auth: true, body: "CredentialReviewRequest", success: { status: 200, data: "CredentialStatusDto" }, errors: [400, 401, 403, 404, 409, 422] },
   { method: "get", path: "/map", summary: "نشانگرهای عمومی نقشه", task: "T11", auth: false, query: MapQuery, success: { status: 200, data: "PublicMapItem", list: true }, errors: [422] },
   { method: "get", path: "/cats", summary: "فهرست عمومی گربه‌ها", task: "T12", auth: false, query: CatListQuery, success: { status: 200, data: "PublicCatSummary", list: true }, errors: [422] },
@@ -153,8 +155,9 @@ const OPERATIONS: Operation[] = [
   { method: "post", path: "/adoption-listings", summary: "ثبت آگهی سرپرستی", task: "T28", auth: true, body: "AdoptionInput", success: { status: 201 }, errors: [401, 403, 404, 409, 422] },
   { method: "get", path: "/adoption-listings/{id}/applications", summary: "درخواست‌های خصوصی سرپرستی", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403, 404] },
   { method: "post", path: "/adoption-listings/{id}/applications", summary: "درخواست خصوصی سرپرستی", task: "T28", auth: true, body: "AdoptionApplicationInput", success: { status: 201 }, errors: [401, 403, 404, 409, 422] },
+  { method: "get", path: "/adoption-applications/reviews", summary: "صف خصوصی درخواست‌های آگهی‌های سرپرستی خود", task: "T30", auth: true, success: { status: 200 }, errors: [401, 403] },
   { method: "post", path: "/adoption-applications/{id}/decision", summary: "تصمیم دربارهٔ درخواست سرپرستی", task: "T28", auth: true, body: "AdoptionDecision", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
-  { method: "get", path: "/ownership-claims", summary: "ادعاهای خود فرد یا صف بازبین", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403] },
+  { method: "get", path: "/ownership-claims", summary: "ادعاهای خود فرد یا صف بازبین", task: "T28", auth: true, query: z.object({ review: z.literal("1").optional() }), success: { status: 200 }, errors: [401, 403] },
   { method: "get", path: "/ownership-claims/{id}", summary: "جزئیات خصوصی ادعا", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403, 404] },
   { method: "get", path: "/ownership-claims/{id}/proof", summary: "تصویر خصوصی مدرک ادعا", task: "T28", auth: true, success: { status: 200, jpeg: true }, errors: [401, 403, 404, 503] },
   { method: "post", path: "/ownership-claims/{id}/decision", summary: "تصمیم بازبین یا پس‌گرفتن ادعا", task: "T28", auth: true, body: "OwnershipDecision", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
@@ -225,7 +228,10 @@ function buildOperation(op: Operation) {
           : {
               description: "موفق",
               content: op.success.jpeg
-                ? { "image/jpeg": { schema: { type: "string", format: "binary" } } }
+                ? {
+                    "image/jpeg": { schema: { type: "string", format: "binary" } },
+                    ...(op.success.pdf && { "application/pdf": { schema: { type: "string", format: "binary" } } }),
+                  }
                 : { "application/json": { schema: { type: "object", required: ["data", "meta"], properties: { data: dataSchema, meta } } } },
             },
       ...(op.canonicalRedirect ? { 307: {

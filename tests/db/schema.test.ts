@@ -1177,9 +1177,17 @@ describe("T28 adoption and claims", () => {
     expect(submitted.status).toBe(201);
     const { data: { id: applicationId } } = await submitted.json();
     expect((await (await handlersFor(claimant).applications(new Request(url), params(listingId))).json()).data).toEqual([]);
+    expect((await (await handlersFor(applicant).applicationQueue(new Request(url))).json()).data).toEqual([]);
+    expect((await (await handlersFor(caretaker).applicationQueue(new Request(url))).json()).data)
+      .toContainEqual(expect.objectContaining({ id: applicationId, privateDetails: { note: "Private sample application" } }));
     const claim = await handlersFor(claimant).claim(post({ catId: cat!.id, note: "Private sample ownership claim" }));
     expect(claim.status).toBe(201);
     const { data: { id: claimId } } = await claim.json();
+    const staffQueue = new Request(url + "?review=1");
+    expect((await handlersFor(claimant).claims(staffQueue)).status).toBe(403);
+    const { data: claimQueue } = await (await handlersFor(caretaker).claims(staffQueue)).json();
+    expect(claimQueue).toContainEqual(expect.objectContaining({ id: claimId, status: "open", hasProof: false }));
+    expect(JSON.stringify(claimQueue)).not.toContain("Private sample");
     expect((await handlersFor(applicant).claimDetail(new Request(url), params(claimId))).status).toBe(404);
     expect((await handlersFor(caretaker).claimDetail(new Request(url), params(claimId))).status).toBe(200);
     const accept = () => handlersFor(caretaker).decision(post({ version: 0, decision: "accept", reason: "Sample review" }), params(applicationId));

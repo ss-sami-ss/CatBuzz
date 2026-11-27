@@ -31,6 +31,8 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | POST /auth/verify | challengeId و code؛ یک‌بارمصرف و منقضی‌شونده |
 | GET/PATCH /me | پروفایل خود، فیلدهای خصوصی فقط خود فرد |
 | GET /me/credentials | وضعیت صلاحیت‌های خود با شناسه، حرفه، وضعیت و تاریخ انقضا؛ پاسخ خصوصی با no-store و بدون مدرک یا شناسهٔ بازبین |
+| GET /credentials/reviews | صف خصوصی حداکثر ۵۰ صلاحیت در انتظار بررسی برای بازبین مجاز، بدون صلاحیت خود بازبین و بدون کلید فایل |
+| GET /credentials/{id}/evidence | مدرک آمادهٔ خصوصی JPG یا PDF صلاحیت در انتظار بررسی برای بازبین مجاز؛ PDF دانلود می‌شود، پاسخ no-store است و بازکردن مدرک در audit ثبت می‌شود |
 | POST /credentials/{id}/review | فقط بازبین منتخب فعال؛ تغییر pending به verified/rejected یا verified به revoked؛ دلیل ساخت‌یافته اجباری؛ تأیید با تاریخ اعتبار آینده و فایل خصوصی آماده؛ 409 برای وضعیت ناسازگار |
 | PUT /me/capabilities | فهرست توانمندی و محدوده؛ صلاحیت vet از این مسیر فعال نشود |
 | GET /map | عمومی؛ bbox حداکثر ۲ درجه در هر محور، zoom از ۳ تا ۲۰، needs با ویرگول (حداقل یک نیاز مشترک)؛ خروجی PublicMapItem با حداکثر ۵۰۰ نتیجه و no-store |
@@ -100,10 +102,12 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | POST /appointments/{id}/cancel | policy لغو و outcome مالی |
 | GET/POST /adoption-listings | فهرست عمومی آگهی باز برای گربهٔ خیابانی قابل نمایش؛ ثبت آگهی با اختیار ثبت‌کنندهٔ پرونده |
 | GET /adoption-listings/{id}/applications | یادداشت خصوصی فقط برای ثبت‌کنندهٔ آگهی و متقاضی همان درخواست |
+| GET /adoption-applications/reviews | صف خصوصی درخواست‌های باز آگهی‌های حساب فعلی؛ متن درخواست فقط برای ثبت‌کنندهٔ آگهی |
 | POST /adoption-applications/{id}/decision | تصمیم نسخه‌دار ثبت‌کننده؛ پذیرش با ادعای باز، در حال بررسی یا تأییدشده ممنوع |
 | GET/POST /lost-found-reports | ثبت و فهرست خصوصی گزارش‌های حساب جاری؛ اتصال به پروندهٔ گربهٔ خانگی فقط با اختیار مالک |
 | POST /adoption-listings/{id}/applications | اطلاعات خصوصی متقاضی |
 | GET/POST /ownership-claims | ادعاهای خود فرد یا صف بازبین؛ ثبت مدرک خصوصی |
+| GET /ownership-claims?review=1 | فقط بازبین مجاز؛ ادعاهای باز یا در حال بررسی افراد دیگر، بدون متن یا آدرس مدرک |
 | GET /ownership-claims/{id} و /proof | متن و تصویر خصوصی برای مدعی یا بازبین مجاز |
 | POST /ownership-claims/{id}/decision | پس‌گرفتن توسط مدعی یا پذیرش/رد نسخه‌دار توسط بازبین؛ پذیرش به‌تنهایی انتقال مالکیت ایجاد نمی‌کند |
 | GET/PUT /me/caregiver-profile | پروفایل نگهدارندهٔ خود؛ فیلدهای خصوصی فقط خود فرد |

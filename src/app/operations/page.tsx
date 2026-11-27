@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { api, Failure, message, value, write } from "../caregivers/data";
 import styles from "../cats/cats.module.css";
+import { ReviewQueues } from "./review-queues";
 
 type Row = { id: string; version?: number; publicAreaLabel?: string; description?: string; category?: string; publicCellId?: string; capacity?: number; serviceKinds?: string[]; modes?: string[] };
 function Queue({ profiles }: { profiles: boolean }) {
@@ -24,7 +25,7 @@ function Queue({ profiles }: { profiles: boolean }) {
     return () => controller.abort();
   }, [endpoint, revision]);
   return <section>
-    <h2>{profiles ? "بررسی محتوای پروفایل" : "گزارش‌های تخلف نگهداری"}</h2>
+    <h3>{profiles ? "بررسی محتوای پروفایل" : "گزارش‌های تخلف نگهداری"}</h3>
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
     {!rows ? !problem && <p role="status">در حال بارگذاری…</p> : rows.length === 0 ? <p>موردی در صف نیست.</p> :
@@ -64,7 +65,11 @@ function Queue({ profiles }: { profiles: boolean }) {
 export default function OperationsPage() {
   return <main className={styles.page}>
     <nav className={styles.nav} aria-label="عملیات"><Link href="/account">حساب کاربری</Link><Link href="/missions/review">صف گزارش‌های کمک</Link></nav>
-    <h1>رسیدگی به نگهداری موقت</h1>
-    <Queue profiles /><Queue profiles={false} />
+    <h1>پنل عملیات</h1>
+    <section aria-labelledby="care-operations">
+      <h2 id="care-operations">رسیدگی به نگهداری موقت</h2>
+      <Queue profiles /><Queue profiles={false} />
+    </section>
+    <ReviewQueues />
   </main>;
 }

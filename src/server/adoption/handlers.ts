@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { Uuid } from "@/shared/contracts/common";
 import { AdoptionApplicationInput, AdoptionDecision, AdoptionInput, ClaimInput, LostFoundInput, OwnershipDecision } from "@/shared/contracts/adoption";
 import { authHandlers } from "../auth/handlers";
@@ -83,6 +83,18 @@ export function createAdoptionHandlers(db: () => Db, session: (request: Request)
       )).orderBy(desc(adoptionApplications.createdAt), desc(adoptionApplications.id)).limit(50);
       return ok(ctx, rows);
     }),
+    applicationQueue: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      const rows = await db().select({
+        id: adoptionApplications.id, catId: adoptionListings.catId, version: adoptionApplications.version,
+        privateDetails: adoptionApplications.privateDetails,
+      }).from(adoptionApplications).innerJoin(adoptionListings, eq(adoptionApplications.listingId, adoptionListings.id))
+        .innerJoin(cats, eq(adoptionListings.catId, cats.id))
+        .where(and(publicCat, eq(adoptionListings.createdBy, actor), eq(adoptionListings.status, "open"),
+          inArray(adoptionApplications.status, ["submitted", "reviewing"])))
+        .orderBy(desc(adoptionApplications.createdAt), desc(adoptionApplications.id)).limit(50);
+      return ok(ctx, rows);
+    }),
     decision: withApi<Params>(async (request, ctx) => {
       const actor = await active(request);
       const id = idFrom(ctx.params);
@@ -99,7 +111,7 @@ export function createAdoptionHandlers(db: () => Db, session: (request: Request)
           const [claim] = await tx.select({ id: ownershipClaims.id }).from(ownershipClaims).where(and(
             eq(ownershipClaims.catId, listing.catId), inArray(ownershipClaims.status, ["open", "reviewing", "approved"]),
           )).limit(1);
-          if (claim) throw new ApiError("CONFLICT");
+          if (claim) throw new ApiError("CONFLICT", { message: "تا تعیین تکلیف ادعای مالکیت، پذیرش درخواست سرپرستی ممکن نیست." });
           const [accepted] = await tx.select({ id: adoptionApplications.id }).from(adoptionApplications)
             .innerJoin(adoptionListings, eq(adoptionApplications.listingId, adoptionListings.id))
             .where(and(eq(adoptionListings.catId, listing.catId), eq(adoptionApplications.status, "accepted"))).limit(1);
@@ -136,11 +148,15 @@ export function createAdoptionHandlers(db: () => Db, session: (request: Request)
     }),
     claims: withApi(async (request, ctx) => {
       const actor = await active(request);
+      const queue = new URL(request.url).searchParams.get("review") === "1";
+      const canReview = reviewer(actor);
+      if (queue && !canReview) throw new ApiError("FORBIDDEN");
+      const openClaims = inArray(ownershipClaims.status, ["open", "reviewing"]);
       const rows = await db().select({
         id: ownershipClaims.id, catId: ownershipClaims.catId, status: ownershipClaims.status, version: ownershipClaims.version,
         hasProof: isNotNull(ownershipClaims.proofMediaId), createdAt: ownershipClaims.createdAt,
-      }).from(ownershipClaims).where(reviewer(actor) ? or(eq(ownershipClaims.claimantId, actor),
-        inArray(ownershipClaims.status, ["open", "reviewing"])) : eq(ownershipClaims.claimantId, actor))
+      }).from(ownershipClaims).where(queue ? and(ne(ownershipClaims.claimantId, actor), openClaims)
+        : canReview ? or(eq(ownershipClaims.claimantId, actor), openClaims) : eq(ownershipClaims.claimantId, actor))
         .orderBy(desc(ownershipClaims.createdAt), desc(ownershipClaims.id)).limit(50);
       return ok(ctx, rows);
     }),

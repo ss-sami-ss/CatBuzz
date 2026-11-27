@@ -11,7 +11,8 @@ test("guest can open the caregiver directory from the home page", async ({ page 
 
 test("operations queues require an authorized reviewer", async ({ page }) => {
   await page.goto("/operations");
-  await expect(page.getByRole("heading", { name: "رسیدگی به نگهداری موقت" })).toBeVisible();
-  await expect(page.getByText("این صف به ورود با حساب بازبین مجاز نیاز دارد.")).toHaveCount(2);
-  await expect(page.getByRole("button", { name: "ثبت تصمیم" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "پنل عملیات" })).toBeVisible();
+  await expect(page.getByText("این صف به ورود با حساب بازبین مجاز نیاز دارد.")).toHaveCount(5);
+  await expect(page.getByText("برای رسیدگی به درخواست‌های آگهی خود وارد حساب کاربری شوید.")).toBeVisible();
+  await expect(page.getByRole("button", { name: /ثبت تصمیم|تخصیص مشاور/ })).toHaveCount(0);
 });

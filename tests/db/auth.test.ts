@@ -273,6 +273,15 @@ describe("access policy (Q25)", () => {
 
     const allowed = new Set([reviewer.userId]);
     const handlers = createAuthHandlers({ db, redis, email, secret: "test-only-auth-secret-0123456789abcdef", now: () => clock, secureCookies: false, credentialReviewerIds: allowed });
+    const queue = (cookie: string) => handlers.credentialQueue(new Request(`${ORIGIN}/api/v1/credentials/reviews`, { headers: { cookie } }));
+    expect((await queue(owner.cookie)).status).toBe(403);
+    const { data: pending } = await (await queue(reviewer.cookie)).json();
+    expect(pending).toContainEqual({ id: credential!.id, profession: "veterinarian", subjectId: owner.userId, hasEvidence: true });
+    expect(pending).not.toContainEqual(expect.objectContaining({ id: self!.id }));
+    const openEvidence = (id: string, cookie: string) => handlers.credentialEvidence(
+      new Request(`${ORIGIN}/api/v1/credentials/${id}/evidence`, { headers: { cookie } }), { params: Promise.resolve({ id }) });
+    expect((await openEvidence(credential!.id, owner.cookie)).status).toBe(403);
+    expect((await openEvidence(self!.id, reviewer.cookie)).status).toBe(404);
     function decide(id: string, cookie: string, input: object) {
       return handlers.reviewCredential(new Request(`${ORIGIN}/api/v1/credentials/${id}/review`, {
         method: "POST",
