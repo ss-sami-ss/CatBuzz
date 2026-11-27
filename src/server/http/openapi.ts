@@ -166,7 +166,7 @@ const OPERATIONS: Operation[] = [
   { method: "post", path: "/lost-found-reports", summary: "ثبت خصوصی گزارش گمشده یا پیداشده", task: "T28", auth: true, body: "LostFoundInput", success: { status: 201 }, errors: [401, 403, 404, 422] },
   { method: "get", path: "/caregivers/{id}", summary: "پروفایل عمومی نگهدارنده", task: "T28", auth: false, success: { status: 200, data: "PublicCaregiverSummary" }, errors: [404] },
   { method: "get", path: "/caregivers/{id}/reviews", summary: "نظرهای منتشرشدهٔ درخواست‌دهندگان", task: "T28", auth: false, query: PageQuery, success: { status: 200 }, errors: [404, 422] },
-  { method: "get", path: "/admin/caregiver-profiles", summary: "صف بررسی محتوای نگهدارنده", task: "T30", auth: true, success: { status: 200 }, errors: [401, 403] },
+  { method: "get", path: "/admin/caregiver-profiles", summary: "صف بررسی محتوا یا نگهداری فعال با پروفایل تعلیق‌شده", task: "T30", auth: true, query: z.object({ suspended: z.literal("1").optional() }), success: { status: 200 }, errors: [401, 403] },
   { method: "get", path: "/caregivers", summary: "فهرست عمومی نگهدارندگان بر اساس دسترسی", task: "T28", auth: false, query: CaregiverListQuery, success: { status: 200, data: "PublicCaregiverSummary", list: true }, errors: [422] },
   { method: "get", path: "/me/caregiver-profile", summary: "پروفایل خصوصی خود نگهدارنده", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403] },
   { method: "put", path: "/me/caregiver-profile", summary: "ذخیرهٔ پیش‌نویس نگهدارنده", task: "T28", auth: true, body: "CaregiverInput", success: { status: 200 }, errors: [401, 403, 409, 422] },

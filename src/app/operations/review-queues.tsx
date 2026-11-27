@@ -147,10 +147,18 @@ function ClaimDecision({ row, saved }: { row: Claim; saved: () => void }) {
 }
 
 type Counseling = Entry & { version: number; createdAt: string };
+type SuspendedStay = Entry & { profileId: string; status: "accepted" | "in_care"; from: string; to: string | null };
 type AdoptionApplication = Entry & { catId: string; version: number; privateDetails: { note?: string } };
 
 export function ReviewQueues() {
   return <>
+    <ReviewQueue<SuspendedStay> title="نگهداری فعال با پروفایل تعلیق‌شده" endpoint="admin/caregiver-profiles?suspended=1"
+      render={(row) => <>
+        <p>شناسهٔ نگهداری <bdi>{row.id}</bdi></p>
+        <p>شناسهٔ پروفایل <bdi>{row.profileId}</bdi></p>
+        <p>{row.status === "in_care" ? "در حال نگهداری" : "پذیرفته‌شده و در انتظار تحویل"}</p>
+        <p>از <bdi>{row.from}</bdi>{row.to && <> تا <bdi>{row.to}</bdi></>}</p>
+      </>} />
     <ReviewQueue<Credential> title="صلاحیت حرفه‌ای" endpoint="credentials/reviews"
       render={(row, saved) => <CredentialDecision row={row} saved={saved} />} />
     <ReviewQueue<Claim> title="ادعاهای مالکیت" endpoint="ownership-claims?review=1"

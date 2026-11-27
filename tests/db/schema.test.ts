@@ -1302,5 +1302,20 @@ describe("T28 caregiver requests and capacity", () => {
     const updated = await (await handlersFor(first).browse(new Request(url))).json();
     expect(updated.data.find((row: { id: string }) => row.id === profile.id).trust)
       .toMatchObject({ reviewsCount: 1, averageRating: null, completedPlacements: 1, platformVerified: false });
+    const [newCat] = await db.insert(s.cats).values({ createdBy: first }).returning({ id: s.cats.id });
+    const pending = await ask(first, newCat!.id, "sample-placement-after-end");
+    expect(pending.status).toBe(201);
+    const { data: nextRequest } = await pending.json();
+    const accepted = await placement(caregiver).decide(post({ decision: "accept", version: 0 }, "sample-placement-suspension-accept"), params(nextRequest.id));
+    expect(accepted.status).toBe(200);
+    const [nextStay] = await db.select().from(s.placements).where(eq(s.placements.requestId, nextRequest.id));
+    expect((await handlersFor(reviewer).moderate(post({ version: 3, decision: "suspend", reason: "Sample suspension" }), params(profile.id))).status).toBe(200);
+    const hidden = await (await handlersFor(first).browse(new Request(url))).json();
+    expect(hidden.data).not.toContainEqual(expect.objectContaining({ id: profile.id }));
+    expect((await ask(second, catB!.id, "sample-while-suspended")).status).toBe(409);
+    const flagged = new Request(url + "?suspended=1");
+    expect((await handlersFor(first).reviewQueue(flagged)).status).toBe(403);
+    const { data: watch } = await (await handlersFor(reviewer).reviewQueue(flagged)).json();
+    expect(watch).toEqual([{ id: nextStay!.id, profileId: profile.id, status: "accepted", from: "2026-04-03", to: "2026-04-06" }]);
   });
 });

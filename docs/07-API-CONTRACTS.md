@@ -131,6 +131,7 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | POST /placements/{id}/end | تأیید هر دو طرف با outcome یکسان و version؛ returned/adopted/transferred/terminated_early. پایان زودهنگام دلیل ساختاریافته می‌خواهد و هر طرف دلیل خودش را ثبت می‌کند. adopted با ادعای حل‌نشده ۴۰۹ می‌دهد. |
 | POST /placements/{id}/reviews | فقط طرفین پس از ended، یک بار تا 14 روز؛ انتشار کور |
 | POST /admin/caregiver-profiles/{id}/decisions | ناظر دارای scope؛ publish/reject/suspend برای کنترل محتوا، reason و audit |
+| GET /admin/caregiver-profiles?suspended=1 | فقط ناظر مجاز؛ حداکثر ۵۰ نگهداری پذیرفته‌شده یا در جریان با پروفایل تعلیق‌شده، شامل شناسه‌ها، وضعیت و بازه؛ بدون اطلاعات تماس |
 | GET/POST /schedules | برنامه‌های حساب فعال؛ POST با Idempotency-Key و روز آغاز، ساعت محلی و timezone از IANA. برای recurrence روزانه و هفتگی تاریخ پایان حداکثر تا ۳۶۵ روز بعد لازم است |
 | PATCH /schedules/{id}/future | مالک و version فعلی؛ جایگزینی نوبت‌های زمان‌بندی‌شده از زمان from و نگهداری سوابق قبلی |
 | GET /occurrences | بازهٔ from تا to حداکثر ۳۱ روز برای مالک یا مسئول نوبت |

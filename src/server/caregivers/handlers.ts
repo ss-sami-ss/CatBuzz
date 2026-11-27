@@ -1,5 +1,5 @@
 import { availableFor } from "./availability";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { PageQuery, Uuid } from "@/shared/contracts/common";
 import { CaregiverAvailabilityInput, CaregiverInput, CaregiverModeration, CaregiverVersion } from "@/shared/contracts/caregiver-profile";
 import { CaregiverListQuery, MIN_REVIEWS_FOR_AVERAGE, PublicCaregiverSummary } from "@/shared/contracts/caregivers";
@@ -133,6 +133,16 @@ export function createCaregiverHandlers(deps: Dependencies) {
     reviewQueue: withApi(async (request, ctx) => {
       const actor = await active(request);
       if (!deps.reviewer(actor)) throw new ApiError("FORBIDDEN");
+      if (new URL(request.url).searchParams.get("suspended") === "1") {
+        const stays = await deps.db().select({
+          id: placements.id, profileId: caregiverProfiles.id, status: placements.status,
+          from: placements.fromDate, to: placements.toDate,
+        }).from(placements).innerJoin(caregiverProfiles, eq(caregiverProfiles.userId, placements.caregiverId))
+          .where(and(eq(caregiverProfiles.status, "suspended"), inArray(placements.status, ["accepted", "in_care"]),
+            sql`${placements.requestId} is not null`, sql`${caregiverProfiles.userId} <> ${actor}::uuid`))
+          .orderBy(asc(placements.fromDate), asc(placements.id)).limit(50);
+        return ok(ctx, stays);
+      }
       const rows = await deps.db().select({
         id: caregiverProfiles.id, version: caregiverProfiles.version, publicCellId: caregiverProfiles.publicCellId,
         publicAreaLabel: caregiverProfiles.publicAreaLabel, home: caregiverProfiles.homeConditions,
