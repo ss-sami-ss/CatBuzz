@@ -12,6 +12,11 @@ import styles from "./home.module.css";
 type Cluster = Extract<MapItem, { kind: "cluster" }>;
 const emptyClusters: Cluster[] = [];
 
+function readViewport(map: LibreMap): Bounds {
+  const bounds = map.getBounds();
+  return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
+}
+
 export function CatMap({ cats, clusters = emptyClusters, selectedId, select, applyBounds, allowLocation = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
   cats: Pick<SampleCat, "id" | "center" | "name" | "needs">[];
   clusters?: Cluster[];
@@ -106,15 +111,23 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
   useEffect(() => {
     if (!engine || error) return;
     const groupMarkers = clusters.map(({ center, count }) => {
-      const marker = document.createElement("span");
+      const marker = document.createElement("button");
+      marker.type = "button";
       marker.className = styles.marker + " " + styles.cluster;
       marker.textContent = count.toLocaleString("fa-IR");
-      marker.setAttribute("role", "img");
-      marker.setAttribute("aria-label", `${marker.textContent} گربه در این نقطه`);
+      marker.setAttribute("aria-label", `بررسی محدودهٔ گروه ${marker.textContent} گربه`);
+      marker.addEventListener("click", () => {
+        const { map } = engine;
+        const zoom = Math.min(map.getMaxZoom(), Math.max(13, Math.floor(map.getZoom()) + 2));
+        map.jumpTo({ center, zoom });
+        map.getCanvas().focus();
+        applyBounds(readViewport(map), map.getZoom());
+        setMoved(false);
+      });
       return new engine.Marker({ element: marker }).setLngLat(center).addTo(engine.map);
     });
     return () => { for (const marker of groupMarkers) marker.remove(); };
-  }, [clusters, engine, error]);
+  }, [applyBounds, clusters, engine, error]);
 
   useEffect(() => {
     for (const marker of markers.current) {
@@ -125,8 +138,7 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
 
   function searchArea() {
     if (!engine) return;
-    const bounds = engine.map.getBounds();
-    applyBounds([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], engine.map.getZoom());
+    applyBounds(readViewport(engine.map), engine.map.getZoom());
     setMoved(false);
   }
 

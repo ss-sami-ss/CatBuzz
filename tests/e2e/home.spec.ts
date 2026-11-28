@@ -75,7 +75,7 @@ test("live map handles denied location and keeps the most recent manual area", a
     try {
       await route.fulfill({ json: { data: [{
         kind: "cat", id: `00000000-0000-4000-8000-00000000000${index}`,
-        name: index === 1 ? "نمونهٔ پاسخ قدیمی" : "نمونهٔ محدودهٔ تازه",
+        name: index === 1 ? "نمونهٔ پاسخ قدیمی" : index === 2 ? "نمونهٔ محدودهٔ تازه" : "نمونهٔ محدودهٔ گروه",
         center: [51.399, 35.728], needs: [], lastSeenAt: "2026-11-12T12:00:00Z", thumbnailUrl: null,
       }, ...(index === 1 ? [] : [{ kind: "cluster", cellId: "fixture-group", center: [51.41, 35.735], count: 4 }])] } });
     } finally {
@@ -93,13 +93,17 @@ test("live map handles denied location and keeps the most recent manual area", a
     await map.getByRole("button", { name: "جست‌وجو در این محدوده" }).click();
     const results = page.getByRole("region", { name: "گربه‌های این محدوده" });
     await expect(results.getByRole("button", { name: /محدودهٔ تازه/ })).toBeVisible();
-    await expect(map.getByRole("img", { name: "۴ گربه در این نقطه" })).toBeVisible();
+    const group = map.getByRole("button", { name: "بررسی محدودهٔ گروه ۴ گربه" });
+    await expect(group).toBeVisible();
     expect(zoomLevels[0]).toBe("14");
     expect(Number(zoomLevels[1])).toBeLessThan(14);
     releaseFirst();
     await firstHandled;
+    await group.press("Enter");
+    await expect(results.getByRole("button", { name: /محدودهٔ گروه/ })).toBeVisible();
+    expect(Number(zoomLevels[2])).toBeGreaterThan(Number(zoomLevels[1]));
     await page.getByRole("button", { name: "فقط فهرست", exact: true }).click();
-    await expect(results.getByRole("button", { name: /محدودهٔ تازه/ })).toBeVisible();
+    await expect(results.getByRole("button", { name: /محدودهٔ گروه/ })).toBeVisible();
     await expect(results.getByRole("button", { name: /پاسخ قدیمی/ })).toHaveCount(0);
     await expect(page.getByText(/۴ گربه در نقاط گروه‌بندی‌شده/)).toBeVisible();
   } finally { releaseFirst(); }

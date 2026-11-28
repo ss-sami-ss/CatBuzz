@@ -111,7 +111,7 @@
   transition: scale var(--duration-press) var(--ease-out);
 }
 .marker[data-urgent="true"] { color: var(--color-urgent); border-color: var(--color-urgent); }
-.marker.cluster { cursor: default; background: var(--color-primary); color: var(--color-on-primary); }
+.marker.cluster { background: var(--color-primary); color: var(--color-on-primary); }
 .marker[aria-pressed="true"] { background: var(--color-primary); color: var(--color-on-primary); scale: 1.12; }
 @media (prefers-reduced-motion: reduce) {
   .marker { transition: none; }

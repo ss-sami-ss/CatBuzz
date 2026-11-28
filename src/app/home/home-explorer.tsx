@@ -26,7 +26,7 @@ function CatList({ cats, selectedId, select, live, groupedCount }: {
         <span role="status">{cats.length.toLocaleString("fa-IR")} نتیجه</span>
       </div>
       {cats.length === 0 ? <p className={styles.empty}>{groupedCount > 0
-        ? "برای دیدن پرونده‌های جداگانه، روی نقشه بزرگ‌نمایی و دوباره جست‌وجو کنید."
+        ? "برای بررسی دقیق‌تر، یک گروه را روی نقشه انتخاب کنید."
         : "موردی پیدا نشد. جست‌وجو یا فیلتر را تغییر دهید."}</p> : (
         <ul className={styles.list}>
           {cats.map((cat) => (
