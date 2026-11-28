@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useReducer } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { loadPublicMap, mapSearch, type MapItem } from "./map-data";
+import { sampleBounds } from "./map-style";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/text-field";
 import { CatMap } from "./cat-map";
@@ -10,15 +12,16 @@ import styles from "./home.module.css";
 const filters = Object.entries(needLabels) as [Need, string][];
 const dateFormat = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "Asia/Tehran" });
 
-function CatList({ cats, selectedId, select }: {
+function CatList({ cats, selectedId, select, live }: {
   cats: SampleCat[];
   selectedId: string | null;
   select: (id: string) => void;
+  live: boolean;
 }) {
   return (
     <section className={styles.listPanel} aria-labelledby="cat-results">
       <div className={styles.listHeader}>
-        <h3 id="cat-results">گربه‌های نمونه</h3>
+        <h3 id="cat-results">{live ? "گربه‌های این محدوده" : "گربه‌های نمونه"}</h3>
         <span role="status">{cats.length.toLocaleString("fa-IR")} نتیجه</span>
       </div>
       {cats.length === 0 ? <p className={styles.empty}>موردی پیدا نشد. جست‌وجو یا فیلتر را تغییر دهید.</p> : (
@@ -28,12 +31,12 @@ function CatList({ cats, selectedId, select }: {
               <button className={styles.card} aria-pressed={cat.id === selectedId} type="button" onClick={() => select(cat.id)}>
                 <span className={styles.cardTop}>
                   <strong><span className={styles.avatar} aria-hidden="true">✿</span>{cat.name ?? "بی‌نام"}</strong>
-                  <span>{cat.area}</span>
+                  {cat.area && <span>{cat.area}</span>}
                 </span>
                 <span className={styles.needs}>
                   {cat.needs.map((need) => <span key={need} data-urgent={need === "urgent"}>{needLabels[need]}</span>)}
                 </span>
-                <span className={styles.seen}>آخرین مشاهدهٔ نمونه <time dateTime={cat.lastSeenAt}>{dateFormat.format(new Date(cat.lastSeenAt))}</time></span>
+                <span className={styles.seen}>{live ? "آخرین مشاهده" : "آخرین مشاهدهٔ نمونه"} <time dateTime={cat.lastSeenAt}>{dateFormat.format(new Date(cat.lastSeenAt))}</time></span>
               </button>
             </li>
           ))}
@@ -45,8 +48,26 @@ function CatList({ cats, selectedId, select }: {
 
 export function HomeExplorer() {
   const [model, dispatch] = useReducer(reduceDiscovery, initialModel);
+  const [live, setLive] = useState(false);
+  const [retry, retryMap] = useState(0);
+  const [result, setResult] = useState<{ key: string; items: MapItem[] | null }>();
   const { query, need, bounds, selectedId, view } = model;
-  const cats = useMemo(() => filterCats({ ...initialModel, query, need, bounds }), [query, need, bounds]);
+  const search = live ? mapSearch(bounds ?? [...sampleBounds[0], ...sampleBounds[1]], need) : null;
+  const key = search + ":" + retry;
+  useEffect(() => {
+    if (!search) return;
+    const controller = new AbortController();
+    void loadPublicMap(search, controller.signal).then(
+      (items) => { if (!controller.signal.aborted) setResult({ key, items }); },
+      () => { if (!controller.signal.aborted) setResult({ key, items: null }); },
+    );
+    return () => controller.abort();
+  }, [search, key]);
+  const current = result?.key === key ? result : undefined;
+  const fixtures = useMemo(() => filterCats({ ...initialModel, query, need, bounds }), [query, need, bounds]);
+  const cats = useMemo(() => live ? (current?.items ?? []).flatMap((item) => item.kind === "cat"
+    && (item.name ?? "").includes(query.trim()) ? [{ ...item, area: "" }] : []) : fixtures, [current, fixtures, live, query]);
+  const groupedCount = current?.items?.reduce((total, item) => total + (item.kind === "cluster" ? item.count : 0), 0) ?? 0;
   const select = useCallback((id: string) => dispatch({ type: "select", id }), []);
   const applyBounds = useCallback((value: Bounds) => dispatch({ type: "area", value }), []);
 
@@ -54,16 +75,21 @@ export function HomeExplorer() {
     <>
       <div className={styles.intro} id="discover">
         <h2>گربه‌های محله</h2>
-        <p>این صفحه با داده و موقعیت‌های آزمایشی نمایش داده می‌شود.</p>
+        {!live && <p>این صفحه با داده و موقعیت‌های آزمایشی نمایش داده می‌شود.</p>}
       </div>
       <div className={styles.controls}>
+        <Button variant="secondary" aria-pressed={live} onClick={() => {
+          retryMap((value) => value + 1);
+          dispatch({ type: "query", value: "" });
+          setLive(!live);
+        }}>{live ? "نمایش دادهٔ نمونه" : "نمایش گربه‌های ثبت‌شده"}</Button>
         <TextField
-          label="جست‌وجوی گربه یا محله"
+          label={live ? "جست‌وجوی نام گربه" : "جست‌وجوی گربه یا محله"}
           name="cat-search"
           type="search"
           value={query}
-          placeholder="مثلاً فاطمی"
-          onChange={(event) => dispatch({ type: "query", value: event.target.value })}
+          placeholder={live ? undefined : "مثلاً فاطمی"}
+          onChange={(event) => dispatch({ type: "query", value: event.target.value, keepBounds: live })}
         />
         <div className={styles.filters} role="group" aria-label="فیلتر نیاز گربه‌ها">
           <Button variant={need === null ? "primary" : "secondary"} aria-pressed={need === null} onClick={() => dispatch({ type: "need", value: null })}>همه</Button>
@@ -78,8 +104,14 @@ export function HomeExplorer() {
         </div>
       </div>
       <div className={styles.results} data-view={view}>
-        {view === "map" && <CatMap cats={cats} selectedId={selectedId} select={select} applyBounds={applyBounds} />}
-        <CatList cats={cats} selectedId={selectedId} select={select} />
+        {view === "map" && <CatMap cats={cats} selectedId={selectedId} select={select} applyBounds={applyBounds} allowLocation={live} />}
+        {live && !current ? <p role="status">در حال دریافت گربه‌های ثبت‌شده…</p>
+          : live && current?.items === null ? <div><p role="alert">دریافت اطلاعات نقشه انجام نشد.</p>
+            <Button onClick={() => retryMap((value) => value + 1)}>تلاش دوباره</Button></div>
+          : <div>
+            {live && groupedCount > 0 && <p role="status">{groupedCount.toLocaleString("fa-IR")} گربه در نقاط گروه‌بندی‌شدهٔ این محدوده ثبت شده‌اند.</p>}
+            <CatList cats={cats} selectedId={selectedId} select={select} live={live} />
+          </div>}
       </div>
     </>
   );

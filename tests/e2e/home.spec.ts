@@ -55,3 +55,46 @@ test("the list stays usable when WebGL is unavailable", async ({ page }) => {
   await expect(page.getByRole("region", { name: "نقشهٔ گربه‌ها" }).getByRole("alert")).toHaveText("نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید.", { timeout: 18000 });
   await expect(page.getByRole("region", { name: "گربه‌های نمونه" }).getByRole("button")).toHaveCount(3);
 });
+
+test("live map handles denied location and keeps the most recent manual area", async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = (_success, fail) => {
+      fail?.({ code: 1, message: "Test permission denied", PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
+    };
+  });
+  let releaseFirst!: () => void;
+  const first = new Promise<void>((resolve) => { releaseFirst = resolve; });
+  let markFirstHandled!: () => void;
+  const firstHandled = new Promise<void>((resolve) => { markFirstHandled = resolve; });
+  let requests = 0;
+  await page.route("**/api/v1/map?*", async (route) => {
+    const index = ++requests;
+    if (index === 1) await first;
+    try {
+      await route.fulfill({ json: { data: [{
+        kind: "cat", id: `00000000-0000-4000-8000-00000000000${index}`,
+        name: index === 1 ? "نمونهٔ پاسخ قدیمی" : "نمونهٔ محدودهٔ تازه",
+        center: [51.399, 35.728], needs: [], lastSeenAt: "2026-11-12T12:00:00Z", thumbnailUrl: null,
+      }] } });
+    } finally {
+      if (index === 1) markFirstHandled();
+    }
+  });
+  try {
+    await page.goto("/");
+    await page.getByRole("button", { name: "نمایش گربه‌های ثبت‌شده" }).click();
+    await expect.poll(() => requests).toBe(1);
+    const map = page.getByRole("region", { name: "نقشهٔ گربه‌ها" });
+    await map.getByRole("button", { name: "نمایش محدودهٔ تقریبی من" }).click({ timeout: 18000 });
+    await expect(map.getByText(/موقعیت در دسترس نیست/)).toBeVisible();
+    await map.getByRole("button", { name: "کوچک‌نمایی", exact: true }).click();
+    await map.getByRole("button", { name: "جست‌وجو در این محدوده" }).click();
+    const results = page.getByRole("region", { name: "گربه‌های این محدوده" });
+    await expect(results.getByRole("button", { name: /محدودهٔ تازه/ })).toBeVisible();
+    releaseFirst();
+    await firstHandled;
+    await page.getByRole("button", { name: "فقط فهرست", exact: true }).click();
+    await expect(results.getByRole("button", { name: /محدودهٔ تازه/ })).toBeVisible();
+    await expect(results.getByRole("button", { name: /پاسخ قدیمی/ })).toHaveCount(0);
+  } finally { releaseFirst(); }
+});

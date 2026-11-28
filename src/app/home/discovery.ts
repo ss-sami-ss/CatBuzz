@@ -21,7 +21,7 @@ export const sampleCats: SampleCat[] = [
 export type Bounds = [west: number, south: number, east: number, north: number];
 type Model = { query: string; need: Need | null; selectedId: string | null; bounds: Bounds | null; view: "map" | "list" };
 type Intent =
-  | { type: "query"; value: string }
+  | { type: "query"; value: string; keepBounds?: boolean }
   | { type: "need"; value: Need | null }
   | { type: "select"; id: string }
   | { type: "area"; value: Bounds | null }
@@ -31,7 +31,7 @@ export const initialModel: Model = { query: "", need: null, selectedId: null, bo
 
 export function reduceDiscovery(model: Model, intent: Intent): Model {
   switch (intent.type) {
-    case "query": return { ...model, query: intent.value, selectedId: null, bounds: null };
+    case "query": return { ...model, query: intent.value, selectedId: null, bounds: intent.keepBounds ? model.bounds : null };
     case "need": return { ...model, need: intent.value, selectedId: null };
     case "select": return { ...model, selectedId: intent.id };
     case "area": return { ...model, bounds: intent.value, selectedId: null };

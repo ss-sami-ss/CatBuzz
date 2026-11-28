@@ -3,15 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import type { Map as LibreMap, Marker as LibreMarker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { Button } from "@/components/ui/button";
 import type { Bounds, SampleCat } from "./discovery";
 import { homeMapStyle, providerStyle, sampleBounds, sampleCenter } from "./map-style";
 import styles from "./home.module.css";
 
-export function CatMap({ cats, selectedId, select, applyBounds, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+export function CatMap({ cats, selectedId, select, applyBounds, allowLocation = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
   cats: Pick<SampleCat, "id" | "center" | "name" | "needs">[];
   initialBounds?: [[number, number], [number, number]];
   label?: string;
   fallback?: string;
+  allowLocation?: boolean;
   selectedId: string | null;
   select: (id: string) => void;
   applyBounds: (bounds: Bounds) => void;
@@ -20,6 +22,7 @@ export function CatMap({ cats, selectedId, select, applyBounds, initialBounds = 
   const [engine, setEngine] = useState<{ map: LibreMap; Marker: typeof LibreMarker } | null>(null);
   const [error, setError] = useState(false);
   const [moved, setMoved] = useState(false);
+  const [location, setLocation] = useState<"idle" | "loading" | "unavailable">("idle");
   const markers = useRef<LibreMarker[]>([]);
 
   useEffect(() => {
@@ -109,6 +112,20 @@ export function CatMap({ cats, selectedId, select, applyBounds, initialBounds = 
     setMoved(false);
   }
 
+  function locate() {
+    if (!engine || !navigator.geolocation) {
+      setLocation("unavailable");
+      return;
+    }
+    setLocation("loading");
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      if (container.current !== engine.map.getContainer()) return;
+      const nearby: [number, number] = [Math.round(coords.longitude * 100) / 100, Math.round(coords.latitude * 100) / 100];
+      engine.map.jumpTo({ center: nearby, zoom: 14 });
+      setLocation("idle");
+    }, () => setLocation("unavailable"), { timeout: 7000 });
+  }
+
   return (
     <section aria-label={label} className={styles.mapPanel}>
       <div ref={container} className={styles.map} hidden={error} />
@@ -120,6 +137,11 @@ export function CatMap({ cats, selectedId, select, applyBounds, initialBounds = 
         <>
           {!providerStyle && <span className={styles.mapLabel}>نقشهٔ شماتیک نمونه</span>}
           {moved && <button type="button" className={styles.searchArea} onClick={searchArea}>جست‌وجو در این محدوده</button>}
+          {allowLocation && <div>
+            <Button variant="secondary" onClick={locate} disabled={location === "loading"}>نمایش محدودهٔ تقریبی من</Button>
+            {location === "loading" && <p role="status">در حال بررسی موقعیت…</p>}
+            {location === "unavailable" && <p role="status">موقعیت در دسترس نیست. محدوده را روی نقشه انتخاب کنید یا از فهرست استفاده کنید.</p>}
+          </div>}
         </>
       )}
     </section>
