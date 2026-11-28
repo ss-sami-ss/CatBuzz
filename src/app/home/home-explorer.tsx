@@ -12,11 +12,12 @@ import styles from "./home.module.css";
 const filters = Object.entries(needLabels) as [Need, string][];
 const dateFormat = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "Asia/Tehran" });
 
-function CatList({ cats, selectedId, select, live }: {
+function CatList({ cats, selectedId, select, live, groupedCount }: {
   cats: SampleCat[];
   selectedId: string | null;
   select: (id: string) => void;
   live: boolean;
+  groupedCount: number;
 }) {
   return (
     <section className={styles.listPanel} aria-labelledby="cat-results">
@@ -24,7 +25,9 @@ function CatList({ cats, selectedId, select, live }: {
         <h3 id="cat-results">{live ? "گربه‌های این محدوده" : "گربه‌های نمونه"}</h3>
         <span role="status">{cats.length.toLocaleString("fa-IR")} نتیجه</span>
       </div>
-      {cats.length === 0 ? <p className={styles.empty}>موردی پیدا نشد. جست‌وجو یا فیلتر را تغییر دهید.</p> : (
+      {cats.length === 0 ? <p className={styles.empty}>{groupedCount > 0
+        ? "برای دیدن پرونده‌های جداگانه، روی نقشه بزرگ‌نمایی و دوباره جست‌وجو کنید."
+        : "موردی پیدا نشد. جست‌وجو یا فیلتر را تغییر دهید."}</p> : (
         <ul className={styles.list}>
           {cats.map((cat) => (
             <li key={cat.id}>
@@ -51,8 +54,8 @@ export function HomeExplorer() {
   const [live, setLive] = useState(false);
   const [retry, retryMap] = useState(0);
   const [result, setResult] = useState<{ key: string; items: MapItem[] | null }>();
-  const { query, need, bounds, selectedId, view } = model;
-  const search = live ? mapSearch(bounds ?? [...sampleBounds[0], ...sampleBounds[1]], need) : null;
+  const { query, need, bounds, zoom, selectedId, view } = model;
+  const search = live ? mapSearch(bounds ?? [...sampleBounds[0], ...sampleBounds[1]], need, bounds ? zoom : initialModel.zoom) : null;
   const key = search + ":" + retry;
   useEffect(() => {
     if (!search) return;
@@ -67,9 +70,10 @@ export function HomeExplorer() {
   const fixtures = useMemo(() => filterCats({ ...initialModel, query, need, bounds }), [query, need, bounds]);
   const cats = useMemo(() => live ? (current?.items ?? []).flatMap((item) => item.kind === "cat"
     && (item.name ?? "").includes(query.trim()) ? [{ ...item, area: "" }] : []) : fixtures, [current, fixtures, live, query]);
-  const groupedCount = current?.items?.reduce((total, item) => total + (item.kind === "cluster" ? item.count : 0), 0) ?? 0;
+  const clusters = useMemo(() => current?.items?.filter((item) => item.kind === "cluster") ?? [], [current]);
+  const groupedCount = clusters.reduce((total, item) => total + item.count, 0);
   const select = useCallback((id: string) => dispatch({ type: "select", id }), []);
-  const applyBounds = useCallback((value: Bounds) => dispatch({ type: "area", value }), []);
+  const applyBounds = useCallback((value: Bounds, zoom: number) => dispatch({ type: "area", value, zoom }), []);
 
   return (
     <>
@@ -104,13 +108,13 @@ export function HomeExplorer() {
         </div>
       </div>
       <div className={styles.results} data-view={view}>
-        {view === "map" && <CatMap cats={cats} selectedId={selectedId} select={select} applyBounds={applyBounds} allowLocation={live} />}
+        {view === "map" && <CatMap cats={cats} clusters={clusters} selectedId={selectedId} select={select} applyBounds={applyBounds} allowLocation={live} />}
         {live && !current ? <p role="status">در حال دریافت گربه‌های ثبت‌شده…</p>
           : live && current?.items === null ? <div><p role="alert">دریافت اطلاعات نقشه انجام نشد.</p>
             <Button onClick={() => retryMap((value) => value + 1)}>تلاش دوباره</Button></div>
           : <div>
             {live && groupedCount > 0 && <p role="status">{groupedCount.toLocaleString("fa-IR")} گربه در نقاط گروه‌بندی‌شدهٔ این محدوده ثبت شده‌اند.</p>}
-            <CatList cats={cats} selectedId={selectedId} select={select} live={live} />
+            <CatList cats={cats} selectedId={selectedId} select={select} live={live} groupedCount={groupedCount} />
           </div>}
       </div>
     </>

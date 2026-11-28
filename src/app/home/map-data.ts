@@ -5,8 +5,8 @@ import type { Bounds, Need } from "./discovery";
 const MapResponse = z.object({ data: z.array(PublicMapItem) });
 export type MapItem = z.infer<typeof PublicMapItem>;
 
-export function mapSearch(bounds: Bounds, need: Need | null) {
-  const params = new URLSearchParams({ bbox: bounds.join(","), zoom: "14" });
+export function mapSearch(bounds: Bounds, need: Need | null, zoom: number) {
+  const params = new URLSearchParams({ bbox: bounds.join(","), zoom: String(Math.floor(zoom)) });
   if (need) params.set("needs", need);
   return params.toString();
 }

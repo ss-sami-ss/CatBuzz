@@ -5,18 +5,23 @@ import type { Map as LibreMap, Marker as LibreMarker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Button } from "@/components/ui/button";
 import type { Bounds, SampleCat } from "./discovery";
+import type { MapItem } from "./map-data";
 import { homeMapStyle, providerStyle, sampleBounds, sampleCenter } from "./map-style";
 import styles from "./home.module.css";
 
-export function CatMap({ cats, selectedId, select, applyBounds, allowLocation = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+type Cluster = Extract<MapItem, { kind: "cluster" }>;
+const emptyClusters: Cluster[] = [];
+
+export function CatMap({ cats, clusters = emptyClusters, selectedId, select, applyBounds, allowLocation = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
   cats: Pick<SampleCat, "id" | "center" | "name" | "needs">[];
+  clusters?: Cluster[];
   initialBounds?: [[number, number], [number, number]];
   label?: string;
   fallback?: string;
   allowLocation?: boolean;
   selectedId: string | null;
   select: (id: string) => void;
-  applyBounds: (bounds: Bounds) => void;
+  applyBounds: (bounds: Bounds, zoom: number) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<{ map: LibreMap; Marker: typeof LibreMarker } | null>(null);
@@ -99,6 +104,19 @@ export function CatMap({ cats, selectedId, select, applyBounds, allowLocation = 
   }, [cats, engine, error, select]);
 
   useEffect(() => {
+    if (!engine || error) return;
+    const groupMarkers = clusters.map(({ center, count }) => {
+      const marker = document.createElement("span");
+      marker.className = styles.marker + " " + styles.cluster;
+      marker.textContent = count.toLocaleString("fa-IR");
+      marker.setAttribute("role", "img");
+      marker.setAttribute("aria-label", `${marker.textContent} گربه در این نقطه`);
+      return new engine.Marker({ element: marker }).setLngLat(center).addTo(engine.map);
+    });
+    return () => { for (const marker of groupMarkers) marker.remove(); };
+  }, [clusters, engine, error]);
+
+  useEffect(() => {
     for (const marker of markers.current) {
       const button = marker.getElement();
       button.setAttribute("aria-pressed", String(button.dataset.catId === selectedId));
@@ -108,7 +126,7 @@ export function CatMap({ cats, selectedId, select, applyBounds, allowLocation = 
   function searchArea() {
     if (!engine) return;
     const bounds = engine.map.getBounds();
-    applyBounds([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]);
+    applyBounds([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], engine.map.getZoom());
     setMoved(false);
   }
 

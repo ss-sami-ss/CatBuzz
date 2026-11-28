@@ -19,22 +19,22 @@ export const sampleCats: SampleCat[] = [
 ];
 
 export type Bounds = [west: number, south: number, east: number, north: number];
-type Model = { query: string; need: Need | null; selectedId: string | null; bounds: Bounds | null; view: "map" | "list" };
+type Model = { query: string; need: Need | null; selectedId: string | null; bounds: Bounds | null; zoom: number; view: "map" | "list" };
 type Intent =
   | { type: "query"; value: string; keepBounds?: boolean }
   | { type: "need"; value: Need | null }
   | { type: "select"; id: string }
-  | { type: "area"; value: Bounds | null }
+  | { type: "area"; value: Bounds | null; zoom?: number }
   | { type: "view"; value: Model["view"] };
 
-export const initialModel: Model = { query: "", need: null, selectedId: null, bounds: null, view: "map" };
+export const initialModel: Model = { query: "", need: null, selectedId: null, bounds: null, zoom: 14, view: "map" };
 
 export function reduceDiscovery(model: Model, intent: Intent): Model {
   switch (intent.type) {
     case "query": return { ...model, query: intent.value, selectedId: null, bounds: intent.keepBounds ? model.bounds : null };
     case "need": return { ...model, need: intent.value, selectedId: null };
     case "select": return { ...model, selectedId: intent.id };
-    case "area": return { ...model, bounds: intent.value, selectedId: null };
+    case "area": return { ...model, bounds: intent.value, zoom: intent.zoom ?? initialModel.zoom, selectedId: null };
     case "view": return { ...model, view: intent.value };
   }
 }
