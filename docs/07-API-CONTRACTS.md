@@ -128,7 +128,7 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | POST /admin/placement-complaints/{id}/decision | ثبت رسیدگی یا رد گزارش همراه دلیل |
 | POST /placements/{id}/handover | تأیید نقش خود، یادداشت و mediaIds اختیاری؛ دو تأیید → in_care |
 | GET/POST /placements/{id}/reports | ثبت فقط نگهدارنده در in_care؛ خواندن طرفین و مسئول پرونده |
-| POST /placements/{id}/end | تأیید هر دو طرف با outcome یکسان و version؛ returned/adopted/transferred/terminated_early. پایان زودهنگام دلیل ساختاریافته می‌خواهد و هر طرف دلیل خودش را ثبت می‌کند. adopted با ادعای حل‌نشده ۴۰۹ می‌دهد. |
+| POST /placements/{id}/end | تأیید هر دو طرف با outcome یکسان و version؛ returned/adopted/transferred/terminated_early. پایان زودهنگام دلیل ساختاریافته می‌خواهد و هر طرف دلیل خودش را ثبت می‌کند. در هر تأیید adopted، ادعای حل‌نشده پاسخ ۴۰۹ همراه توضیح و بدون تغییر وضعیت یا نسخه می‌دهد. |
 | POST /placements/{id}/reviews | فقط طرفین پس از ended، یک بار تا 14 روز؛ انتشار کور |
 | POST /admin/caregiver-profiles/{id}/decisions | ناظر دارای scope؛ publish/reject/suspend برای کنترل محتوا، reason و audit |
 | GET /admin/caregiver-profiles?suspended=1 | فقط ناظر مجاز؛ حداکثر ۵۰ نگهداری پذیرفته‌شده یا در جریان با پروفایل تعلیق‌شده، شامل شناسه‌ها، وضعیت و بازه؛ بدون اطلاعات تماس |

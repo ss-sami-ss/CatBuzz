@@ -1277,15 +1277,26 @@ describe("T28 caregiver requests and capacity", () => {
     const [proof] = await db.insert(s.media).values({
       ownerId: caregiver, mime: "image/jpeg", sizeBytes: 1, storageKey: "sample/private-claim-proof", status: "ready",
     }).returning();
-    await db.insert(s.ownershipClaims).values({ catId: catA!.id, claimantId: caregiver, proofMediaId: proof!.id });
+    const proposal = await care(caregiver).end(post({ version: 2, outcome: "adopted" }), context);
+    expect((await proposal.json()).data).toMatchObject({ status: "in_care", version: 3, awaitingOtherParty: true });
+    const [placedCat] = await db.select().from(s.placementCats).where(eq(s.placementCats.placementId, stay.id));
+    await db.insert(s.ownershipClaims).values({ catId: placedCat!.catId, claimantId: caregiver, proofMediaId: proof!.id });
+    const blocked = await care(stay.requesterId).end(post({ version: 3, outcome: "adopted" }), context);
+    expect(blocked.status).toBe(409);
+    expect((await blocked.json()).error.message).toContain("تا تعیین تکلیف ادعای مالکیت");
+    expect((await care(caregiver).end(post({ version: 3, outcome: "adopted" }), context)).status).toBe(409);
+    expect(await db.select().from(s.placements).where(eq(s.placements.id, stay.id)))
+      .toMatchObject([{ status: "in_care", version: 3, endedAt: null }]);
+    expect(await db.select().from(s.placementCats).where(eq(s.placementCats.placementId, stay.id)))
+      .toMatchObject([{ active: true }]);
     expect((await care(caregiver).report(post({ ...report, mediaIds: [proof!.id] }), context)).status).toBe(409);
     expect((await care(caregiver).report(post(report), context)).status).toBe(201);
     expect((await care(caregiver).report(post(report), context)).status).toBe(409);
     expect((await care(reviewer).reports(new Request(url), context)).status).toBe(404);
-    expect((await care(caregiver).end(post({ version: 2, outcome: "terminated_early" }), context)).status).toBe(422);
-    const agreed = await care(caregiver).end(post({ version: 2, outcome: "terminated_early", reason: "availability" }), context);
+    expect((await care(caregiver).end(post({ version: 3, outcome: "terminated_early" }), context)).status).toBe(422);
+    const agreed = await care(caregiver).end(post({ version: 3, outcome: "terminated_early", reason: "availability" }), context);
     expect((await agreed.json()).data).toMatchObject({ status: "in_care", awaitingOtherParty: true });
-    const ended = await care(stay.requesterId).end(post({ version: 3, outcome: "terminated_early", reason: "mutual_agreement" }), context);
+    const ended = await care(stay.requesterId).end(post({ version: 4, outcome: "terminated_early", reason: "mutual_agreement" }), context);
     expect((await ended.json()).data).toMatchObject({ status: "ended", awaitingOtherParty: false });
     expect(await db.select().from(s.placementCats).where(eq(s.placementCats.placementId, stay.id))).toMatchObject([{ active: false }]);
     const afterContactGrace = createPlacementContactHandlers(

@@ -186,14 +186,18 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
           .where(and(eq(auditLogs.actorId, other), eq(auditLogs.resourceId, id), eq(auditLogs.action, "placement.end_confirmed")))
           .orderBy(desc(auditLogs.occurredAt), desc(auditLogs.id)).limit(1);
         const matching = counterpart?.outcome === input.outcome;
-        if (matching && input.outcome === "adopted") {
+        if (input.outcome === "adopted") {
           const catIds = await lockPlacedCats(tx, id);
-          if (await hasOwnershipDispute(tx, catIds)) throw new ApiError("CONFLICT");
-          const adopted = await tx.selectDistinct({ id: adoptionListings.catId }).from(adoptionApplications)
-            .innerJoin(adoptionListings, eq(adoptionApplications.listingId, adoptionListings.id)).where(and(
-              inArray(adoptionListings.catId, catIds), eq(adoptionApplications.status, "accepted"), eq(adoptionListings.kind, "permanent"),
-            ));
-          if (!catIds.length || adopted.length !== catIds.length) throw new ApiError("CONFLICT");
+          if (await hasOwnershipDispute(tx, catIds)) {
+            throw new ApiError("CONFLICT", { message: "تا تعیین تکلیف ادعای مالکیت، ثبت پایان نگهداری با واگذاری دائم ممکن نیست." });
+          }
+          if (matching) {
+            const adopted = await tx.selectDistinct({ id: adoptionListings.catId }).from(adoptionApplications)
+              .innerJoin(adoptionListings, eq(adoptionApplications.listingId, adoptionListings.id)).where(and(
+                inArray(adoptionListings.catId, catIds), eq(adoptionApplications.status, "accepted"), eq(adoptionListings.kind, "permanent"),
+              ));
+            if (!catIds.length || adopted.length !== catIds.length) throw new ApiError("CONFLICT");
+          }
         }
         await tx.insert(auditLogs).values({ actorId: actor, action: "placement.end_confirmed", resourceKind: "placement",
           resourceId: id, requestId: ctx.requestId, changes: { outcome: input.outcome, ...(input.reason ? { reason: input.reason } : {}) } });
