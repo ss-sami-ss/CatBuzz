@@ -102,9 +102,16 @@ test("live map handles denied location and keeps the most recent manual area", a
     await group.press("Enter");
     await expect(results.getByRole("button", { name: /محدودهٔ گروه/ })).toBeVisible();
     expect(Number(zoomLevels[2])).toBeGreaterThan(Number(zoomLevels[1]));
+    await map.getByRole("button", { name: "کوچک‌نمایی", exact: true }).click();
+    const searchArea = map.getByRole("button", { name: "جست‌وجو در این محدوده" });
+    await expect(searchArea).toBeVisible();
     await page.getByRole("button", { name: "فقط فهرست", exact: true }).click();
     await expect(results.getByRole("button", { name: /محدودهٔ گروه/ })).toBeVisible();
     await expect(results.getByRole("button", { name: /پاسخ قدیمی/ })).toHaveCount(0);
     await expect(page.getByText(/۴ گربه در نقاط گروه‌بندی‌شده/)).toBeVisible();
+    await page.getByRole("button", { name: "نقشه و فهرست", exact: true }).click();
+    await searchArea.click({ timeout: 18000 });
+    await expect.poll(() => requests).toBe(4);
+    expect(Number(zoomLevels[3])).toBe(Number(zoomLevels[2]) - 1);
   } finally { releaseFirst(); }
 });

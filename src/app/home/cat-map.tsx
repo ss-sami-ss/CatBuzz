@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Map as LibreMap, Marker as LibreMarker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Button } from "@/components/ui/button";
@@ -10,6 +10,7 @@ import { homeMapStyle, providerStyle, sampleBounds, sampleCenter } from "./map-s
 import styles from "./home.module.css";
 
 type Cluster = Extract<MapItem, { kind: "cluster" }>;
+export type MapCamera = { center: [number, number]; zoom: number; moved: boolean };
 const emptyClusters: Cluster[] = [];
 
 function readViewport(map: LibreMap): Bounds {
@@ -17,13 +18,15 @@ function readViewport(map: LibreMap): Bounds {
   return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
 }
 
-export function CatMap({ cats, clusters = emptyClusters, selectedId, select, applyBounds, allowLocation = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+export function CatMap({ cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
   cats: Pick<SampleCat, "id" | "center" | "name" | "needs">[];
   clusters?: Cluster[];
   initialBounds?: [[number, number], [number, number]];
   label?: string;
   fallback?: string;
   allowLocation?: boolean;
+  restoreCamera?: () => MapCamera | null;
+  saveCamera?: (camera: MapCamera) => void;
   selectedId: string | null;
   select: (id: string) => void;
   applyBounds: (bounds: Bounds, zoom: number) => void;
@@ -34,6 +37,12 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
   const [moved, setMoved] = useState(false);
   const [location, setLocation] = useState<"idle" | "loading" | "unavailable">("idle");
   const markers = useRef<LibreMarker[]>([]);
+  const remember = useCallback((map: LibreMap, hasMoved: boolean) => {
+    saveCamera?.({
+      center: map.getCenter().toArray(), zoom: map.getZoom(), moved: hasMoved,
+    });
+    setMoved(hasMoved);
+  }, [saveCamera]);
 
   useEffect(() => {
     let disposed = false;
@@ -41,13 +50,14 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
     const timeout = window.setTimeout(() => setError(true), 12000);
     void import("maplibre-gl").then(({ Map, Marker, NavigationControl, setWorkerUrl }) => {
       if (disposed || !container.current) return;
+      const savedCamera = restoreCamera?.();
       setWorkerUrl("/map-engine/maplibre-gl-worker.mjs");
       map = new Map({
         container: container.current,
         style: homeMapStyle,
-        center: sampleCenter,
-        zoom: 12,
-        bounds: initialBounds,
+        center: savedCamera?.center ?? sampleCenter,
+        zoom: savedCamera?.zoom ?? 12,
+        bounds: savedCamera ? undefined : initialBounds,
         fitBoundsOptions: { padding: 28, animate: false },
         minZoom: 10,
         maxZoom: 16,
@@ -66,13 +76,14 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
       instance.addControl(new NavigationControl({ showCompass: false }), "top-left");
       instance.on("load", () => {
         window.clearTimeout(timeout);
+        setMoved(savedCamera?.moved ?? false);
         setEngine({ map: instance, Marker });
+        instance.on("moveend", () => remember(instance, true));
       });
       instance.on("error", () => {
         window.clearTimeout(timeout);
         setError(true);
       });
-      instance.on("moveend", () => setMoved(true));
     }).catch(() => {
       window.clearTimeout(timeout);
       if (!disposed) setError(true);
@@ -83,7 +94,7 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
       window.clearTimeout(timeout);
       map?.remove();
     };
-  }, [initialBounds]);
+  }, [initialBounds, remember, restoreCamera]);
 
   useEffect(() => {
     if (!engine || error) return;
@@ -122,12 +133,12 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
         map.jumpTo({ center, zoom });
         map.getCanvas().focus();
         applyBounds(readViewport(map), map.getZoom());
-        setMoved(false);
+        remember(map, false);
       });
       return new engine.Marker({ element: marker }).setLngLat(center).addTo(engine.map);
     });
     return () => { for (const marker of groupMarkers) marker.remove(); };
-  }, [applyBounds, clusters, engine, error]);
+  }, [applyBounds, clusters, engine, error, remember]);
 
   useEffect(() => {
     for (const marker of markers.current) {
@@ -139,7 +150,7 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
   function searchArea() {
     if (!engine) return;
     applyBounds(readViewport(engine.map), engine.map.getZoom());
-    setMoved(false);
+    remember(engine.map, false);
   }
 
   function locate() {

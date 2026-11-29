@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { loadPublicMap, mapSearch, type MapItem } from "./map-data";
 import { sampleBounds } from "./map-style";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/text-field";
-import { CatMap } from "./cat-map";
+import { CatMap, type MapCamera } from "./cat-map";
 import { filterCats, initialModel, needLabels, reduceDiscovery, type Bounds, type Need, type SampleCat } from "./discovery";
 import styles from "./home.module.css";
 
@@ -51,6 +51,9 @@ function CatList({ cats, selectedId, select, live, groupedCount }: {
 
 export function HomeExplorer() {
   const [model, dispatch] = useReducer(reduceDiscovery, initialModel);
+  const cameraMemory = useRef<MapCamera | null>(null);
+  const restoreCamera = useCallback(() => cameraMemory.current, []);
+  const saveCamera = useCallback((camera: MapCamera) => { cameraMemory.current = camera; }, []);
   const [live, setLive] = useState(false);
   const [retry, retryMap] = useState(0);
   const [result, setResult] = useState<{ key: string; items: MapItem[] | null }>();
@@ -108,7 +111,7 @@ export function HomeExplorer() {
         </div>
       </div>
       <div className={styles.results} data-view={view}>
-        {view === "map" && <CatMap cats={cats} clusters={clusters} selectedId={selectedId} select={select} applyBounds={applyBounds} allowLocation={live} />}
+        {view === "map" && <CatMap cats={cats} clusters={clusters} selectedId={selectedId} select={select} applyBounds={applyBounds} restoreCamera={restoreCamera} saveCamera={saveCamera} allowLocation={live} />}
         {live && !current ? <p role="status">در حال دریافت گربه‌های ثبت‌شده…</p>
           : live && current?.items === null ? <div><p role="alert">دریافت اطلاعات نقشه انجام نشد.</p>
             <Button onClick={() => retryMap((value) => value + 1)}>تلاش دوباره</Button></div>
