@@ -1277,9 +1277,18 @@ describe("T28 caregiver requests and capacity", () => {
     const [proof] = await db.insert(s.media).values({
       ownerId: caregiver, mime: "image/jpeg", sizeBytes: 1, storageKey: "sample/private-claim-proof", status: "ready",
     }).returning();
+    const missingAdoption = await care(caregiver).end(post({ version: 2, outcome: "adopted" }), context);
+    expect(missingAdoption.status).toBe(409);
+    expect((await missingAdoption.json()).error.message).toContain("ابتدا درخواست سرپرستی دائم");
+    const [placedCat] = await db.select().from(s.placementCats).where(eq(s.placementCats.placementId, stay.id));
+    const [adoptionListing] = await db.insert(s.adoptionListings).values({
+      catId: placedCat!.catId, kind: "permanent", status: "closed", createdBy: stay.requesterId,
+    }).returning({ id: s.adoptionListings.id });
+    await db.insert(s.adoptionApplications).values({
+      listingId: adoptionListing!.id, applicantId: caregiver, status: "accepted", reviewedBy: stay.requesterId,
+    });
     const proposal = await care(caregiver).end(post({ version: 2, outcome: "adopted" }), context);
     expect((await proposal.json()).data).toMatchObject({ status: "in_care", version: 3, awaitingOtherParty: true });
-    const [placedCat] = await db.select().from(s.placementCats).where(eq(s.placementCats.placementId, stay.id));
     await db.insert(s.ownershipClaims).values({ catId: placedCat!.catId, claimantId: caregiver, proofMediaId: proof!.id });
     const blocked = await care(stay.requesterId).end(post({ version: 3, outcome: "adopted" }), context);
     expect(blocked.status).toBe(409);

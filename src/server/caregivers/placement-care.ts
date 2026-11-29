@@ -191,12 +191,12 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
           if (await hasOwnershipDispute(tx, catIds)) {
             throw new ApiError("CONFLICT", { message: "تا تعیین تکلیف ادعای مالکیت، ثبت پایان نگهداری با واگذاری دائم ممکن نیست." });
           }
-          if (matching) {
-            const adopted = await tx.selectDistinct({ id: adoptionListings.catId }).from(adoptionApplications)
-              .innerJoin(adoptionListings, eq(adoptionApplications.listingId, adoptionListings.id)).where(and(
-                inArray(adoptionListings.catId, catIds), eq(adoptionApplications.status, "accepted"), eq(adoptionListings.kind, "permanent"),
-              ));
-            if (!catIds.length || adopted.length !== catIds.length) throw new ApiError("CONFLICT");
+          const adopted = await tx.selectDistinct({ id: adoptionListings.catId }).from(adoptionApplications)
+            .innerJoin(adoptionListings, eq(adoptionApplications.listingId, adoptionListings.id)).where(and(
+              inArray(adoptionListings.catId, catIds), eq(adoptionApplications.status, "accepted"), eq(adoptionListings.kind, "permanent"),
+            ));
+          if (!catIds.length || adopted.length !== catIds.length) {
+            throw new ApiError("CONFLICT", { message: "برای ثبت پایان با واگذاری دائم، ابتدا درخواست سرپرستی دائم همهٔ گربه‌های این نگهداری باید پذیرفته شود." });
           }
         }
         await tx.insert(auditLogs).values({ actorId: actor, action: "placement.end_confirmed", resourceKind: "placement",
