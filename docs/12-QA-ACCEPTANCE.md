@@ -86,3 +86,7 @@ $env:CATBUZZ_TEST_BASE_URL = '<staging-origin>'
 $env:CATBUZZ_TEST_MAILPIT = '<staging-test-inbox>'
 npm run test:e2e -- cats.spec.ts
 ```
+
+### گردش چندحسابی درخواست دامپزشکی (T40)
+
+روی برنامه و دیتابیس توسعهٔ محلی، با Mailpit آماده، `CATBUZZ_TEST_LOCAL_VET=1` را تنظیم و `npm run test:e2e -- cats.spec.ts -g "finish a request"` را اجرا کنید. آزمون دو حساب ساختگی می‌سازد، صلاحیت دامپزشک آزمایشی را در دیتابیس محلی ثبت می‌کند و آن را پس از آزمون لغو می‌کند.

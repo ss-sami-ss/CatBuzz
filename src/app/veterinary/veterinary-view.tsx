@@ -25,7 +25,7 @@ type Intent =
 
 function reduce(state: State, intent: Intent): State {
   switch (intent.type) {
-    case "choose": return { ...state, selected: intent.id, data: null, error: "", notice: "" };
+    case "choose": return { ...state, selected: intent.id, revision: state.revision + 1, data: null, error: "", notice: "" };
     case "loaded": return { ...state, data: intent.data, error: "" };
     case "failed": return { ...state, busy: false, error: intent.error };
     case "busy": return { ...state, busy: true, error: "", notice: "" };

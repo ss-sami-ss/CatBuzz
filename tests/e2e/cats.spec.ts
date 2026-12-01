@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { parseEnv } from "node:util";
-import { expect, test } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "@playwright/test";
 import postgres from "postgres";
 import sharp from "sharp";
 
@@ -13,14 +13,9 @@ test("guest sees the sign-in gate for cat registration", async ({ page }) => {
   await expect(page.getByRole("button", { name: "ثبت پرونده" })).toHaveCount(0);
 });
 
-test("registers an unknown cat with two photos and serves only published derivatives", async ({ page, request, browser, baseURL }) => {
-  test.setTimeout(90_000);
-  const mailpit = process.env.CATBUZZ_TEST_MAILPIT;
-  test.skip(!mailpit || !baseURL, "Requires the local CatBuzz stack.");
-  const origin = new URL(baseURL!).origin;
-  const name = "نمونه " + randomUUID().slice(0, 8);
+async function signUp(account: APIRequestContext, request: APIRequestContext, mailpit: string) {
   const email = randomUUID() + "@example.test";
-  const started = await page.request.post("/api/v1/auth/challenges", { data: { contact: { kind: "email", value: email }, purpose: "sign_up" } });
+  const started = await account.post("/api/v1/auth/challenges", { data: { contact: { kind: "email", value: email }, purpose: "sign_up" } });
   expect(started.status()).toBe(201);
   const { data: challenge } = await started.json();
   let code: string | undefined;
@@ -31,7 +26,18 @@ test("registers an unknown cat with two photos and serves only published derivat
     code = body.messages?.[0]?.Subject.match(/\b\d{6}\b/)?.[0];
     return code;
   }).toBeTruthy();
-  expect((await page.request.post("/api/v1/auth/verify", { data: { challengeId: challenge.challengeId, code } })).status()).toBe(200);
+  const verified = await account.post("/api/v1/auth/verify", { data: { challengeId: challenge.challengeId, code } });
+  expect(verified.status()).toBe(200);
+  return ((await verified.json()).data as { id: string }).id;
+}
+
+test("registers an unknown cat with two photos and serves only published derivatives", async ({ page, request, browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const mailpit = process.env.CATBUZZ_TEST_MAILPIT;
+  test.skip(!mailpit || !baseURL, "Requires the local CatBuzz stack.");
+  const origin = new URL(baseURL!).origin;
+  const name = "نمونه " + randomUUID().slice(0, 8);
+  await signUp(page.request, request, mailpit!);
 
   const photo = await sharp({ create: { width: 32, height: 24, channels: 3, background: "orange" } }).jpeg().toBuffer();
   await page.goto("/cats/new");
@@ -130,5 +136,61 @@ test("registers an unknown cat with two photos and serves only published derivat
     expect((await guest.request.get(origin + imagePath)).status()).toBe(401);
   } finally {
     await guest.close();
+  }
+});
+
+test("requester and verified veterinarian finish a request in the browser", async ({ page, request, browser, baseURL }) => {
+  const mailpit = process.env.CATBUZZ_TEST_MAILPIT;
+  test.skip(process.env.CATBUZZ_TEST_LOCAL_VET !== "1" || !mailpit || !baseURL, "Requires opt-in local veterinarian fixtures.");
+  test.setTimeout(90_000);
+  const origin = new URL(baseURL!).origin;
+  const url = new URL(process.env.DATABASE_URL ?? parseEnv(await readFile(".env.local", "utf8")).DATABASE_URL!);
+  const localHosts = ["localhost", "127.0.0.1"];
+  expect(localHosts).toContain(new URL(origin).hostname);
+  expect(localHosts).toContain(url.hostname);
+  expect(url.pathname).toBe("/catbuzz");
+  const doctorContext = await browser.newContext({ baseURL });
+  const sql = postgres(url.href, { max: 1 });
+  let credentialId: string | undefined;
+  try {
+    const requesterId = await signUp(page.request, request, mailpit!);
+    const doctorId = await signUp(doctorContext.request, request, mailpit!);
+    const [credential] = await sql`insert into professional_credentials
+       (user_id, profession, status, verified_by, verified_at)
+       values (${doctorId}, 'veterinarian', 'verified', ${requesterId}, now()) returning id`;
+    credentialId = credential!.id;
+    await page.goto("/veterinary");
+    const title = "درخواست آزمایشی " + randomUUID().slice(0, 8);
+    const privateText = "شرح خصوصی آزمایشی " + randomUUID().slice(0, 8);
+    const form = page.getByRole("form", { name: "ثبت درخواست دامپزشکی" });
+    await form.getByLabel("عنوان درخواست برای صف پزشکان").fill(title);
+    await form.getByLabel("شرح خصوصی").fill(privateText);
+    await form.getByRole("button", { name: "ثبت درخواست" }).click();
+    await expect(page.getByText("درخواست ثبت شد.")).toBeVisible();
+    const doctor = await doctorContext.newPage();
+    await doctor.goto("/veterinary");
+    const queue = doctor.getByRole("region", { name: "صف درخواست‌های باز" });
+    const offer = queue.locator("form").filter({ has: doctor.getByRole("heading", { name: title }) });
+    await expect(offer).toBeVisible();
+    await expect(doctor.getByText(privateText)).toHaveCount(0);
+    await offer.getByLabel("متن پیشنهاد").fill("پیشنهاد آزمایشی پزشک");
+    await offer.getByRole("button", { name: "ارسال پیشنهاد" }).click();
+    await expect(doctor.getByText("پیشنهاد ثبت شد.")).toBeVisible();
+    await page.getByRole("region", { name: "درخواست‌های من" }).getByRole("button", { name: title }).click();
+    await page.getByRole("button", { name: "پذیرش پیشنهاد" }).click();
+    await expect(page.getByText("در انتظار نتیجهٔ دامپزشک")).toBeVisible();
+    await doctor.reload();
+    await doctor.getByRole("region", { name: "درخواست‌های من" }).getByRole("button", { name: title }).click();
+    await expect(doctor.getByText(privateText)).toBeVisible();
+    await doctor.getByLabel("نتیجهٔ خصوصی").fill("نتیجهٔ آزمایشی دامپزشک");
+    await doctor.getByRole("button", { name: "ثبت نتیجه" }).click();
+    await expect(doctor.getByText("نتیجه ثبت شد.")).toBeVisible();
+    await page.getByRole("region", { name: "درخواست‌های من" }).getByRole("button", { name: title }).click();
+    await expect(page.getByText("نتیجهٔ آزمایشی دامپزشک")).toBeVisible();
+    await expect(page.getByText(/صلاحیت معتبر در زمان ثبت/)).toBeVisible();
+  } finally {
+    if (credentialId) await sql`update professional_credentials set status = 'revoked' where id = ${credentialId}`;
+    await sql.end();
+    await doctorContext.close();
   }
 });
