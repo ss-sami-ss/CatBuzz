@@ -1,20 +1,23 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { PageQuery, Uuid } from "@/shared/contracts/common";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
-import { comments, posts, reactions, users } from "../db/schema";
+import { auditLogs, comments, moderationReports, posts, reactions, users } from "../db/schema";
 import { serverEnv } from "../env";
 import { ApiError } from "../http/api-error";
 import { decodeCursor, encodeCursor } from "../http/cursor";
-import { ok, parseJson, parseQuery, withApi } from "../http/respond";
+import { noContent, ok, parseJson, parseQuery, withApi } from "../http/respond";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type PostParams = { id: string };
 const postBody = z.strictObject({ body: z.string().trim().min(1).max(2000) });
 const commentBody = z.strictObject({ body: z.string().trim().min(1).max(1000) });
 const reactionBody = z.strictObject({ liked: z.boolean() });
+const reportBody = z.strictObject({ category: z.enum(["abuse", "privacy", "spam", "other"]),
+  description: z.string().trim().min(5).max(1000) });
+const decisionBody = z.strictObject({ decision: z.enum(["hide", "dismiss"]), reason: z.string().trim().min(2).max(500) });
 const publicPost = and(eq(posts.visibility, "public"), isNull(posts.groupId), eq(posts.moderation, "visible"), eq(users.status, "active"));
 
 function postId(raw: string) {
@@ -29,7 +32,8 @@ async function lockPublicPost(tx: Tx, id: string) {
   if (!row) throw new ApiError("NOT_FOUND");
 }
 
-export function createCommunityHandlers(database: () => Db, sessionFor: (request: Request) => Promise<SessionUser>, cursorSecret: () => string) {
+export function createCommunityHandlers(database: () => Db, sessionFor: (request: Request) => Promise<SessionUser>, cursorSecret: () => string,
+  reviewer: (id: string) => boolean = () => false) {
   async function activeActor(request: Request) {
     const actor = await sessionFor(request);
     if (actor.status !== "active") throw new ApiError("FORBIDDEN");
@@ -37,6 +41,82 @@ export function createCommunityHandlers(database: () => Db, sessionFor: (request
   }
 
   return {
+    remove: withApi<PostParams>(async (request, ctx) => {
+      const actor = await activeActor(request);
+      const id = postId(ctx.params.id);
+      await database().transaction(async (tx) => {
+        const [row] = await tx.select({ moderation: posts.moderation }).from(posts).where(and(
+          eq(posts.id, id), eq(posts.authorId, actor), eq(posts.visibility, "public"), isNull(posts.groupId),
+        )).for("update");
+        if (!row) throw new ApiError("NOT_FOUND");
+        if (row.moderation === "removed") return;
+        await tx.update(posts).set({ moderation: "removed" }).where(eq(posts.id, id));
+        await tx.insert(auditLogs).values({ actorId: actor, action: "community.post_removed", resourceKind: "post",
+          resourceId: id, requestId: ctx.requestId, changes: {} });
+      });
+      return noContent(ctx);
+    }),
+
+    report: withApi<PostParams>(async (request, ctx) => {
+      const actor = await activeActor(request);
+      const id = postId(ctx.params.id);
+      const input = await parseJson(request, reportBody);
+      const report = await database().transaction(async (tx) => {
+        const [post] = await tx.select({ authorId: posts.authorId }).from(posts).innerJoin(users, eq(users.id, posts.authorId))
+          .where(and(eq(posts.id, id), publicPost)).for("update", { of: posts });
+        if (!post) throw new ApiError("NOT_FOUND");
+        if (post.authorId === actor) throw new ApiError("FORBIDDEN");
+        const [prior] = await tx.select({ id: moderationReports.id }).from(moderationReports).where(and(
+          eq(moderationReports.targetKind, "post"), eq(moderationReports.targetId, id), eq(moderationReports.reporterId, actor),
+          inArray(moderationReports.status, ["open", "reviewing"]),
+        )).limit(1);
+        if (prior) return prior;
+        const [saved] = await tx.insert(moderationReports).values({ ...input, targetKind: "post", targetId: id, reporterId: actor })
+          .returning({ id: moderationReports.id });
+        return saved!;
+      });
+      return ok(ctx, report, { status: 201 });
+    }),
+
+    reports: withApi(async (request, ctx) => {
+      const actor = await activeActor(request);
+      if (!reviewer(actor)) throw new ApiError("FORBIDDEN");
+      const rows = await database().select({
+        id: moderationReports.id, postId: moderationReports.targetId, category: moderationReports.category,
+        description: moderationReports.description, body: posts.body, moderation: posts.moderation,
+      }).from(moderationReports).innerJoin(posts, eq(posts.id, moderationReports.targetId)).where(and(
+        eq(moderationReports.targetKind, "post"), inArray(moderationReports.status, ["open", "reviewing"]),
+        eq(posts.visibility, "public"), isNull(posts.groupId),
+      )).orderBy(asc(moderationReports.createdAt), asc(moderationReports.id)).limit(50);
+      return ok(ctx, rows);
+    }),
+
+    decideReport: withApi<PostParams>(async (request, ctx) => {
+      const actor = await activeActor(request);
+      if (!reviewer(actor)) throw new ApiError("FORBIDDEN");
+      const id = postId(ctx.params.id);
+      const { decision, reason } = await parseJson(request, decisionBody);
+      const status = decision === "hide" ? "actioned" : "dismissed";
+      await database().transaction(async (tx) => {
+        const [report] = await tx.select().from(moderationReports).where(and(
+          eq(moderationReports.id, id), eq(moderationReports.targetKind, "post"),
+        )).for("update");
+        if (!report) throw new ApiError("NOT_FOUND");
+        if (report.reporterId === actor || !["open", "reviewing"].includes(report.status)) throw new ApiError("CONFLICT");
+        const [post] = await tx.select({ authorId: posts.authorId, moderation: posts.moderation }).from(posts)
+          .where(and(eq(posts.id, report.targetId), eq(posts.visibility, "public"), isNull(posts.groupId))).for("update");
+        if (!post) throw new ApiError("NOT_FOUND");
+        if (post.authorId === actor) throw new ApiError("FORBIDDEN");
+        if (decision === "hide" && post.moderation !== "removed") {
+          await tx.update(posts).set({ moderation: "hidden" }).where(eq(posts.id, report.targetId));
+        }
+        await tx.update(moderationReports).set({ status, moderatorId: actor, decisionReason: reason, decidedAt: new Date() })
+          .where(eq(moderationReports.id, id));
+        await tx.insert(auditLogs).values({ actorId: actor, action: "community.report_decided", resourceKind: "moderation_report",
+          resourceId: id, requestId: ctx.requestId, changes: { status } });
+      });
+      return ok(ctx, { id, status });
+    }),
     feed: withApi(async (request, ctx) => {
       const { limit, cursor } = parseQuery(request, PageQuery);
       const secret = cursorSecret() + ":community-feed";
@@ -100,4 +180,5 @@ export function createCommunityHandlers(database: () => Db, sessionFor: (request
   };
 }
 
-export const communityHandlers = createCommunityHandlers(getDb, (request) => authHandlers().requireSession(request), () => serverEnv().AUTH_SECRET);
+export const communityHandlers = createCommunityHandlers(getDb, (request) => authHandlers().requireSession(request),
+  () => serverEnv().AUTH_SECRET, (id) => serverEnv().TRIAGE_REVIEWER_IDS.has(id));

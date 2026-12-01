@@ -1477,8 +1477,9 @@ describe("T44 public community feed", () => {
   it("paginates tied timestamps, deduplicates reactions and excludes hidden posts", async () => {
     const author = await newUser("sample_community_author");
     const voter = await newUser("sample_community_voter");
+    const reviewer = await newUser("sample_community_reviewer");
     const handlers = (userId: string) => createCommunityHandlers(
-      () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => "sample-cursor-secret",
+      () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => "sample-cursor-secret", (id) => id === reviewer,
     );
     const url = "http://localhost/community";
     const json = (body: object, method = "POST") => new Request(url, { method, body: JSON.stringify(body) });
@@ -1501,11 +1502,30 @@ describe("T44 public community feed", () => {
     const next = await (await handlers(author).feed(new Request(url + "?limit=1&cursor=" + encodeURIComponent(page.meta.nextCursor)))).json();
     expect(new Set([page.data[0].id, next.data[0].id])).toEqual(new Set([one.data.id, two.data.id]));
     expect([page.data[0], next.data[0]].find((row) => row.id === one.data.id)).toMatchObject({ likes: 1 });
-    await db.update(s.posts).set({ moderation: "hidden" }).where(eq(s.posts.id, one.data.id));
+    const report = () => json({ category: "privacy", description: "Private sample report" });
+    expect((await handlers(author).report(report(), context)).status).toBe(403);
+    const submitted = await Promise.all([handlers(voter).report(report(), context), handlers(voter).report(report(), context)]);
+    expect(submitted.map(({ status }) => status)).toEqual([201, 201]);
+    const [reportA, reportB] = await Promise.all(submitted.map((response) => response.json()));
+    expect(reportA.data.id).toBe(reportB.data.id);
+    expect((await handlers(voter).reports(new Request(url))).status).toBe(403);
+    const queue = await (await handlers(reviewer).reports(new Request(url))).json();
+    expect(queue.data).toContainEqual(expect.objectContaining({ id: reportA.data.id, description: "Private sample report" }));
+    const decisionContext = { params: Promise.resolve({ id: reportA.data.id }) };
+    const decision = () => json({ decision: "hide", reason: "Sample moderation" });
+    expect((await handlers(voter).decideReport(decision(), decisionContext)).status).toBe(403);
+    expect((await handlers(reviewer).decideReport(decision(), decisionContext)).status).toBe(200);
+    expect((await handlers(reviewer).decideReport(decision(), decisionContext)).status).toBe(409);
     const afterHide = await (await handlers(author).feed(new Request(url))).json();
     expect(afterHide.data).not.toContainEqual(expect.objectContaining({ id: one.data.id }));
     expect((await handlers(voter).readComments(new Request(url), context)).status).toBe(404);
     expect((await handlers(voter).react(json({ liked: true }, "PUT"), context)).status).toBe(404);
+    const secondContext = { params: Promise.resolve({ id: two.data.id }) };
+    const remove = (actor: string) => handlers(actor).remove(new Request(url, { method: "DELETE" }), secondContext);
+    expect((await remove(voter)).status).toBe(404);
+    expect((await remove(author)).status).toBe(204);
+    expect((await remove(author)).status).toBe(204);
+    expect(await db.select().from(s.posts).where(eq(s.posts.id, two.data.id))).toMatchObject([{ moderation: "removed" }]);
   });
 });
 
