@@ -51,6 +51,7 @@ for (const [key, name] of [["DATABASE_URL", "catbuzz"], ["DATABASE_URL_TEST", "c
   $env:CATBUZZ_TEST_BASE_URL = $env:APP_ORIGIN
   $env:CATBUZZ_TEST_MAILPIT = $mailpit
   $env:CATBUZZ_ENABLE_SAMPLES = '1'
+  $env:CATBUZZ_TEST_LOCAL_POLL_CLOSE = '1'
   $env:EMAIL_SMTP_URL = "smtp://127.0.0.1:$smtpPort"
 
   $app = Start-Process node.exe -ArgumentList 'node_modules/next/dist/bin/next','start','-p','3110' -WindowStyle Hidden -PassThru

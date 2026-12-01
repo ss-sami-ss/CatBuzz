@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { parseEnv } from "node:util";
 import { expect, test } from "@playwright/test";
+import postgres from "postgres";
 import sharp from "sharp";
 
 test.use({ launchOptions: { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
@@ -82,7 +85,34 @@ test("registers an unknown cat with two photos and serves only published derivat
     await expect(detail).toHaveURL(/need=urgent/);
     await expect(detail.getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
 
-    const archived = await page.request.delete("/api/v1/cats/" + id, { headers: { origin }, data: { version: 0 } });
+    let version = 0;
+    if (process.env.CATBUZZ_TEST_LOCAL_POLL_CLOSE === "1") {
+      const localHosts = ["localhost", "127.0.0.1"];
+      const url = new URL(process.env.DATABASE_URL ?? parseEnv(await readFile(".env.local", "utf8")).DATABASE_URL!);
+      expect(localHosts).toContain(new URL(origin).hostname);
+      expect(localHosts).toContain(url.hostname);
+      expect(url.pathname).toBe("/catbuzz");
+      const response = await page.request.get(`/api/v1/cats/${id}/name-polls`);
+      const { data: currentPoll } = await response.json();
+      const sql = postgres(url.href, { max: 1 });
+      try {
+        const closed = await sql`update name_polls set close_at = now()
+          where id = ${currentPoll.id} and cat_id = ${id} and close_at > now() returning id`;
+        expect(closed).toHaveLength(1);
+      } finally {
+        await sql.end();
+      }
+      await poll.getByRole("button", { name: "به‌روزرسانی وضعیت" }).click();
+      await expect(poll.getByText("نام آزمایشی دوم • ۱ رأی")).toBeVisible();
+      await poll.getByRole("button", { name: "اعمال نام برنده" }).click();
+      await expect(page.getByRole("heading", { name: "نام آزمایشی دوم" })).toBeVisible();
+      const history = page.getByRole("region", { name: "تاریخچهٔ نام" });
+      await expect(history.getByText(name, { exact: false })).toBeVisible();
+      await expect(history.getByText("نام آزمایشی دوم", { exact: false })).toBeVisible();
+      version = 1;
+    }
+
+    const archived = await page.request.delete("/api/v1/cats/" + id, { headers: { origin }, data: { version } });
     expect(archived.status()).toBe(204);
     expect((await guest.request.get(origin + src)).status()).toBe(404);
   } finally {
