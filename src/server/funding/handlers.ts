@@ -6,7 +6,7 @@ import { ExpenseInput, FundraiserInput, FundingReceipt, FundingReview, FundingTa
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
-import { auditLogs, catMedia, cats, colonies, expenses, fundraisers, idempotencyKeys, media, missions, users } from "../db/schema";
+import { auditLogs, catMedia, cats, colonies, expenses, fundraisers, idempotencyKeys, media, missions, users, veterinaryAttachments } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { ok, parseJson, parseQuery, withApi } from "../http/respond";
 import { getMediaStorage } from "../media/storage";
@@ -176,7 +176,9 @@ export function createFundingHandlers(deps: Dependencies) {
             inArray(expenses.originalInvoiceMediaId, ids), inArray(expenses.redactedInvoiceMediaId, ids),
           )).limit(1);
           const [attached] = await tx.select({ id: catMedia.mediaId }).from(catMedia).where(inArray(catMedia.mediaId, ids)).limit(1);
-          if (used || attached) throw new ApiError("CONFLICT");
+          const [vetPhoto] = await tx.select({ id: veterinaryAttachments.mediaId }).from(veterinaryAttachments)
+            .where(inArray(veterinaryAttachments.mediaId, ids)).limit(1);
+          if (used || attached || vetPhoto) throw new ApiError("CONFLICT");
         }
         const [row] = await tx.insert(expenses).values({ ...input, payerId: actor, incurredAt })
           .returning({ id: expenses.id, status: expenses.reviewStatus });

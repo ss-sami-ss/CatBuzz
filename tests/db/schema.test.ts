@@ -1408,15 +1408,26 @@ describe("T39 veterinary offers", () => {
     await db.insert(s.professionalCredentials).values([first, second].map((userId) => ({
       userId, profession: "veterinarian" as const, status: "verified" as const, verifiedBy: requester, verifiedAt: now,
     })));
+    const [attachment] = await db.insert(s.media).values({
+      ownerId: requester, mime: "image/jpeg", sizeBytes: 3, storageKey: "sample/vet-private", status: "ready",
+    }).returning();
     const handlers = (userId: string) => createVeterinaryHandlers(
       () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => now,
+      () => ({ read: async (key) => key === attachment!.storageKey ? Uint8Array.of(255, 216, 255) : null }),
     );
     const url = "http://localhost/veterinary";
     const post = (body: object) => new Request(url, { method: "POST", body: JSON.stringify(body) });
-    const created = await handlers(requester).create(post({ subject: "Sample request", description: "Private sample description" }));
+    const input = { subject: "Sample request", description: "Private sample description", mediaIds: [attachment!.id] };
+    expect((await handlers(first).create(post(input))).status).toBe(403);
+    const created = await handlers(requester).create(post(input));
     expect(created.status).toBe(201);
+    expect((await handlers(requester).create(post(input))).status).toBe(409);
     const { data: row } = await created.json();
     const context = { params: Promise.resolve({ id: row.id }) };
+    const imageContext = { params: Promise.resolve({ id: row.id, mediaId: attachment!.id }) };
+    const readImage = (actor: string) => handlers(actor).image(new Request(url), imageContext);
+    expect((await readImage(first)).status).toBe(404);
+    expect((await readImage(requester)).headers.get("cache-control")).toBe("private, no-store");
     expect((await handlers(requester).queue(new Request(url))).status).toBe(403);
     const queue = await (await handlers(first).queue(new Request(url))).json();
     expect(queue.data).toContainEqual(expect.objectContaining({ id: row.id, subject: "Sample request" }));
@@ -1432,6 +1443,10 @@ describe("T39 veterinary offers", () => {
     const { data } = await decisions.find(({ status }) => status === 200)!.json();
     const winner = data.acceptedVeterinarianId as string;
     const loser = winner === first ? second : first;
+    expect((await readImage(loser)).status).toBe(404);
+    const image = await readImage(winner);
+    expect(image.status).toBe(200);
+    expect(new Uint8Array(await image.arrayBuffer())).toEqual(Uint8Array.of(255, 216, 255));
     expect((await handlers(loser).detail(new Request(url), context)).status).toBe(404);
     expect((await (await handlers(winner).detail(new Request(url), context)).json()).data.description).toBe("Private sample description");
     const record = (userId: string, version: number) =>
@@ -1443,6 +1458,7 @@ describe("T39 veterinary offers", () => {
     expect((await record(winner, 2)).status).toBe(409);
     await db.update(s.professionalCredentials).set({ status: "revoked" }).where(eq(s.professionalCredentials.userId, winner));
     expect((await handlers(winner).detail(new Request(url), context)).status).toBe(403);
+    expect((await readImage(winner)).status).toBe(403);
     expect((await record(winner, 2)).status).toBe(403);
     const restored = await (await handlers(requester).detail(new Request(url), context)).json();
     expect(restored.data).toMatchObject({ version: 2, result: {

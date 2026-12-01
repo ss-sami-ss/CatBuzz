@@ -1,19 +1,22 @@
-import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { Uuid } from "@/shared/contracts/common";
+import { MAX_IMAGE_BYTES } from "@/shared/contracts/uploads";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { requireProfessionalCredential } from "../auth/access-policy";
 import { publicFilter } from "../cats/cat-service";
 import { getDb, type Db } from "../db/client";
-import { auditLogs, cats, users, veterinaryOffers, veterinaryRequests, veterinaryResults } from "../db/schema";
+import { auditLogs, catMedia, cats, expenses, media, users, veterinaryAttachments, veterinaryOffers, veterinaryRequests, veterinaryResults } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { ok, parseJson, withApi } from "../http/respond";
+import { getMediaStorage, type MediaStorage } from "../media/storage";
 
 const Create = z.strictObject({
   subject: z.string().trim().min(2).max(100),
   description: z.string().trim().min(2).max(2000),
   catId: Uuid.optional(),
+  mediaIds: z.array(Uuid).max(4).default([]),
 });
 const Offer = z.strictObject({ message: z.string().trim().min(2).max(600) });
 const Accept = z.strictObject({ offerId: Uuid, version: z.number().int().nonnegative() });
@@ -25,7 +28,8 @@ function requestId(raw: string) {
   return parsed.data;
 }
 
-export function createVeterinaryHandlers(database: () => Db, sessionFor: (request: Request) => Promise<SessionUser>, now: () => Date) {
+export function createVeterinaryHandlers(database: () => Db, sessionFor: (request: Request) => Promise<SessionUser>, now: () => Date,
+  storage: () => Pick<MediaStorage, "read"> = getMediaStorage) {
   async function activeActor(request: Request) {
     const actor = await sessionFor(request);
     if (actor.status !== "active") throw new ApiError("FORBIDDEN");
@@ -44,9 +48,25 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
           )).for("share");
           if (!cat) throw new ApiError("NOT_FOUND");
         }
+        const mediaIds = [...new Set(input.mediaIds.map((id) => id.toLowerCase()))];
+        if (mediaIds.length) {
+          const files = await tx.select({ id: media.id }).from(media).where(and(
+            inArray(media.id, mediaIds), eq(media.ownerId, requesterId), eq(media.status, "ready"),
+            eq(media.visibility, "private"), eq(media.mime, "image/jpeg"),
+          )).orderBy(media.id).for("update");
+          if (files.length !== mediaIds.length) throw new ApiError("FORBIDDEN");
+          const [catPhoto] = await tx.select({ id: catMedia.mediaId }).from(catMedia).where(inArray(catMedia.mediaId, mediaIds)).limit(1);
+          const [invoice] = await tx.select({ id: expenses.id }).from(expenses).where(or(
+            inArray(expenses.originalInvoiceMediaId, mediaIds), inArray(expenses.redactedInvoiceMediaId, mediaIds),
+          )).limit(1);
+          const [existing] = await tx.select({ id: veterinaryAttachments.mediaId }).from(veterinaryAttachments)
+            .where(inArray(veterinaryAttachments.mediaId, mediaIds)).limit(1);
+          if (catPhoto || invoice || existing) throw new ApiError("CONFLICT");
+        }
         const [row] = await tx.insert(veterinaryRequests).values({
           requesterId, subject: input.subject, privateDescription: input.description, catId: input.catId,
         }).returning();
+        if (mediaIds.length) await tx.insert(veterinaryAttachments).values(mediaIds.map((mediaId) => ({ mediaId, requestId: row!.id })));
         return { id: row!.id, version: row!.version };
       });
       return ok(ctx, result, { status: 201 });
@@ -76,9 +96,34 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
       const [result] = await db.select({
         note: veterinaryResults.note, veterinarianName: veterinaryResults.veterinarianName, createdAt: veterinaryResults.createdAt,
       }).from(veterinaryResults).where(eq(veterinaryResults.requestId, id));
+      const attachments = await db.select({ id: veterinaryAttachments.mediaId }).from(veterinaryAttachments)
+        .where(eq(veterinaryAttachments.requestId, id)).orderBy(veterinaryAttachments.mediaId).limit(4);
       return ok(ctx, { id, subject: row.subject, description: row.privateDescription, catId: row.catId,
         version: row.version, acceptedVeterinarianId: row.acceptedVeterinarianId, offers,
+        attachmentUrls: attachments.map((entry) => `/api/v1/veterinary-requests/${id}/images/${entry.id}`),
         result: result ? { ...result, credentialVerifiedAtSubmission: true } : null });
+    }),
+
+    image: withApi<{ id: string; mediaId: string }>(async (request, ctx) => {
+      const actor = await activeActor(request);
+      const id = requestId(ctx.params.id);
+      const mediaId = requestId(ctx.params.mediaId);
+      const db = database();
+      const [row] = await db.select({ key: media.storageKey, requesterId: veterinaryRequests.requesterId })
+        .from(veterinaryAttachments).innerJoin(veterinaryRequests, eq(veterinaryRequests.id, veterinaryAttachments.requestId))
+        .innerJoin(media, eq(media.id, veterinaryAttachments.mediaId)).where(and(
+          eq(veterinaryAttachments.requestId, id), eq(media.id, mediaId), eq(media.ownerId, veterinaryRequests.requesterId),
+          eq(media.status, "ready"), eq(media.visibility, "private"), eq(media.mime, "image/jpeg"),
+          or(eq(veterinaryRequests.requesterId, actor), eq(veterinaryRequests.acceptedVeterinarianId, actor)),
+        ));
+      if (!row) throw new ApiError("NOT_FOUND");
+      if (row.requesterId !== actor) await requireProfessionalCredential(db, actor, "veterinarian", now());
+      const bytes = await storage().read(row.key, MAX_IMAGE_BYTES);
+      if (!bytes) throw new ApiError("NOT_FOUND");
+      return new Response(new Uint8Array(bytes), { headers: {
+        "Content-Type": "image/jpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "x-request-id": ctx.requestId,
+      } });
     }),
 
     offer: withApi<{ id: string }>(async (request, ctx) => {

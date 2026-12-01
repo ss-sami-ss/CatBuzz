@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { createdAt, id, version } from "./_shared";
 import { cats } from "./cats";
 import { professionalCredentials, users } from "./identity";
+import { media } from "./media";
 
 export const veterinaryRequests = pgTable("veterinary_requests", {
   id: id(),
@@ -34,3 +35,8 @@ export const veterinaryResults = pgTable("veterinary_results", {
   note: text().notNull(),
   createdAt: createdAt(),
 });
+
+export const veterinaryAttachments = pgTable("veterinary_attachments", {
+  mediaId: uuid().primaryKey().references(() => media.id),
+  requestId: uuid().notNull().references(() => veterinaryRequests.id),
+}, (table) => [index("veterinary_attachments_request_idx").on(table.requestId)]);
