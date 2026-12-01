@@ -1376,5 +1376,23 @@ describe("T28 caregiver requests and capacity", () => {
     expect((await handlersFor(first).reviewQueue(flagged)).status).toBe(403);
     const { data: watch } = await (await handlersFor(reviewer).reviewQueue(flagged)).json();
     expect(watch).toEqual([{ id: nextStay!.id, profileId: profile.id, status: "accepted", from: "2026-04-03", to: "2026-04-06" }]);
+    const nextContext = params(nextStay!.id);
+    expect((await care(caregiver).handover(post({ version: 0 }), nextContext)).status).toBe(200);
+    expect((await care(first).handover(post({ version: 1 }), nextContext)).status).toBe(200);
+    const [closedListing] = await db.insert(s.adoptionListings).values({
+      catId: newCat!.id, kind: "permanent", status: "closed", createdBy: first,
+    }).returning({ id: s.adoptionListings.id });
+    await db.insert(s.adoptionApplications).values({
+      listingId: closedListing!.id, applicantId: caregiver, status: "accepted", reviewedBy: first,
+    });
+    const firstConfirmation = await care(caregiver).end(post({ version: 2, outcome: "adopted" }), nextContext);
+    expect((await firstConfirmation.json()).data).toMatchObject({ status: "in_care", version: 3, awaitingOtherParty: true });
+    const finalConfirmation = await care(first).end(post({ version: 3, outcome: "adopted" }), nextContext);
+    expect((await finalConfirmation.json()).data).toMatchObject({ status: "ended", version: 4, awaitingOtherParty: false });
+    expect(await db.select().from(s.placements).where(eq(s.placements.id, nextStay!.id)))
+      .toMatchObject([{ endOutcome: "adopted", status: "ended" }]);
+    expect(await db.select().from(s.placementCats).where(eq(s.placementCats.placementId, nextStay!.id)))
+      .toMatchObject([{ active: false }]);
+    expect((await (await handlersFor(reviewer).reviewQueue(flagged)).json()).data).toEqual([]);
   });
 });
