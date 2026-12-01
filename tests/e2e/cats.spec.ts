@@ -115,6 +115,19 @@ test("registers an unknown cat with two photos and serves only published derivat
     const archived = await page.request.delete("/api/v1/cats/" + id, { headers: { origin }, data: { version } });
     expect(archived.status()).toBe(204);
     expect((await guest.request.get(origin + src)).status()).toBe(404);
+    await page.goto("/veterinary");
+    const veterinary = page.getByRole("form", { name: "ثبت درخواست دامپزشکی" });
+    await veterinary.getByLabel("عنوان درخواست برای صف پزشکان").fill("درخواست آزمایشی دامپزشکی");
+    await veterinary.getByLabel("شرح خصوصی").fill("شرح آزمایشی خصوصی");
+    await veterinary.getByLabel("عکس خصوصی").setInputFiles({ name: "sample.jpg", mimeType: "image/jpeg", buffer: photo });
+    await veterinary.getByRole("button", { name: "ثبت درخواست" }).click();
+    await expect(page.getByText("درخواست ثبت شد.")).toBeVisible({ timeout: 20_000 });
+    const imagePath = await page.getByRole("link", { name: "عکس خصوصی 1" }).getAttribute("href");
+    expect(imagePath).toBeTruthy();
+    const image = await page.request.get(imagePath!);
+    expect(image.status()).toBe(200);
+    expect(image.headers()["cache-control"]).toBe("private, no-store");
+    expect((await guest.request.get(origin + imagePath)).status()).toBe(401);
   } finally {
     await guest.close();
   }

@@ -10,7 +10,7 @@ export default function HomePage() {
         <Link href="/" className={styles.brand} dir="ltr"><span aria-hidden="true">✦</span>CatBuzz</Link>
         <nav aria-label="ناوبری اصلی" className={styles.nav}>
           <Link href="/cats">پروندهٔ گربه‌ها</Link>
-          <Link href="/clinics">کلینیک‌ها</Link><Link href="/missions">مأموریت‌ها</Link>
+          <Link href="/clinics">کلینیک‌ها</Link><Link href="/veterinary">دامپزشکی</Link><Link href="/missions">مأموریت‌ها</Link>
           <Link href="/groups">گروه‌ها</Link><Link href="/calendar">تقویم</Link><Link href="/caregivers">نگهداری موقت</Link><Link href="/counseling">مشاوره</Link><Link href="/account">حساب کاربری</Link>
         </nav>
       </header>

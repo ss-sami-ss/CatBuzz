@@ -37,6 +37,24 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
   }
 
   return {
+    mine: withApi(async (request, ctx) => {
+      const actor = await activeActor(request);
+      const db = database();
+      const rows = await db.select({
+        id: veterinaryRequests.id, subject: veterinaryRequests.subject,
+        requesterId: veterinaryRequests.requesterId, acceptedVeterinarianId: veterinaryRequests.acceptedVeterinarianId,
+      }).from(veterinaryRequests).where(or(eq(veterinaryRequests.requesterId, actor), eq(veterinaryRequests.acceptedVeterinarianId, actor)))
+        .orderBy(desc(veterinaryRequests.createdAt), desc(veterinaryRequests.id)).limit(50);
+      if (rows.some((row) => row.requesterId !== actor)) {
+        try {
+          await requireProfessionalCredential(db, actor, "veterinarian", now());
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.code !== "FORBIDDEN") throw error;
+          return ok(ctx, rows.filter((row) => row.requesterId === actor).map(({ id, subject }) => ({ id, subject })));
+        }
+      }
+      return ok(ctx, rows.map(({ id, subject }) => ({ id, subject })));
+    }),
     create: withApi(async (request, ctx) => {
       const requesterId = await activeActor(request);
       const input = await parseJson(request, Create);
@@ -90,8 +108,8 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
       if (!row || (row.requesterId !== actor && row.acceptedVeterinarianId !== actor)) throw new ApiError("NOT_FOUND");
       if (row.requesterId !== actor) await requireProfessionalCredential(db, actor, "veterinarian", now());
       const offers = row.requesterId === actor ? await db.select({
-        id: veterinaryOffers.id, veterinarianId: veterinaryOffers.veterinarianId, message: veterinaryOffers.message,
-      }).from(veterinaryOffers).where(eq(veterinaryOffers.requestId, id))
+        id: veterinaryOffers.id, veterinarianId: veterinaryOffers.veterinarianId, message: veterinaryOffers.message, veterinarianName: users.username,
+      }).from(veterinaryOffers).innerJoin(users, eq(users.id, veterinaryOffers.veterinarianId)).where(eq(veterinaryOffers.requestId, id))
         .orderBy(desc(veterinaryOffers.createdAt), desc(veterinaryOffers.id)).limit(50) : [];
       const [result] = await db.select({
         note: veterinaryResults.note, veterinarianName: veterinaryResults.veterinarianName, createdAt: veterinaryResults.createdAt,
@@ -100,6 +118,7 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
         .where(eq(veterinaryAttachments.requestId, id)).orderBy(veterinaryAttachments.mediaId).limit(4);
       return ok(ctx, { id, subject: row.subject, description: row.privateDescription, catId: row.catId,
         version: row.version, acceptedVeterinarianId: row.acceptedVeterinarianId, offers,
+        role: row.requesterId === actor ? "requester" : "veterinarian",
         attachmentUrls: attachments.map((entry) => `/api/v1/veterinary-requests/${id}/images/${entry.id}`),
         result: result ? { ...result, credentialVerifiedAtSubmission: true } : null });
     }),

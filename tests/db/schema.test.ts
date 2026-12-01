@@ -1426,6 +1426,9 @@ describe("T39 veterinary offers", () => {
     const context = { params: Promise.resolve({ id: row.id }) };
     const imageContext = { params: Promise.resolve({ id: row.id, mediaId: attachment!.id }) };
     const readImage = (actor: string) => handlers(actor).image(new Request(url), imageContext);
+    const mine = async (actor: string) => (await (await handlers(actor).mine(new Request(url))).json()).data;
+    expect(await mine(requester)).toContainEqual({ id: row.id, subject: input.subject });
+    expect(await mine(first)).not.toContainEqual(expect.objectContaining({ id: row.id }));
     expect((await readImage(first)).status).toBe(404);
     expect((await readImage(requester)).headers.get("cache-control")).toBe("private, no-store");
     expect((await handlers(requester).queue(new Request(url))).status).toBe(403);
@@ -1443,6 +1446,7 @@ describe("T39 veterinary offers", () => {
     const { data } = await decisions.find(({ status }) => status === 200)!.json();
     const winner = data.acceptedVeterinarianId as string;
     const loser = winner === first ? second : first;
+    expect(await mine(winner)).toContainEqual({ id: row.id, subject: input.subject });
     expect((await readImage(loser)).status).toBe(404);
     const image = await readImage(winner);
     expect(image.status).toBe(200);
@@ -1457,6 +1461,7 @@ describe("T39 veterinary offers", () => {
     expect(writes.map(({ status }) => status).sort()).toEqual([201, 409]);
     expect((await record(winner, 2)).status).toBe(409);
     await db.update(s.professionalCredentials).set({ status: "revoked" }).where(eq(s.professionalCredentials.userId, winner));
+    expect(await mine(winner)).not.toContainEqual(expect.objectContaining({ id: row.id }));
     expect((await handlers(winner).detail(new Request(url), context)).status).toBe(403);
     expect((await readImage(winner)).status).toBe(403);
     expect((await record(winner, 2)).status).toBe(403);
