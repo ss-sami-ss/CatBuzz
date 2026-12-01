@@ -1,6 +1,10 @@
 import Image from "next/image";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { desc, eq } from "drizzle-orm";
+import { resolveSession } from "@/server/auth/auth-service";
+import { catNames, cats } from "@/server/db/schema";
 import { Uuid } from "@/shared/contracts/common";
 import { getCat, getPublicCanonicalCatId } from "@/server/cats/cat-service";
 import { getDb } from "@/server/db/client";
@@ -9,6 +13,7 @@ import { needLabels } from "../../home/discovery";
 import { ageLabels, dateFormat, sexLabels } from "../labels";
 import styles from "../cats.module.css";
 import { FundingPanel } from "./funding-panel";
+import { NamePollPanel } from "./name-poll-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +31,14 @@ export default async function CatPage({ params }: { params: Promise<{ id: string
     throw error;
   }
   const name = cat.name ?? "گربهٔ بی‌نام";
+  const token = (await cookies()).get("catbuzz_session")?.value;
+  const session = token ? await resolveSession({ db, now: () => new Date() }, token) : null;
+  const canVote = session?.status === "active";
+  const [owner, history] = await Promise.all([
+    canVote ? db.select({ id: cats.createdBy }).from(cats).where(eq(cats.id, cat.id)) : [],
+    db.select({ name: catNames.name, from: catNames.validFrom, to: catNames.validTo }).from(catNames)
+      .where(eq(catNames.catId, cat.id)).orderBy(desc(catNames.validFrom)).limit(20),
+  ]);
   return (
     <article>
       <h1>{name}</h1>
@@ -45,6 +58,14 @@ export default async function CatPage({ params }: { params: Promise<{ id: string
         {cat.needs.length > 0 && <><dt>نیازها</dt><dd>{cat.needs.map((item) => needLabels[item]).join("، ")}</dd></>}
       </dl>
       <FundingPanel catId={cat.id} />
+      <NamePollPanel key={cat.id} catId={cat.id} version={cat.version} canVote={canVote} canManage={canVote && owner[0]?.id === session?.userId} />
+      {history.length > 0 && <section aria-labelledby="name-history">
+        <h2 id="name-history">تاریخچهٔ نام</h2>
+        <ul>{history.map((item) => <li key={item.from.toISOString()}>
+          {item.name} · از <time dateTime={item.from.toISOString()}>{dateFormat.format(item.from)}</time>
+          {item.to && <> تا <time dateTime={item.to.toISOString()}>{dateFormat.format(item.to)}</time></>}
+        </li>)}</ul>
+      </section>}
     </article>
   );
 }

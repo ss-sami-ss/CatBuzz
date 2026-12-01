@@ -49,12 +49,23 @@ test("registers an unknown cat with two photos and serves only published derivat
   await page.getByRole("button", { name: "ثبت پرونده", exact: true }).click();
   await expect(page).toHaveURL(/\/cats\/[a-f0-9-]+$/, { timeout: 20_000 });
   const id = page.url().split("/").at(-1)!;
+  const poll = page.getByRole("region", { name: "نظرسنجی نام" });
+  await poll.getByLabel("نام‌های پیشنهادی، هر نام در یک خط").fill("نام آزمایشی اول\nنام آزمایشی دوم");
+  await poll.getByLabel("پایان رأی‌گیری به وقت محلی").fill("2099-12-01T10:00");
+  await poll.getByRole("button", { name: "باز کردن نظرسنجی" }).click();
+  await expect(poll.getByText("نظرسنجی باز شد.")).toBeVisible();
+  await poll.getByLabel("نام پیشنهادی").selectOption({ label: "نام آزمایشی دوم" });
+  await poll.getByRole("button", { name: "ثبت یا تغییر رأی" }).click();
+  await expect(poll.getByText("رأی ثبت شد.")).toBeVisible();
 
   const guest = await browser.newContext();
   try {
     const detail = await guest.newPage();
     await detail.goto(origin + "/cats/" + id);
     await expect(detail.getByRole("heading", { name })).toBeVisible();
+    const guestPoll = detail.getByRole("region", { name: "نظرسنجی نام" });
+    await expect(guestPoll.getByRole("link", { name: "برای رأی دادن وارد حساب شوید" })).toBeVisible();
+    await expect(guestPoll.getByRole("button", { name: "باز کردن نظرسنجی" })).toHaveCount(0);
     const funding = detail.getByRole("region", { name: "حمایت و هزینه‌ها" });
     await expect(funding.getByText("پرداخت آنلاین در CatBuzz فعال نیست.")).toBeVisible();
     await expect(funding.getByText("درخواست حمایتی منتشر نشده است.")).toBeVisible();
