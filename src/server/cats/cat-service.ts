@@ -9,7 +9,7 @@ import { ApiError } from "../http/api-error";
 import { decodeCursor, encodeCursor } from "../http/cursor";
 
 const publicDay = sql<string>`to_char(${cats.lastSeenAt} at time zone 'UTC', 'YYYY-MM-DD')`;
-const publicFilter = and(eq(cats.custody, "street"), eq(cats.lifecycle, "active"), isNotNull(cats.lastSeenAt), isNotNull(cats.publicCellId), isNull(cats.archivedAt));
+export const publicFilter = and(eq(cats.custody, "street"), eq(cats.lifecycle, "active"), isNotNull(cats.lastSeenAt), isNotNull(cats.publicCellId), isNull(cats.archivedAt));
 const fields = {
   id: cats.id,
   name: cats.currentName,

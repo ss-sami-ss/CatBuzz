@@ -19,6 +19,7 @@ import sharp from "sharp";
 import { createUploadHandlers } from "@/server/media/upload-handlers";
 import { getMediaStorage } from "@/server/media/storage";
 import { createDuplicateHandlers } from "@/server/cats/duplicate-handlers";
+import { createNamePollHandlers } from "@/server/cats/name-polls";
 import { getClinic, listClinics } from "@/server/clinics/directory";
 import { createMissionHandlers } from "@/server/missions/handlers";
 import { createGroupHandlers } from "@/server/groups/handlers";
@@ -1394,5 +1395,54 @@ describe("T28 caregiver requests and capacity", () => {
     expect(await db.select().from(s.placementCats).where(eq(s.placementCats.placementId, nextStay!.id)))
       .toMatchObject([{ active: false }]);
     expect((await (await handlersFor(reviewer).reviewQueue(flagged)).json()).data).toEqual([]);
+  });
+});
+
+describe("Q21 cat name poll", () => {
+  it("keeps one vote per account, rejects late votes and applies only a tied leader", async () => {
+    const owner = await newUser("sample_poll_owner");
+    const voter = await newUser("sample_poll_voter");
+    const [cat] = await db.insert(s.cats).values({ createdBy: owner, currentName: "Sample former name", publicCellId: "g0.01:5100:3500", lastSeenAt: new Date() }).returning();
+    await db.insert(s.catNames).values({ catId: cat!.id, name: "Sample former name", chosenBy: owner });
+    let now = new Date();
+    const closeAt = new Date(now.getTime() + 60_000);
+    const handlers = (userId: string) => createNamePollHandlers(
+      () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => now,
+    );
+    const params = (id: string) => ({ params: Promise.resolve({ id }) });
+    const url = "http://localhost/name-polls";
+    const json = (body: object, method = "POST") => new Request(url, { method, body: JSON.stringify(body) });
+    const proposal = { names: ["Sample A", "Sample B", "Sample C"], closeAt: closeAt.toISOString() };
+    expect((await handlers(voter).openNamePoll(json(proposal), params(cat!.id))).status).toBe(403);
+    const created = await handlers(owner).openNamePoll(json(proposal), params(cat!.id));
+    expect(created.status).toBe(201);
+    const { data: poll } = await created.json();
+    const [a, b, c] = poll.options;
+    const context = params(poll.id);
+    const vote = (actor: string, optionId: string) => handlers(actor).voteOnName(json({ optionId }, "PUT"), context);
+    const responses = await Promise.all([vote(owner, a.id), vote(owner, b.id)]);
+    expect(responses.map(({ status }) => status)).toEqual([200, 200]);
+    expect(await db.select().from(s.namePollVotes).where(eq(s.namePollVotes.pollId, poll.id))).toHaveLength(1);
+    expect((await vote(owner, a.id)).status).toBe(200);
+    expect((await vote(voter, b.id)).status).toBe(200);
+    const finalize = (actor: string, tieOptionId?: string) =>
+      handlers(actor).finalizeNamePoll(json({ version: 0, tieOptionId }), context);
+    expect((await finalize(owner, a.id)).status).toBe(409);
+    now = closeAt;
+    expect((await vote(owner, c.id)).status).toBe(409);
+    expect((await finalize(voter, a.id)).status).toBe(403);
+    expect((await finalize(owner)).status).toBe(409);
+    expect((await finalize(owner, c.id)).status).toBe(409);
+    const result = await finalize(owner, b.id);
+    expect(result.status).toBe(200);
+    expect((await result.json()).data).toMatchObject({ name: b.name, version: 1 });
+    expect((await finalize(owner, b.id)).status).toBe(409);
+    const { data: publicPoll } = await (await handlers(voter).readNamePoll(new Request(url), params(cat!.id))).json();
+    expect(publicPoll).toMatchObject({ closed: true, chosenOptionId: b.id });
+    expect(publicPoll.options.map((option: { votes: number }) => option.votes)).toEqual([1, 1, 0]);
+    expect(await db.select().from(s.catNames).where(eq(s.catNames.catId, cat!.id))).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: "Sample former name", validTo: now }),
+      expect.objectContaining({ name: b.name, validTo: null }),
+    ]));
   });
 });
