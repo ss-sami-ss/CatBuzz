@@ -1,0 +1,27 @@
+import { check, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { createdAt, id, version } from "./_shared";
+import { cats } from "./cats";
+import { users } from "./identity";
+
+export const veterinaryRequests = pgTable("veterinary_requests", {
+  id: id(),
+  requesterId: uuid().notNull().references(() => users.id),
+  catId: uuid().references(() => cats.id),
+  subject: text().notNull(),
+  privateDescription: text().notNull(),
+  acceptedVeterinarianId: uuid().references(() => users.id),
+  version: version(),
+  createdAt: createdAt(),
+}, (table) => [
+  index("veterinary_requests_queue_idx").on(table.createdAt, table.id).where(sql`${table.acceptedVeterinarianId} IS NULL`),
+  check("veterinary_request_parties_differ", sql`${table.requesterId} <> ${table.acceptedVeterinarianId}`),
+]);
+
+export const veterinaryOffers = pgTable("veterinary_offers", {
+  id: id(),
+  requestId: uuid().notNull().references(() => veterinaryRequests.id),
+  veterinarianId: uuid().notNull().references(() => users.id),
+  message: text().notNull(),
+  createdAt: createdAt(),
+}, (table) => [uniqueIndex("veterinary_offer_per_vet").on(table.requestId, table.veterinarianId)]);

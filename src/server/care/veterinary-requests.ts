@@ -1,0 +1,119 @@
+import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { z } from "zod";
+import { Uuid } from "@/shared/contracts/common";
+import { authHandlers } from "../auth/handlers";
+import type { SessionUser } from "../auth/auth-service";
+import { requireProfessionalCredential } from "../auth/access-policy";
+import { publicFilter } from "../cats/cat-service";
+import { getDb, type Db } from "../db/client";
+import { auditLogs, cats, veterinaryOffers, veterinaryRequests } from "../db/schema";
+import { ApiError } from "../http/api-error";
+import { ok, parseJson, withApi } from "../http/respond";
+
+const Create = z.strictObject({
+  subject: z.string().trim().min(2).max(100),
+  description: z.string().trim().min(2).max(2000),
+  catId: Uuid.optional(),
+});
+const Offer = z.strictObject({ message: z.string().trim().min(2).max(600) });
+const Accept = z.strictObject({ offerId: Uuid, version: z.number().int().nonnegative() });
+
+function requestId(raw: string) {
+  const parsed = Uuid.safeParse(raw);
+  if (!parsed.success) throw new ApiError("NOT_FOUND");
+  return parsed.data;
+}
+
+export function createVeterinaryHandlers(database: () => Db, sessionFor: (request: Request) => Promise<SessionUser>, now: () => Date) {
+  async function activeActor(request: Request) {
+    const actor = await sessionFor(request);
+    if (actor.status !== "active") throw new ApiError("FORBIDDEN");
+    return actor.userId;
+  }
+
+  return {
+    create: withApi(async (request, ctx) => {
+      const requesterId = await activeActor(request);
+      const input = await parseJson(request, Create);
+      const result = await database().transaction(async (tx) => {
+        if (input.catId) {
+          const [cat] = await tx.select({ id: cats.id }).from(cats).where(and(
+            eq(cats.id, input.catId), isNull(cats.archivedAt), eq(cats.lifecycle, "active"),
+            or(publicFilter, eq(cats.ownerUserId, requesterId)),
+          )).for("share");
+          if (!cat) throw new ApiError("NOT_FOUND");
+        }
+        const [row] = await tx.insert(veterinaryRequests).values({
+          requesterId, subject: input.subject, privateDescription: input.description, catId: input.catId,
+        }).returning();
+        return { id: row!.id, version: row!.version };
+      });
+      return ok(ctx, result, { status: 201 });
+    }),
+
+    queue: withApi(async (request, ctx) => {
+      const actor = await activeActor(request);
+      const db = database();
+      await requireProfessionalCredential(db, actor, "veterinarian", now());
+      const rows = await db.select({ id: veterinaryRequests.id, subject: veterinaryRequests.subject, createdAt: veterinaryRequests.createdAt })
+        .from(veterinaryRequests).where(isNull(veterinaryRequests.acceptedVeterinarianId))
+        .orderBy(desc(veterinaryRequests.createdAt), desc(veterinaryRequests.id)).limit(50);
+      return ok(ctx, rows);
+    }),
+
+    detail: withApi<{ id: string }>(async (request, ctx) => {
+      const actor = await activeActor(request);
+      const db = database();
+      const id = requestId(ctx.params.id);
+      const [row] = await db.select().from(veterinaryRequests).where(eq(veterinaryRequests.id, id));
+      if (!row || (row.requesterId !== actor && row.acceptedVeterinarianId !== actor)) throw new ApiError("NOT_FOUND");
+      if (row.requesterId !== actor) await requireProfessionalCredential(db, actor, "veterinarian", now());
+      const offers = row.requesterId === actor ? await db.select({
+        id: veterinaryOffers.id, veterinarianId: veterinaryOffers.veterinarianId, message: veterinaryOffers.message,
+      }).from(veterinaryOffers).where(eq(veterinaryOffers.requestId, id))
+        .orderBy(desc(veterinaryOffers.createdAt), desc(veterinaryOffers.id)).limit(50) : [];
+      return ok(ctx, { id, subject: row.subject, description: row.privateDescription, catId: row.catId,
+        version: row.version, acceptedVeterinarianId: row.acceptedVeterinarianId, offers });
+    }),
+
+    offer: withApi<{ id: string }>(async (request, ctx) => {
+      const veterinarianId = await activeActor(request);
+      const id = requestId(ctx.params.id);
+      const { message } = await parseJson(request, Offer);
+      const result = await database().transaction(async (tx) => {
+        const [row] = await tx.select().from(veterinaryRequests).where(eq(veterinaryRequests.id, id)).for("update");
+        if (!row) throw new ApiError("NOT_FOUND");
+        if (row.requesterId === veterinarianId) throw new ApiError("FORBIDDEN");
+        if (row.acceptedVeterinarianId) throw new ApiError("CONFLICT");
+        await requireProfessionalCredential(tx, veterinarianId, "veterinarian", now());
+        const [offer] = await tx.insert(veterinaryOffers).values({ requestId: id, veterinarianId, message })
+          .onConflictDoNothing().returning({ id: veterinaryOffers.id });
+        if (!offer) throw new ApiError("CONFLICT");
+        return offer;
+      });
+      return ok(ctx, result, { status: 201 });
+    }),
+
+    accept: withApi<{ id: string }>(async (request, ctx) => {
+      const actor = await activeActor(request);
+      const id = requestId(ctx.params.id);
+      const { offerId, version } = await parseJson(request, Accept);
+      const result = await database().transaction(async (tx) => {
+        const [row] = await tx.select().from(veterinaryRequests).where(eq(veterinaryRequests.id, id)).for("update");
+        if (!row || row.requesterId !== actor) throw new ApiError("NOT_FOUND");
+        if (row.version !== version || row.acceptedVeterinarianId) throw new ApiError("CONFLICT");
+        const [offer] = await tx.select().from(veterinaryOffers).where(and(eq(veterinaryOffers.id, offerId), eq(veterinaryOffers.requestId, id)));
+        if (!offer) throw new ApiError("NOT_FOUND");
+        await requireProfessionalCredential(tx, offer.veterinarianId, "veterinarian", now());
+        const acceptedVeterinarianId = offer.veterinarianId;
+        await tx.update(veterinaryRequests).set({ acceptedVeterinarianId, version: version + 1 }).where(eq(veterinaryRequests.id, id));
+        await tx.insert(auditLogs).values({ actorId: actor, action: "veterinary.offer_accepted", resourceKind: "veterinary_request",
+          resourceId: id, requestId: ctx.requestId, changes: { offerId } });
+        return { id, acceptedVeterinarianId, version: version + 1 };
+      });
+      return ok(ctx, result);
+    }),
+  };
+}
+
+export const veterinaryHandlers = createVeterinaryHandlers(getDb, (request) => authHandlers().requireSession(request), () => new Date());

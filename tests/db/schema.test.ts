@@ -29,6 +29,7 @@ import { groupRealtimeChannel } from "@/server/groups/realtime-signal";
 import { requireGroupRole } from "@/server/auth/access-policy";
 import { createHelpHandlers } from "@/server/help/handlers";
 import { createCareHandlers } from "@/server/care/handlers";
+import { createVeterinaryHandlers } from "@/server/care/veterinary-requests";
 import { createCatHandlers } from "@/server/cats/handlers";
 import { ApiError } from "@/server/http/api-error";
 import { decodeCursor } from "@/server/http/cursor";
@@ -1395,6 +1396,46 @@ describe("T28 caregiver requests and capacity", () => {
     expect(await db.select().from(s.placementCats).where(eq(s.placementCats.placementId, nextStay!.id)))
       .toMatchObject([{ active: false }]);
     expect((await (await handlersFor(reviewer).reviewQueue(flagged)).json()).data).toEqual([]);
+  });
+});
+
+describe("T39 veterinary offers", () => {
+  it("limits the queue to verified veterinarians and atomically accepts one offer", async () => {
+    const requester = await newUser("sample_vet_requester");
+    const first = await newUser("sample_vet_offer_first");
+    const second = await newUser("sample_vet_offer_second");
+    const now = new Date();
+    await db.insert(s.professionalCredentials).values([first, second].map((userId) => ({
+      userId, profession: "veterinarian" as const, status: "verified" as const, verifiedBy: requester, verifiedAt: now,
+    })));
+    const handlers = (userId: string) => createVeterinaryHandlers(
+      () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => now,
+    );
+    const url = "http://localhost/veterinary";
+    const post = (body: object) => new Request(url, { method: "POST", body: JSON.stringify(body) });
+    const created = await handlers(requester).create(post({ subject: "Sample request", description: "Private sample description" }));
+    expect(created.status).toBe(201);
+    const { data: row } = await created.json();
+    const context = { params: Promise.resolve({ id: row.id }) };
+    expect((await handlers(requester).queue(new Request(url))).status).toBe(403);
+    const queue = await (await handlers(first).queue(new Request(url))).json();
+    expect(queue.data).toContainEqual(expect.objectContaining({ id: row.id, subject: "Sample request" }));
+    expect(JSON.stringify(queue)).not.toContain("Private sample description");
+    expect((await handlers(first).detail(new Request(url), context)).status).toBe(404);
+    expect((await handlers(requester).offer(post({ message: "Sample" }), context)).status).toBe(403);
+    const responses = await Promise.all([first, second].map((actor) => handlers(actor).offer(post({ message: "Sample offer" }), context)));
+    expect(responses.map(({ status }) => status)).toEqual([201, 201]);
+    const offers = await Promise.all(responses.map((response) => response.json()));
+    const decisions = await Promise.all(offers.map(({ data }) =>
+      handlers(requester).accept(post({ offerId: data.id, version: 0 }), context)));
+    expect(decisions.map(({ status }) => status).sort()).toEqual([200, 409]);
+    const { data } = await decisions.find(({ status }) => status === 200)!.json();
+    const winner = data.acceptedVeterinarianId as string;
+    const loser = winner === first ? second : first;
+    expect((await handlers(loser).detail(new Request(url), context)).status).toBe(404);
+    expect((await (await handlers(winner).detail(new Request(url), context)).json()).data.description).toBe("Private sample description");
+    await db.update(s.professionalCredentials).set({ status: "revoked" }).where(eq(s.professionalCredentials.userId, winner));
+    expect((await handlers(winner).detail(new Request(url), context)).status).toBe(403);
   });
 });
 
