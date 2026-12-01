@@ -1478,15 +1478,27 @@ describe("T44 public community feed", () => {
     const author = await newUser("sample_community_author");
     const voter = await newUser("sample_community_voter");
     const reviewer = await newUser("sample_community_reviewer");
+    const imageId = crypto.randomUUID();
+    const imageKey = `ready/images/${imageId}.jpg`;
+    await db.insert(s.media).values({ id: imageId, ownerId: author, storageKey: imageKey, mime: "image/jpeg", sizeBytes: 3, status: "ready" });
     const handlers = (userId: string) => createCommunityHandlers(
       () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => "sample-cursor-secret", (id) => id === reviewer,
+      () => ({ read: async (key) => key === imageKey ? Uint8Array.of(255, 216, 255) : null }),
     );
     const url = "http://localhost/community";
     const json = (body: object, method = "POST") => new Request(url, { method, body: JSON.stringify(body) });
-    const first = await handlers(author).create(json({ body: "Sample community post one" }));
+    const body = { body: "Sample community post one", mediaIds: [imageId] };
+    expect((await handlers(voter).create(json(body))).status).toBe(403);
+    const first = await handlers(author).create(json(body));
     const second = await handlers(author).create(json({ body: "Sample community post two" }));
     expect([first.status, second.status]).toEqual([201, 201]);
     const [one, two] = await Promise.all([first.json(), second.json()]);
+    const imageContext = { params: Promise.resolve({ id: one.data.id, mediaId: imageId }) };
+    const image = await handlers(voter).image(new Request(url), imageContext);
+    expect(image.status).toBe(200);
+    expect(image.headers.get("cache-control")).toBe("no-store");
+    expect((await handlers(voter).image(new Request(url), { params: Promise.resolve({ id: two.data.id, mediaId: imageId }) })).status).toBe(404);
+    expect((await handlers(author).create(json(body))).status).toBe(403);
     const date = new Date();
     for (const id of [one.data.id, two.data.id]) {
       await db.update(s.posts).set({ createdAt: date }).where(eq(s.posts.id, id));
@@ -1501,7 +1513,9 @@ describe("T44 public community feed", () => {
     const page = await (await handlers(author).feed(new Request(url + "?limit=1"))).json();
     const next = await (await handlers(author).feed(new Request(url + "?limit=1&cursor=" + encodeURIComponent(page.meta.nextCursor)))).json();
     expect(new Set([page.data[0].id, next.data[0].id])).toEqual(new Set([one.data.id, two.data.id]));
-    expect([page.data[0], next.data[0]].find((row) => row.id === one.data.id)).toMatchObject({ likes: 1 });
+    expect([page.data[0], next.data[0]].find((row) => row.id === one.data.id)).toMatchObject({
+      likes: 1, photoUrls: [`/api/v1/community/posts/${one.data.id}/images/${imageId}`],
+    });
     const report = () => json({ category: "privacy", description: "Private sample report" });
     expect((await handlers(author).report(report(), context)).status).toBe(403);
     const submitted = await Promise.all([handlers(voter).report(report(), context), handlers(voter).report(report(), context)]);
@@ -1518,6 +1532,7 @@ describe("T44 public community feed", () => {
     expect((await handlers(reviewer).decideReport(decision(), decisionContext)).status).toBe(409);
     const afterHide = await (await handlers(author).feed(new Request(url))).json();
     expect(afterHide.data).not.toContainEqual(expect.objectContaining({ id: one.data.id }));
+    expect((await handlers(voter).image(new Request(url), imageContext)).status).toBe(404);
     expect((await handlers(voter).readComments(new Request(url), context)).status).toBe(404);
     expect((await handlers(voter).react(json({ liked: true }, "PUT"), context)).status).toBe(404);
     const secondContext = { params: Promise.resolve({ id: two.data.id }) };

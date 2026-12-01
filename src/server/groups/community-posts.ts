@@ -1,18 +1,20 @@
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { PageQuery, Uuid } from "@/shared/contracts/common";
+import { MAX_IMAGE_BYTES } from "@/shared/contracts/uploads";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
-import { auditLogs, comments, moderationReports, posts, reactions, users } from "../db/schema";
+import { auditLogs, comments, media, moderationReports, posts, reactions, users } from "../db/schema";
 import { serverEnv } from "../env";
 import { ApiError } from "../http/api-error";
 import { decodeCursor, encodeCursor } from "../http/cursor";
 import { noContent, ok, parseJson, parseQuery, withApi } from "../http/respond";
+import { getMediaStorage, type MediaStorage } from "../media/storage";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type PostParams = { id: string };
-const postBody = z.strictObject({ body: z.string().trim().min(1).max(2000) });
+const postBody = z.strictObject({ body: z.string().trim().min(1).max(2000), mediaIds: z.array(Uuid).max(4).default([]) });
 const commentBody = z.strictObject({ body: z.string().trim().min(1).max(1000) });
 const reactionBody = z.strictObject({ liked: z.boolean() });
 const reportBody = z.strictObject({ category: z.enum(["abuse", "privacy", "spam", "other"]),
@@ -33,7 +35,7 @@ async function lockPublicPost(tx: Tx, id: string) {
 }
 
 export function createCommunityHandlers(database: () => Db, sessionFor: (request: Request) => Promise<SessionUser>, cursorSecret: () => string,
-  reviewer: (id: string) => boolean = () => false) {
+  reviewer: (id: string) => boolean = () => false, storage: () => Pick<MediaStorage, "read"> = getMediaStorage) {
   async function activeActor(request: Request) {
     const actor = await sessionFor(request);
     if (actor.status !== "active") throw new ApiError("FORBIDDEN");
@@ -122,7 +124,7 @@ export function createCommunityHandlers(database: () => Db, sessionFor: (request
       const secret = cursorSecret() + ":community-feed";
       const marker = cursor ? decodeCursor(cursor, secret) : undefined;
       const rows = await database().select({
-        id: posts.id, body: posts.body, username: users.username, createdAt: posts.createdAt,
+        id: posts.id, body: posts.body, username: users.username, createdAt: posts.createdAt, mediaIds: posts.mediaIds,
         sortKey: sql<string>`${posts.createdAt}::text`,
         likes: sql<number>`(select count(*)::int from reactions where post_id = ${posts.id} and type = 'like')`,
       }).from(posts).innerJoin(users, eq(users.id, posts.authorId)).where(and(
@@ -130,16 +132,62 @@ export function createCommunityHandlers(database: () => Db, sessionFor: (request
       )).orderBy(desc(posts.createdAt), desc(posts.id)).limit(limit + 1);
       const page = rows.slice(0, limit);
       const last = page.at(-1);
-      return ok(ctx, page.map(({ id, body, username, createdAt, likes }) => ({ id, body, username, createdAt, likes })), {
+      return ok(ctx, page.map(({ id, body, username, createdAt, likes, mediaIds }) => ({
+        id, body, username, createdAt, likes, photoUrls: mediaIds.map((mediaId) => `/api/v1/community/posts/${id}/images/${mediaId}`),
+      })), {
         nextCursor: last && rows.length > limit ? encodeCursor(last, secret) : null,
       });
     }),
 
     create: withApi(async (request, ctx) => {
       const authorId = await activeActor(request);
-      const { body } = await parseJson(request, postBody);
-      const [row] = await database().insert(posts).values({ authorId, body, visibility: "public" }).returning({ id: posts.id });
-      return ok(ctx, row!, { status: 201 });
+      const input = await parseJson(request, postBody);
+      const mediaIds = [...new Set(input.mediaIds.map((id) => id.toLowerCase()))];
+      const row = await database().transaction(async (tx) => {
+        if (mediaIds.length) {
+          const files = await tx.select({ id: media.id }).from(media).where(and(
+            inArray(media.id, mediaIds), eq(media.ownerId, authorId), eq(media.status, "ready"), eq(media.visibility, "private"),
+            eq(media.mime, "image/jpeg"), sql`${media.storageKey} = 'ready/images/' || ${media.id}::text || '.jpg'`,
+          )).orderBy(media.id).for("update");
+          if (files.length !== mediaIds.length) throw new ApiError("FORBIDDEN");
+          const ids = sql`array[${sql.join(mediaIds.map((id) => sql`${id}`), sql`, `)}]::uuid[]`;
+          const [usage] = await tx.execute<{ attached: boolean }>(sql`
+            select exists (
+              select 1 from cat_media where media_id = any(${ids})
+              union all select 1 from veterinary_attachments where media_id = any(${ids})
+              union all select 1 from ownership_claims where proof_media_id = any(${ids})
+              union all select 1 from professional_credentials where evidence_media_id = any(${ids})
+              union all select 1 from expenses where original_invoice_media_id = any(${ids}) or redacted_invoice_media_id = any(${ids})
+              union all select 1 from in_kind_deliveries where evidence_media_id = any(${ids})
+              union all select 1 from help_evidence where media_id = any(${ids})
+              union all select 1 from mission_updates where evidence_media_ids && ${ids}
+              union all select 1 from placement_reports where media_ids && ${ids}
+              union all select 1 from posts where media_ids && ${ids}
+            ) as attached
+          `);
+          if (usage?.attached) throw new ApiError("CONFLICT");
+          await tx.update(media).set({ visibility: "public" }).where(inArray(media.id, mediaIds));
+        }
+        const [saved] = await tx.insert(posts).values({ authorId, body: input.body, mediaIds, visibility: "public" }).returning({ id: posts.id });
+        return saved!;
+      });
+      return ok(ctx, row, { status: 201 });
+    }),
+
+    image: withApi<{ id: string; mediaId: string }>(async (_request, ctx) => {
+      const id = postId(ctx.params.id);
+      const mediaId = postId(ctx.params.mediaId);
+      const [row] = await database().select({ key: media.storageKey, size: media.sizeBytes }).from(posts)
+        .innerJoin(users, eq(users.id, posts.authorId)).innerJoin(media, sql`${media.id} = any(${posts.mediaIds})`)
+        .where(and(eq(posts.id, id), publicPost, eq(media.id, mediaId), eq(media.ownerId, posts.authorId),
+          eq(media.status, "ready"), eq(media.visibility, "public"), eq(media.mime, "image/jpeg"),
+          eq(media.storageKey, "ready/images/" + mediaId + ".jpg"), sql`${media.sizeBytes} <= ${MAX_IMAGE_BYTES}`));
+      if (!row) throw new ApiError("NOT_FOUND");
+      const bytes = await storage().read(row.key, row.size);
+      if (!bytes || bytes.byteLength !== row.size) throw new ApiError("SERVICE_UNAVAILABLE");
+      return new Response(new Uint8Array(bytes), { headers: {
+        "Content-Type": "image/jpeg", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+      } });
     }),
 
     react: withApi<PostParams>(async (request, ctx) => {

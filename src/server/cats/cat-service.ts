@@ -3,7 +3,7 @@ import type { z } from "zod";
 import type { CatListQuery, CreateCatRequest, CreateSightingRequest, PublicCatSummary, UpdateCatRequest } from "@/shared/contracts/cats";
 import { IsoDateTime, Uuid } from "@/shared/contracts/common";
 import type { Db } from "../db/client";
-import { auditLogs, catMedia, catNames, cats, expenses, helpEvidence, inKindDeliveries, media, ownershipClaims, missionUpdates, placementReports, sightings, veterinaryAttachments } from "../db/schema";
+import { auditLogs, catMedia, catNames, cats, expenses, helpEvidence, inKindDeliveries, media, ownershipClaims, missionUpdates, placementReports, posts, sightings, veterinaryAttachments } from "../db/schema";
 import { publicCellCenter, publicCellId } from "../geo/public-cell";
 import { ApiError } from "../http/api-error";
 import { decodeCursor, encodeCursor } from "../http/cursor";
@@ -128,6 +128,9 @@ export async function createCat(db: Db, actorId: string, input: z.output<typeof 
       const [vetPhoto] = await tx.select({ id: veterinaryAttachments.mediaId }).from(veterinaryAttachments)
         .where(inArray(veterinaryAttachments.mediaId, mediaIds)).limit(1);
       if (vetPhoto) throw new ApiError("FORBIDDEN");
+      const [postPhoto] = await tx.select({ id: posts.id }).from(posts)
+        .where(sql`${posts.mediaIds} && array[${sql.join(mediaIds.map((id) => sql`${id}`), sql`, `)}]::uuid[]`).limit(1);
+      if (postPhoto) throw new ApiError("CONFLICT");
       const attached = await tx.select({ id: catMedia.mediaId }).from(catMedia).where(inArray(catMedia.mediaId, mediaIds)).limit(1);
       const evidence = await tx.select({ id: helpEvidence.mediaId }).from(helpEvidence).where(inArray(helpEvidence.mediaId, mediaIds)).limit(1);
       const missionEvidence = await tx.select({ id: missionUpdates.id }).from(missionUpdates)
