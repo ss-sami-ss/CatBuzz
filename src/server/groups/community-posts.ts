@@ -4,6 +4,7 @@ import { PageQuery, Uuid } from "@/shared/contracts/common";
 import { MAX_IMAGE_BYTES } from "@/shared/contracts/uploads";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
+import { readSessionToken } from "../auth/session-cookie";
 import { getDb, type Db } from "../db/client";
 import { auditLogs, comments, media, moderationReports, posts, reactions, users } from "../db/schema";
 import { serverEnv } from "../env";
@@ -121,19 +122,30 @@ export function createCommunityHandlers(database: () => Db, sessionFor: (request
     }),
     feed: withApi(async (request, ctx) => {
       const { limit, cursor } = parseQuery(request, PageQuery);
+      let viewerId: string | null = null;
+      if (readSessionToken(request)) {
+        try {
+          const viewer = await sessionFor(request);
+          if (viewer.status === "active") viewerId = viewer.userId;
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.code !== "UNAUTHENTICATED") throw error;
+        }
+      }
       const secret = cursorSecret() + ":community-feed";
       const marker = cursor ? decodeCursor(cursor, secret) : undefined;
       const rows = await database().select({
-        id: posts.id, body: posts.body, username: users.username, createdAt: posts.createdAt, mediaIds: posts.mediaIds,
+        id: posts.id, authorId: posts.authorId, body: posts.body, username: users.username, createdAt: posts.createdAt, mediaIds: posts.mediaIds,
         sortKey: sql<string>`${posts.createdAt}::text`,
         likes: sql<number>`(select count(*)::int from reactions where post_id = ${posts.id} and type = 'like')`,
+        liked: sql<boolean>`exists (select 1 from reactions where post_id = ${posts.id} and user_id = ${viewerId}::uuid and type = 'like')`,
       }).from(posts).innerJoin(users, eq(users.id, posts.authorId)).where(and(
         publicPost, marker ? sql`(${posts.createdAt}, ${posts.id}) < (${marker.sortKey}::timestamptz, ${marker.id}::uuid)` : undefined,
       )).orderBy(desc(posts.createdAt), desc(posts.id)).limit(limit + 1);
       const page = rows.slice(0, limit);
       const last = page.at(-1);
-      return ok(ctx, page.map(({ id, body, username, createdAt, likes, mediaIds }) => ({
-        id, body, username, createdAt, likes, photoUrls: mediaIds.map((mediaId) => `/api/v1/community/posts/${id}/images/${mediaId}`),
+      return ok(ctx, page.map(({ id, authorId, body, username, createdAt, likes, liked, mediaIds }) => ({
+        id, body, username, createdAt, likes, liked, canRemove: authorId === viewerId,
+        photoUrls: mediaIds.map((mediaId) => `/api/v1/community/posts/${id}/images/${mediaId}`),
       })), {
         nextCursor: last && rows.length > limit ? encodeCursor(last, secret) : null,
       });

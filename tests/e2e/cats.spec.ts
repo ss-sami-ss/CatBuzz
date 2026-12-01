@@ -134,6 +134,26 @@ test("registers an unknown cat with two photos and serves only published derivat
     expect(image.status()).toBe(200);
     expect(image.headers()["cache-control"]).toBe("private, no-store");
     expect((await guest.request.get(origin + imagePath)).status()).toBe(401);
+    await page.goto("/community");
+    const composer = page.getByRole("form", { name: "انتشار پست" });
+    const postBody = "پست آزمایشی " + randomUUID().slice(0, 8);
+    await composer.getByLabel("متن پست").fill(postBody);
+    await composer.getByLabel("عکس‌های عمومی").setInputFiles({ name: "sample-post.jpg", mimeType: "image/jpeg", buffer: photo });
+    await composer.getByRole("button", { name: "انتشار پست" }).click();
+    const post = page.getByRole("article").filter({ hasText: postBody });
+    await expect(post.getByRole("img", { name: "عکس 1 پست" })).toBeVisible({ timeout: 20_000 });
+    const postImage = await post.getByRole("img").getAttribute("src");
+    expect((await guest.request.get(origin + postImage)).status()).toBe(200);
+    await post.getByRole("button", { name: "پسندیدن" }).click();
+    await expect(post.getByRole("button", { name: "پسندیدن" })).toHaveAttribute("aria-pressed", "true");
+    await post.getByRole("button", { name: "نظرها" }).click();
+    await post.getByLabel("متن نظر").fill("نظر آزمایشی");
+    await post.getByRole("button", { name: "ثبت نظر" }).click();
+    await expect(post.getByText("نظر آزمایشی", { exact: true })).toBeVisible();
+    await post.getByRole("button", { name: "حذف پست", exact: true }).click();
+    await post.getByRole("button", { name: "تأیید حذف پست" }).click();
+    await expect(post).toHaveCount(0);
+    expect((await guest.request.get(origin + postImage)).status()).toBe(404);
   } finally {
     await guest.close();
   }
