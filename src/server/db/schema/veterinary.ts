@@ -2,7 +2,7 @@ import { check, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-c
 import { sql } from "drizzle-orm";
 import { createdAt, id, version } from "./_shared";
 import { cats } from "./cats";
-import { users } from "./identity";
+import { professionalCredentials, users } from "./identity";
 
 export const veterinaryRequests = pgTable("veterinary_requests", {
   id: id(),
@@ -25,3 +25,12 @@ export const veterinaryOffers = pgTable("veterinary_offers", {
   message: text().notNull(),
   createdAt: createdAt(),
 }, (table) => [uniqueIndex("veterinary_offer_per_vet").on(table.requestId, table.veterinarianId)]);
+
+export const veterinaryResults = pgTable("veterinary_results", {
+  requestId: uuid().primaryKey().references(() => veterinaryRequests.id),
+  veterinarianId: uuid().notNull().references(() => users.id),
+  credentialId: uuid().notNull().references(() => professionalCredentials.id),
+  veterinarianName: text(),
+  note: text().notNull(),
+  createdAt: createdAt(),
+});

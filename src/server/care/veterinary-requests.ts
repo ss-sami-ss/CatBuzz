@@ -6,7 +6,7 @@ import type { SessionUser } from "../auth/auth-service";
 import { requireProfessionalCredential } from "../auth/access-policy";
 import { publicFilter } from "../cats/cat-service";
 import { getDb, type Db } from "../db/client";
-import { auditLogs, cats, veterinaryOffers, veterinaryRequests } from "../db/schema";
+import { auditLogs, cats, users, veterinaryOffers, veterinaryRequests, veterinaryResults } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { ok, parseJson, withApi } from "../http/respond";
 
@@ -17,6 +17,7 @@ const Create = z.strictObject({
 });
 const Offer = z.strictObject({ message: z.string().trim().min(2).max(600) });
 const Accept = z.strictObject({ offerId: Uuid, version: z.number().int().nonnegative() });
+const Result = z.strictObject({ note: z.string().trim().min(2).max(4000), version: z.number().int().nonnegative() });
 
 function requestId(raw: string) {
   const parsed = Uuid.safeParse(raw);
@@ -72,8 +73,12 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
         id: veterinaryOffers.id, veterinarianId: veterinaryOffers.veterinarianId, message: veterinaryOffers.message,
       }).from(veterinaryOffers).where(eq(veterinaryOffers.requestId, id))
         .orderBy(desc(veterinaryOffers.createdAt), desc(veterinaryOffers.id)).limit(50) : [];
+      const [result] = await db.select({
+        note: veterinaryResults.note, veterinarianName: veterinaryResults.veterinarianName, createdAt: veterinaryResults.createdAt,
+      }).from(veterinaryResults).where(eq(veterinaryResults.requestId, id));
       return ok(ctx, { id, subject: row.subject, description: row.privateDescription, catId: row.catId,
-        version: row.version, acceptedVeterinarianId: row.acceptedVeterinarianId, offers });
+        version: row.version, acceptedVeterinarianId: row.acceptedVeterinarianId, offers,
+        result: result ? { ...result, credentialVerifiedAtSubmission: true } : null });
     }),
 
     offer: withApi<{ id: string }>(async (request, ctx) => {
@@ -112,6 +117,30 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
         return { id, acceptedVeterinarianId, version: version + 1 };
       });
       return ok(ctx, result);
+    }),
+
+    recordResult: withApi<{ id: string }>(async (request, ctx) => {
+      const actor = await activeActor(request);
+      const id = requestId(ctx.params.id);
+      const { note, version } = await parseJson(request, Result);
+      const result = await database().transaction(async (tx) => {
+        const [row] = await tx.select({ veterinarianId: veterinaryRequests.acceptedVeterinarianId, version: veterinaryRequests.version })
+          .from(veterinaryRequests).where(eq(veterinaryRequests.id, id)).for("update");
+        if (!row || row.veterinarianId !== actor) throw new ApiError("NOT_FOUND");
+        if (row.version !== version) throw new ApiError("CONFLICT");
+        const submittedAt = now();
+        const credentialId = await requireProfessionalCredential(tx, actor, "veterinarian", submittedAt);
+        const [veterinarian] = await tx.select({ name: users.username }).from(users).where(eq(users.id, actor));
+        const [saved] = await tx.insert(veterinaryResults).values({
+          requestId: id, veterinarianId: actor, credentialId, veterinarianName: veterinarian?.name, note, createdAt: submittedAt,
+        }).onConflictDoNothing().returning({ requestId: veterinaryResults.requestId });
+        if (!saved) throw new ApiError("CONFLICT");
+        await tx.update(veterinaryRequests).set({ version: version + 1 }).where(eq(veterinaryRequests.id, id));
+        await tx.insert(auditLogs).values({ actorId: actor, action: "veterinary.result_recorded", resourceKind: "veterinary_request",
+          resourceId: id, requestId: ctx.requestId, changes: { version: version + 1 } });
+        return { id, version: version + 1 };
+      });
+      return ok(ctx, result, { status: 201 });
     }),
   };
 }

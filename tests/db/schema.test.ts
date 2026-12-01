@@ -1434,8 +1434,20 @@ describe("T39 veterinary offers", () => {
     const loser = winner === first ? second : first;
     expect((await handlers(loser).detail(new Request(url), context)).status).toBe(404);
     expect((await (await handlers(winner).detail(new Request(url), context)).json()).data.description).toBe("Private sample description");
+    const record = (userId: string, version: number) =>
+      handlers(userId).recordResult(post({ version, note: "Private sample result" }), context);
+    expect((await record(loser, 1)).status).toBe(404);
+    expect((await record(requester, 1)).status).toBe(404);
+    const writes = await Promise.all([record(winner, 1), record(winner, 1)]);
+    expect(writes.map(({ status }) => status).sort()).toEqual([201, 409]);
+    expect((await record(winner, 2)).status).toBe(409);
     await db.update(s.professionalCredentials).set({ status: "revoked" }).where(eq(s.professionalCredentials.userId, winner));
     expect((await handlers(winner).detail(new Request(url), context)).status).toBe(403);
+    expect((await record(winner, 2)).status).toBe(403);
+    const restored = await (await handlers(requester).detail(new Request(url), context)).json();
+    expect(restored.data).toMatchObject({ version: 2, result: {
+      note: "Private sample result", credentialVerifiedAtSubmission: true, createdAt: now.toISOString(),
+    } });
   });
 });
 

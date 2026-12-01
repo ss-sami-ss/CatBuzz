@@ -71,6 +71,13 @@
       "when": 1796128397174,
       "tag": "0009_massive_ulik",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796128715399,
+      "tag": "0010_sturdy_vampiro",
+      "breakpoints": true
     }
   ]
 }
