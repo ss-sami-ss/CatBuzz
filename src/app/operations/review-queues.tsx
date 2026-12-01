@@ -149,9 +149,30 @@ function ClaimDecision({ row, saved }: { row: Claim; saved: () => void }) {
 type Counseling = Entry & { version: number; createdAt: string };
 type SuspendedStay = Entry & { profileId: string; status: "accepted" | "in_care"; from: string; to: string | null };
 type AdoptionApplication = Entry & { catId: string; version: number; privateDetails: { note?: string } };
+type CommunityReport = Entry & { category: string; description: string | null; body: string; moderation: string };
+const communityCategories: Record<string, string> = {
+  abuse: "رفتار نامناسب", privacy: "حریم خصوصی", spam: "هرزنامه", other: "سایر",
+};
 
 export function ReviewQueues() {
   return <>
+    <ReviewQueue<CommunityReport> title="گزارش‌های جامعه" endpoint="admin/community-reports" render={(row, saved) => <>
+      <h3>{communityCategories[row.category] ?? "سایر"}</h3>
+      <p>متن پست</p>
+      <blockquote>{row.body}</blockquote>
+      {row.description && <p>توضیح گزارش‌دهنده: {row.description}</p>}
+      {row.moderation === "removed" && <p>نویسنده پست را حذف کرده است.</p>}
+      {row.moderation === "hidden" && <p>پست در فهرست عمومی پنهان است.</p>}
+      <DecisionForm endpoint={`admin/community-reports/${row.id}/decision`} saved={saved} label="ثبت تصمیم گزارش جامعه"
+        body={(fields) => ({ decision: value(fields, "decision"), reason: value(fields, "reason") })}>
+        <label>تصمیم <select aria-label="تصمیم گزارش جامعه" name="decision" required defaultValue="">
+          <option value="" disabled>انتخاب کنید</option>
+          <option value="hide">پنهان‌کردن پست</option>
+          <option value="dismiss">رد گزارش</option>
+        </select></label>
+        <label>دلیل تصمیم <textarea name="reason" minLength={2} maxLength={500} required /></label>
+      </DecisionForm>
+    </>} />
     <ReviewQueue<SuspendedStay> title="نگهداری فعال با پروفایل تعلیق‌شده" endpoint="admin/caregiver-profiles?suspended=1"
       render={(row) => <>
         <p>شناسهٔ نگهداری <bdi>{row.id}</bdi></p>

@@ -57,7 +57,7 @@
 | T43 | P2 | Claude | T40, T42 | UI ویزیت خصوصی | پزشک/slot/پرداخت/گفتگو/نتیجه و no-show/cancel مسیر کامل | R14 | todo |
 | T44 | P2 | Claude | T13, T21, T34 | پست، واکنش و کامنت | feed cursor، uniqueness واکنش، گزارش و policy media | R12 | in_progress (API پست عمومی متنی و تصویری، cursor، واکنش، نظر، گزارش و حذف؛ پذیرش staging باز) |
 | T45 | P2 | Claude | T13, T26, T44 | پردازش ویدئو | محدودیت فایل، thumbnail/transcode و وضعیت processing/failure؛ orphan cleanup | R12 | todo |
-| T46 | P2 | Claude | T04, T44, T45 | UI جامعه | feed، عکس/ویدئو، لایک/کامنت و گزارش با pagination و Q29 | R12 | in_progress (رابط پست متنی و تصویری، پسند، نظر، گزارش و حذف؛ ویدئو و پذیرش staging باز) |
+| T46 | P2 | Claude | T04, T44, T45 | UI جامعه | feed، عکس/ویدئو، لایک/کامنت و گزارش با pagination و Q29 | R12 | in_progress (رابط پست متنی و تصویری، پسند، نظر، گزارش، حذف و صف بازبینی؛ ویدئو و پذیرش staging باز) |
 | T47 | P2 | Claude | T12, T34 | نظرسنجی اسم | پیشنهاد، رأی یکتا، پایان، تساوی و اعمال نام با Q21 | R07 | in_progress (API و آزمون دیتابیس Q21 پاس؛ پذیرش وابستگی T34 باز) |
 | T48 | P2 | Claude | T14, T47 | UI نام‌گذاری | مشورت و رأی و نتیجه با تاریخچهٔ نام نمایش یابد | R07 | in_progress (رابط متصل؛ اعمال برنده و تاریخچه روی مرورگر محلی پاس، تساوی در دیتابیس پاس؛ پذیرش staging باز) |
 | T49 | P2 | Claude | T28, T34 | تکمیل واگذاری، نگهداری و گمشده | handover/followup/return، اثبات ادعا و privacy متقاضی؛ پایان با تحویل به دائم/انتقال، دستور دامپزشک و هزینهٔ placement (نوع ۲)، API نقشهٔ نگهدارنده؛ Q34 | R11, R16, R17 | todo |
