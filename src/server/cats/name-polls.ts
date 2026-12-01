@@ -1,9 +1,9 @@
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, count, desc, eq, gt, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { Uuid } from "@/shared/contracts/common";
 import { authHandlers } from "../auth/handlers";
 import { getDb } from "../db/client";
-import { cats, namePollOptions, namePolls, namePollVotes } from "../db/schema";
+import { auditLogs, catNames, cats, namePollOptions, namePolls, namePollVotes } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { ok, parseJson, withApi } from "../http/respond";
 
@@ -24,15 +24,17 @@ export const readNamePoll = withApi<{ id: string }>(async (_request, ctx) => {
   const id = Uuid.safeParse(ctx.params.id);
   if (!id.success) throw new ApiError("NOT_FOUND");
   const db = getDb();
-  const [poll] = await db.select({ id: namePolls.id, closeAt: namePolls.closeAt })
+  const [poll] = await db.select({ id: namePolls.id, closeAt: namePolls.closeAt, chosenOptionId: namePolls.chosenOptionId })
     .from(namePolls).innerJoin(cats, eq(cats.id, namePolls.catId)).where(and(
       eq(cats.id, id.data), eq(cats.custody, "street"), eq(cats.lifecycle, "active"), isNull(cats.archivedAt),
-      gt(namePolls.closeAt, new Date()), isNull(namePolls.chosenOptionId),
-    )).limit(1);
+    )).orderBy(desc(namePolls.createdAt), desc(namePolls.id)).limit(1);
   if (!poll) return ok(ctx, null);
-  const options = await db.select({ id: namePollOptions.id, name: namePollOptions.name }).from(namePollOptions)
-    .where(eq(namePollOptions.pollId, poll.id)).orderBy(namePollOptions.name);
-  return ok(ctx, { ...poll, options });
+  const closed = poll.closeAt <= new Date();
+  const options = await db.select({ id: namePollOptions.id, name: namePollOptions.name, votes: count(namePollVotes.optionId) })
+    .from(namePollOptions).leftJoin(namePollVotes, and(
+      eq(namePollOptions.id, namePollVotes.optionId), eq(namePollOptions.pollId, namePollVotes.pollId),
+    )).where(eq(namePollOptions.pollId, poll.id)).groupBy(namePollOptions.id, namePollOptions.name).orderBy(namePollOptions.name);
+  return ok(ctx, { ...poll, closed, options: options.map(({ id, name, votes }) => ({ id, name, ...(closed && { votes }) })) });
 });
 
 export const openNamePoll = withApi<{ id: string }>(async (request, ctx) => {
@@ -79,6 +81,50 @@ export const voteOnName = withApi<{ id: string }>(async (request, ctx) => {
       target: [namePollVotes.pollId, namePollVotes.userId], set: { optionId, votedAt: new Date() },
     });
     return { optionId };
+  });
+  return ok(ctx, result);
+});
+
+const Finalize = z.strictObject({ version: z.number().int().nonnegative(), tieOptionId: Uuid.optional() });
+
+export const finalizeNamePoll = withApi<{ id: string }>(async (request, ctx) => {
+  const actor = await activeActor(request);
+  const id = Uuid.safeParse(ctx.params.id);
+  if (!id.success) throw new ApiError("NOT_FOUND");
+  const input = await parseJson(request, Finalize);
+  const result = await getDb().transaction(async (tx) => {
+    const [row] = await tx.select({ poll: namePolls, cat: cats })
+      .from(namePolls).innerJoin(cats, eq(cats.id, namePolls.catId)).where(and(
+        eq(namePolls.id, id.data), eq(cats.custody, "street"), eq(cats.lifecycle, "active"), isNull(cats.archivedAt),
+      )).for("update", { of: [namePolls, cats] });
+    if (!row) throw new ApiError("NOT_FOUND");
+    const { poll, cat } = row;
+    if (cat.createdBy !== actor) throw new ApiError("FORBIDDEN");
+    const now = new Date();
+    if (poll.chosenOptionId || poll.closeAt > now || cat.version !== input.version) throw new ApiError("CONFLICT");
+    const [latest] = await tx.select({ id: namePolls.id }).from(namePolls).where(eq(namePolls.catId, cat.id))
+      .orderBy(desc(namePolls.createdAt), desc(namePolls.id)).limit(1);
+    if (latest?.id !== poll.id) throw new ApiError("CONFLICT");
+    const totals = await tx.select({ id: namePollOptions.id, name: namePollOptions.name, votes: count(namePollVotes.optionId) })
+      .from(namePollOptions).innerJoin(namePollVotes, and(
+        eq(namePollOptions.id, namePollVotes.optionId), eq(namePollOptions.pollId, namePollVotes.pollId),
+      )).where(eq(namePollOptions.pollId, poll.id)).groupBy(namePollOptions.id, namePollOptions.name)
+      .orderBy(desc(count(namePollVotes.optionId)));
+    if (!totals.length) throw new ApiError("CONFLICT", { message: "برای این نظرسنجی رأیی ثبت نشده است." });
+    const leaders = totals.filter((option) => option.votes === totals[0]!.votes);
+    const winner = leaders.length === 1 && !input.tieOptionId
+      ? leaders[0] : leaders.find((option) => option.id === input.tieOptionId);
+    if (!winner) throw new ApiError("CONFLICT", { message: "در صورت تساوی یکی از گزینه‌های پیشتاز را انتخاب کنید." });
+    const version = cat.version + 1;
+    await tx.update(namePolls).set({ chosenOptionId: winner.id }).where(eq(namePolls.id, poll.id));
+    if (cat.currentName !== winner.name) {
+      await tx.update(catNames).set({ validTo: now }).where(and(eq(catNames.catId, cat.id), isNull(catNames.validTo)));
+      await tx.insert(catNames).values({ catId: cat.id, name: winner.name, chosenBy: actor, validFrom: now });
+    }
+    await tx.update(cats).set({ currentName: winner.name, version, updatedAt: now }).where(eq(cats.id, cat.id));
+    await tx.insert(auditLogs).values({ actorId: actor, action: "cat.name_poll_applied", resourceKind: "cat",
+      resourceId: cat.id, requestId: ctx.requestId, changes: { pollId: poll.id, optionId: winner.id } });
+    return { id: poll.id, optionId: winner.id, name: winner.name, version };
   });
   return ok(ctx, result);
 });
