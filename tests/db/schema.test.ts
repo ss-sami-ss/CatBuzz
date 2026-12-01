@@ -23,6 +23,7 @@ import { createNamePollHandlers } from "@/server/cats/name-polls";
 import { getClinic, listClinics } from "@/server/clinics/directory";
 import { createMissionHandlers } from "@/server/missions/handlers";
 import { createGroupHandlers } from "@/server/groups/handlers";
+import { createCommunityHandlers } from "@/server/groups/community-posts";
 import { createGroupMessageHandlers } from "@/server/groups/message-handlers";
 import { createGroupRealtimeServer } from "@/server/groups/realtime-server";
 import { groupRealtimeChannel } from "@/server/groups/realtime-signal";
@@ -1469,6 +1470,42 @@ describe("T39 veterinary offers", () => {
     expect(restored.data).toMatchObject({ version: 2, result: {
       note: "Private sample result", credentialVerifiedAtSubmission: true, createdAt: now.toISOString(),
     } });
+  });
+});
+
+describe("T44 public community feed", () => {
+  it("paginates tied timestamps, deduplicates reactions and excludes hidden posts", async () => {
+    const author = await newUser("sample_community_author");
+    const voter = await newUser("sample_community_voter");
+    const handlers = (userId: string) => createCommunityHandlers(
+      () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => "sample-cursor-secret",
+    );
+    const url = "http://localhost/community";
+    const json = (body: object, method = "POST") => new Request(url, { method, body: JSON.stringify(body) });
+    const first = await handlers(author).create(json({ body: "Sample community post one" }));
+    const second = await handlers(author).create(json({ body: "Sample community post two" }));
+    expect([first.status, second.status]).toEqual([201, 201]);
+    const [one, two] = await Promise.all([first.json(), second.json()]);
+    const date = new Date();
+    for (const id of [one.data.id, two.data.id]) {
+      await db.update(s.posts).set({ createdAt: date }).where(eq(s.posts.id, id));
+    }
+    const context = { params: Promise.resolve({ id: one.data.id }) };
+    const likes = await Promise.all([1, 2].map(() => handlers(voter).react(json({ liked: true }, "PUT"), context)));
+    expect(likes.map(({ status }) => status)).toEqual([200, 200]);
+    expect(await db.select().from(s.reactions).where(eq(s.reactions.postId, one.data.id))).toHaveLength(1);
+    expect((await handlers(voter).comment(json({ body: "Sample comment" }), context)).status).toBe(201);
+    const comments = await (await handlers(voter).readComments(new Request(url), context)).json();
+    expect(comments.data).toContainEqual(expect.objectContaining({ body: "Sample comment" }));
+    const page = await (await handlers(author).feed(new Request(url + "?limit=1"))).json();
+    const next = await (await handlers(author).feed(new Request(url + "?limit=1&cursor=" + encodeURIComponent(page.meta.nextCursor)))).json();
+    expect(new Set([page.data[0].id, next.data[0].id])).toEqual(new Set([one.data.id, two.data.id]));
+    expect([page.data[0], next.data[0]].find((row) => row.id === one.data.id)).toMatchObject({ likes: 1 });
+    await db.update(s.posts).set({ moderation: "hidden" }).where(eq(s.posts.id, one.data.id));
+    const afterHide = await (await handlers(author).feed(new Request(url))).json();
+    expect(afterHide.data).not.toContainEqual(expect.objectContaining({ id: one.data.id }));
+    expect((await handlers(voter).readComments(new Request(url), context)).status).toBe(404);
+    expect((await handlers(voter).react(json({ liked: true }, "PUT"), context)).status).toBe(404);
   });
 });
 
