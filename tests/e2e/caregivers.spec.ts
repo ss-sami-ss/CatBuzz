@@ -49,6 +49,40 @@ test("searches the caregiver map with active filters and paginates public cells"
   await expect(page.getByText("نگهدارنده‌ای با این شرایط پیدا نشد.")).toBeVisible();
 });
 
+test("shows private foster instructions and clears them after a denied refresh", async ({ page }) => {
+  const stay = "00000000-0000-4000-8000-000000000010";
+  const cat = "00000000-0000-4000-8000-000000000011";
+  const path = "/api/v1/placements/" + stay;
+  let state: "error" | "empty" | "ready" | "denied" = "error";
+  await page.route("**" + path, (route) => route.fulfill({ json: { data: {
+    kind: "foster", status: "in_care", version: 1, role: "caregiver", catIds: [cat],
+    fromDate: "2026-12-01", toDate: "2026-12-10",
+  } } }));
+  await page.route("**" + path + "/reports", (route) => route.fulfill({ json: { data: [] } }));
+  await page.route("**" + path + "/contact", (route) => route.fulfill({ status: 404, json: {} }));
+  const note = "دستور مراقبت آزمایشی";
+  await page.route("**" + path + "/care-instructions", (route) => route.fulfill({
+    status: state === "denied" ? 404 : state === "error" ? 503 : 200,
+    json: { data: state === "ready" ? [{ id: stay, catId: cat, occurredAt: "2026-12-02T08:00:00Z", note }] : [] },
+  }));
+  await page.goto("/caregivers/stays/" + stay);
+  const section = page.getByRole("region", { name: "دستورهای دامپزشک" });
+  await expect(section.getByRole("alert")).toBeVisible();
+  state = "empty";
+  await section.getByRole("button", { name: "تلاش دوباره برای دریافت دستورها" }).click();
+  await expect(section.getByText("هنوز دستور مراقبتی ثبت نشده است.")).toBeVisible();
+  state = "ready";
+  const refresh = section.getByRole("button", { name: "به‌روزرسانی دستورها" });
+  await refresh.click();
+  await expect(section.getByText(note)).toBeVisible();
+  await expect(section.getByRole("link", { name: "پروندهٔ گربه" })).toHaveAttribute("href", "/cats/" + cat);
+  state = "denied";
+  await refresh.click();
+  await expect(section.getByText(note)).toHaveCount(0);
+  await expect(section.getByRole("status")).toContainText("دسترسی به دستورهای این نگهداری");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
 test("operations queues require an authorized reviewer", async ({ page }) => {
   await page.goto("/operations");
   await expect(page.getByRole("heading", { name: "پنل عملیات" })).toBeVisible();

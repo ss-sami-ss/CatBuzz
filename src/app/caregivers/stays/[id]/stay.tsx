@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button";
 import { api, Failure, message, value, write } from "../../data";
 import { uploadPhoto, validatePhotos } from "../../../cats/new/cat-data";
 import styles from "../../../cats/cats.module.css";
+import { CareInstructions } from "./care-instructions";
 
-type StayData = { status: string; version: number; role: "caregiver" | "requester"; mode: string;
+type StayData = { status: string; version: number; role: "caregiver" | "requester"; mode: string; kind: string; catIds: string[];
   fromDate: string; toDate: string; caregiverHandoverAt: string | null; requesterHandoverAt: string | null };
 type Contact = { address: string | null; phone: string | null };
 type Report = { id: string; reportDate: string; note: string | null; photoUrls: string[]; checklist: Record<string, boolean> };
@@ -81,6 +82,8 @@ export function Stay({ id }: { id: string }) {
     {state.notice && <p role="status">{state.notice}</p>}{state.error && <p role="alert">{state.error}</p>}
     {stay.status === "accepted" && (handover ? <p>تأیید شما ثبت شده و منتظر طرف دوم است.</p> :
       <Button disabled={state.pending} onClick={() => send("handover", { version: stay.version }, "تأیید تحویل ثبت شد.")}>تأیید تحویل</Button>)}
+    {stay.kind === "foster" && stay.status === "in_care" &&
+      <CareInstructions key={path + ":" + state.revision} path={path} catIds={stay.catIds} />}
     {contact && <section aria-labelledby="contact-title">
       <h2 id="contact-title">اطلاعات تماس خصوصی</h2>
       {contact.address && <p>{contact.address}</p>}
