@@ -31,6 +31,44 @@ async function signUp(account: APIRequestContext, request: APIRequestContext, ma
   return ((await verified.json()).data as { id: string }).id;
 }
 
+test("publishes and plays a processed community video", async ({ page, request, baseURL }) => {
+  const mailpit = process.env.CATBUZZ_TEST_MAILPIT;
+  const fixture = process.env.CATBUZZ_TEST_VIDEO;
+  test.skip(!mailpit || !baseURL || !fixture, "Requires local CatBuzz, a video fixture and the running video worker.");
+  test.setTimeout(90_000);
+  await signUp(page.request, request, mailpit!);
+  await page.goto("/community");
+  const composer = page.getByRole("form", { name: "انتشار پست" });
+  const title = "ویدئوی آزمایشی " + randomUUID().slice(0, 8);
+  await composer.getByLabel("متن پست").fill(title);
+  const picker = composer.getByLabel("ویدئوهای عمومی");
+  const publish = composer.getByRole("button", { name: "انتشار پست" });
+  await picker.setInputFiles({ name: "wrong.txt", mimeType: "text/plain", buffer: Buffer.from("test") });
+  await publish.click();
+  await expect(composer.getByRole("alert")).toContainText("هر ویدئو باید MP4");
+  await picker.setInputFiles({ name: "broken.mp4", mimeType: "video/mp4", buffer: Buffer.from("test") });
+  await publish.click();
+  await expect(composer.getByRole("alert")).toContainText("ویدئو قابل پردازش نبود", { timeout: 30_000 });
+  await picker.setInputFiles(fixture!);
+  await publish.click();
+  const article = page.getByRole("article").filter({ hasText: title });
+  const video = article.locator("video");
+  await expect(video).toBeVisible({ timeout: 30_000 });
+  const src = (await video.getAttribute("src"))!;
+  try {
+    expect((await request.get((await video.getAttribute("poster"))!)).status()).toBe(200);
+    await video.evaluate(async (element: HTMLVideoElement) => { element.muted = true; await element.play(); });
+    await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime)).toBeGreaterThan(0);
+    const range = await request.get(src, { headers: { Range: "bytes=0-31" } });
+    expect(range.status()).toBe(206);
+  } finally {
+    await article.getByRole("button", { name: "حذف پست", exact: true }).click();
+    await article.getByRole("button", { name: "تأیید حذف پست" }).click();
+    await expect(article).toHaveCount(0);
+    expect((await request.get(src)).status()).toBe(404);
+  }
+});
+
 test("registers an unknown cat with two photos and serves only published derivatives", async ({ page, request, browser, baseURL }) => {
   test.setTimeout(90_000);
   const mailpit = process.env.CATBUZZ_TEST_MAILPIT;

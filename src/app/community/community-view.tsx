@@ -2,15 +2,18 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useReducer, useState, type FormEvent } from "react";
+import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { api, message, value, write } from "../caregivers/data";
 import { uploadPhoto, validatePhotos } from "../cats/new/cat-data";
 import { dateFormat } from "../cats/labels";
 import styles from "../cats/cats.module.css";
+import { uploadVideo, validateVideos, waitForVideo } from "./video-data";
+import communityStyles from "./community.module.css";
 
 type Comment = { id: string; body: string; username: string | null; createdAt: string };
-type Post = Comment & { likes: number; liked: boolean; canRemove: boolean; photoUrls: string[] };
+type Video = { url: string; posterUrl: string };
+type Post = Comment & { likes: number; liked: boolean; canRemove: boolean; photoUrls: string[]; videos: Video[] };
 type Feed = { data: Post[]; meta: { nextCursor: string | null } };
 type State = { posts: Post[]; next: string | null; cursor: string | null; revision: number; loading: boolean; error: string };
 type Intent = { type: "loaded"; feed: Feed } | { type: "failed"; error: string }
@@ -29,6 +32,13 @@ function reduce(state: State, intent: Intent): State {
     case "reaction": return { ...state, posts: state.posts.map((post) => post.id === intent.id && post.liked !== intent.liked
       ? { ...post, liked: intent.liked, likes: post.likes + (intent.liked ? 1 : -1) } : post) };
   }
+}
+
+function PostVideo({ video, index }: { video: Video; index: number }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? <p role="status">ویدئوی {index + 1} در دسترس نیست.</p> :
+    <video className={communityStyles.video} controls playsInline preload="none" poster={video.posterUrl} src={video.url}
+      aria-label={`ویدئوی ${index + 1} پست`} onError={() => setFailed(true)} />;
 }
 
 function PostCard({ post, active, onRemove, onReaction }: {
@@ -55,6 +65,8 @@ function PostCard({ post, active, onRemove, onReaction }: {
     <p>{post.body}</p>
     {post.photoUrls.length > 0 && <div className={styles.grid}>{post.photoUrls.map((url, index) =>
       <Image key={url} className={styles.photo} src={url} width={640} height={480} alt={`عکس ${index + 1} پست`} unoptimized />)}</div>}
+    {post.videos?.length > 0 && <div className={styles.grid}>{post.videos.map((video, index) =>
+      <PostVideo key={video.url} video={video} index={index} />)}</div>}
     <p>{post.likes.toLocaleString("fa-IR")} پسند</p>
     <div className={styles.nav}>
       {active && <Button variant="secondary" aria-pressed={post.liked} disabled={busy} onClick={() => void perform(async () => {
@@ -116,9 +128,12 @@ function PostCard({ post, active, onRemove, onReaction }: {
 
 export function CommunityView({ active }: { active: boolean }) {
   const [state, dispatch] = useReducer(reduce, initialState);
-  const [posting, setPosting] = useState(false);
+  const [posting, setPosting] = useState<"uploading" | "processing" | "publishing" | null>(null);
   const [problem, setProblem] = useState("");
   const [posted, setPosted] = useState(false);
+  const running = useRef<AbortController | null>(null);
+  const uploaded = useRef(new WeakMap<File, string>());
+  useEffect(() => () => running.current?.abort(), []);
   const { cursor, revision } = state;
   useEffect(() => {
     const controller = new AbortController();
@@ -136,35 +151,68 @@ export function CommunityView({ active }: { active: boolean }) {
 
   async function publish(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (running.current) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
-    const files = fields.getAll("photos").filter((entry): entry is File => entry instanceof File && entry.size > 0);
+    const files = Array.from((form.elements.namedItem("photos") as HTMLInputElement).files ?? []);
+    const videos = Array.from((form.elements.namedItem("videos") as HTMLInputElement).files ?? []);
     setPosted(false);
     try {
-      if (files.length > 4) throw new Error("حداکثر ۴ عکس انتخاب کنید.");
+      if (files.length + videos.length > 4) throw new Error("در مجموع حداکثر ۴ عکس یا ویدئو انتخاب کنید.");
       validatePhotos(files);
+      validateVideos(videos);
     } catch (error) {
       setProblem(error instanceof Error ? error.message : message(error));
       return;
     }
-    setPosting(true);
+    const controller = new AbortController();
+    running.current = controller;
+    const { signal } = controller;
+    setPosting("uploading");
     setProblem("");
     try {
       const mediaIds = [];
-      for (const file of files) mediaIds.push(await uploadPhoto(file));
-      await api(endpoint, write("POST", { body: value(fields, "body"), mediaIds }));
+      const videoIds = [];
+      for (const file of videos) {
+        signal.throwIfAborted();
+        const id = uploaded.current.get(file) ?? await uploadVideo(file, signal);
+        uploaded.current.set(file, id);
+        videoIds.push(id);
+      }
+      if (videoIds.length) {
+        setPosting("processing");
+        for (const id of videoIds) await waitForVideo(id, signal);
+      }
+      setPosting("uploading");
+      for (const file of files) {
+        signal.throwIfAborted();
+        const id = uploaded.current.get(file) ?? await uploadPhoto(file);
+        uploaded.current.set(file, id);
+        mediaIds.push(id);
+      }
+      setPosting("publishing");
+      await api(endpoint, { ...write("POST", { body: value(fields, "body"), mediaIds: [...mediaIds, ...videoIds] }), signal });
       form.reset();
       setPosted(true);
       dispatch({ type: "load", cursor: null });
-    } catch (error) { setProblem(message(error)); }
-    finally { setPosting(false); }
+    } catch (error) { if (!signal.aborted) setProblem(message(error)); }
+    finally {
+      running.current = null;
+      if (!signal.aborted) setPosting(null);
+    }
   }
 
   return <>
     {active ? <form className={styles.form} aria-label="انتشار پست" onSubmit={(event) => void publish(event)}>
-      <label>متن پست <textarea name="body" required maxLength={2000} /></label>
-      <label>عکس‌های عمومی (حداکثر ۴) <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
-      <Button type="submit" disabled={posting}>{posting ? "در حال انتشار…" : "انتشار پست"}</Button>
+      <fieldset disabled={posting !== null}>
+        <label>متن پست <textarea name="body" required maxLength={2000} /></label>
+        <label>عکس‌های عمومی <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
+        <label>ویدئوهای عمومی <input name="videos" type="file" accept="video/mp4,.mp4" multiple aria-describedby="community-media-limit" /></label>
+        <p id="community-media-limit">حداکثر ۴ فایل. هر ویدئو MP4، تا ۲۴ مگابایت و ۳۰ ثانیه.</p>
+        <Button type="submit">انتشار پست</Button>
+      </fieldset>
+      {posting && <p role="status">{posting === "processing" ? "در حال پردازش ویدئو…" :
+        posting === "uploading" ? "در حال بارگذاری فایل‌ها…" : "در حال انتشار پست…"}</p>}
       {problem && <p role="alert">{problem}</p>}
       {posted && <p role="status">پست منتشر شد.</p>}
     </form> : <p><Link href="/account">برای انتشار یا تعامل وارد حساب شوید</Link></p>}
