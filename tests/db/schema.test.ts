@@ -1587,6 +1587,66 @@ describe("T39 veterinary offers", () => {
 });
 
 describe("T44 public community feed", () => {
+  it("publishes only the author's ready video and revokes playback with the post", async () => {
+    const author = await newUser("sample_video_author");
+    const visitor = await newUser("sample_video_visitor");
+    const id = crypto.randomUUID();
+    const pending = crypto.randomUUID();
+    const key = `ready/videos/${id}.mp4`;
+    const poster = `ready/video-thumbnails/${id}.jpg`;
+    const storage = getMediaStorage();
+    const bytes = Uint8Array.of(10, 20, 30, 40);
+    await db.insert(s.media).values([
+      { id, ownerId: author, storageKey: key, mime: "video/mp4", sizeBytes: 4, status: "ready" },
+      { ownerId: author, storageKey: poster, mime: "image/jpeg", sizeBytes: 4, status: "ready", derivedFrom: id },
+      { id: pending, ownerId: author, storageKey: `quarantine/videos/${pending}`, mime: "video/mp4", sizeBytes: 4, status: "processing" },
+    ]);
+    try {
+      await storage.write(key, bytes, "video/mp4");
+      await storage.write(poster, bytes, "image/jpeg");
+      const handlers = (userId: string) => createCommunityHandlers(
+        () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => "sample-cursor-secret",
+      );
+      const url = "http://localhost/community";
+      const create = (userId: string, mediaId: string) => handlers(userId).create(new Request(url, {
+        method: "POST", body: JSON.stringify({ body: "Synthetic video fixture", mediaIds: [mediaId] }),
+      }));
+      expect((await create(visitor, id)).status).toBe(403);
+      expect((await create(author, pending)).status).toBe(403);
+      const created = await create(author, id);
+      expect(created.status).toBe(201);
+      const { data: post } = await created.json();
+      expect((await create(author, id)).status).toBe(403);
+      const context = { params: Promise.resolve({ id: post.id, mediaId: id }) };
+      const videoUrl = `/api/v1/community/posts/${post.id}/videos/${id}`;
+      const viewer = handlers(visitor);
+      const feed = await (await viewer.feed(new Request(url))).json();
+      expect(feed.data).toContainEqual(expect.objectContaining({
+        id: post.id, photoUrls: [], videos: [{ url: videoUrl, posterUrl: videoUrl + "/thumbnail" }],
+      }));
+      const full = await viewer.video(new Request(url), context);
+      expect(full.status).toBe(200);
+      expect(full.headers.get("content-type")).toBe("video/mp4");
+      expect(full.headers.get("cache-control")).toBe("no-store");
+      expect(new Uint8Array(await full.arrayBuffer())).toEqual(bytes);
+      const partial = await viewer.video(new Request(url, { headers: { Range: "bytes=-2" } }), context);
+      expect(partial.status).toBe(206);
+      expect(partial.headers.get("content-range")).toBe("bytes 2-3/4");
+      expect(new Uint8Array(await partial.arrayBuffer())).toEqual(bytes.slice(2));
+      const invalid = await viewer.video(new Request(url, { headers: { Range: "bytes=10-" } }), context);
+      expect(invalid.status).toBe(416);
+      expect(invalid.headers.get("content-range")).toBe("bytes */4");
+      expect((await viewer.thumbnail(new Request(url), context)).headers.get("content-type")).toBe("image/jpeg");
+      expect((await viewer.video(new Request(url), { params: Promise.resolve({ id: crypto.randomUUID(), mediaId: id }) })).status).toBe(404);
+      expect((await viewer.image(new Request(url), context)).status).toBe(404);
+      await db.update(s.posts).set({ moderation: "hidden" }).where(eq(s.posts.id, post.id));
+      expect((await viewer.video(new Request(url), context)).status).toBe(404);
+      expect((await viewer.thumbnail(new Request(url), context)).status).toBe(404);
+    } finally {
+      await Promise.all([storage.remove(key), storage.remove(poster)]);
+    }
+  });
+
   it("paginates tied timestamps, deduplicates reactions and excludes hidden posts", async () => {
     const author = await newUser("sample_community_author");
     const voter = await newUser("sample_community_voter");

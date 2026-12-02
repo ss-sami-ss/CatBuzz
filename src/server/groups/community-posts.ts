@@ -1,7 +1,8 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { PageQuery, Uuid } from "@/shared/contracts/common";
-import { MAX_IMAGE_BYTES } from "@/shared/contracts/uploads";
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from "@/shared/contracts/uploads";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { readSessionToken } from "../auth/session-cookie";
@@ -22,6 +23,18 @@ const reportBody = z.strictObject({ category: z.enum(["abuse", "privacy", "spam"
   description: z.string().trim().min(5).max(1000) });
 const decisionBody = z.strictObject({ decision: z.enum(["hide", "dismiss"]), reason: z.string().trim().min(2).max(500) });
 const publicPost = and(eq(posts.visibility, "public"), isNull(posts.groupId), eq(posts.moderation, "visible"), eq(users.status, "active"));
+const readyVideo = and(eq(media.mime, "video/mp4"),
+  sql`${media.storageKey} = 'ready/videos/' || ${media.id}::text || '.mp4'`, sql`${media.sizeBytes} <= ${MAX_VIDEO_BYTES}`);
+const videoThumbnail = alias(media, "video_thumbnail");
+
+function byteRange(header: string, size: number) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header);
+  if (!match || (!match[1] && !match[2])) return null;
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  if (!Number.isSafeInteger(start) || start >= size || start > end) return null;
+  return { start, end };
+}
 
 function postId(raw: string) {
   const parsed = Uuid.safeParse(raw);
@@ -43,7 +56,41 @@ export function createCommunityHandlers(database: () => Db, sessionFor: (request
     return actor.userId;
   }
 
+  function videoAsset(thumbnail: boolean) {
+    return withApi<{ id: string; mediaId: string }>(async (request, ctx) => {
+      const id = postId(ctx.params.id);
+      const mediaId = postId(ctx.params.mediaId);
+      const fields = thumbnail ? videoThumbnail : media;
+      const [row] = await database().select({ key: fields.storageKey, size: fields.sizeBytes }).from(posts)
+        .innerJoin(users, eq(users.id, posts.authorId)).innerJoin(media, sql`${media.id} = any(${posts.mediaIds})`)
+        .leftJoin(videoThumbnail, and(eq(videoThumbnail.derivedFrom, media.id), eq(videoThumbnail.ownerId, media.ownerId),
+          eq(videoThumbnail.status, "ready"), eq(videoThumbnail.mime, "image/jpeg"),
+          eq(videoThumbnail.storageKey, "ready/video-thumbnails/" + mediaId + ".jpg"),
+          sql`${videoThumbnail.sizeBytes} <= ${MAX_VIDEO_BYTES}`))
+        .where(and(eq(posts.id, id), publicPost, eq(media.id, mediaId), eq(media.ownerId, posts.authorId),
+          eq(media.status, "ready"), eq(media.visibility, "public"), readyVideo));
+      if (!row?.key || !row.size) throw new ApiError("NOT_FOUND");
+      const headers = new Headers({ "Content-Type": thumbnail ? "image/jpeg" : "video/mp4",
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      if (!thumbnail) headers.set("Accept-Ranges", "bytes");
+      const requested = thumbnail ? null : request.headers.get("Range");
+      const range = requested ? byteRange(requested, row.size) : null;
+      if (requested && !range) {
+        headers.set("Content-Range", `bytes */${row.size}`);
+        return new Response(null, { status: 416, headers });
+      }
+      const size = range ? range.end - range.start + 1 : row.size;
+      const bytes = await storage().read(row.key, size, range ?? undefined);
+      if (!bytes || bytes.byteLength !== size) throw new ApiError("SERVICE_UNAVAILABLE");
+      if (range) headers.set("Content-Range", `bytes ${range.start}-${range.end}/${row.size}`);
+      headers.set("Content-Length", String(size));
+      return new Response(new Uint8Array(bytes), { status: range ? 206 : 200, headers });
+    });
+  }
+
   return {
+    video: videoAsset(false),
+    thumbnail: videoAsset(true),
     remove: withApi<PostParams>(async (request, ctx) => {
       const actor = await activeActor(request);
       const id = postId(ctx.params.id);
@@ -135,6 +182,8 @@ export function createCommunityHandlers(database: () => Db, sessionFor: (request
       const marker = cursor ? decodeCursor(cursor, secret) : undefined;
       const rows = await database().select({
         id: posts.id, authorId: posts.authorId, body: posts.body, username: users.username, createdAt: posts.createdAt, mediaIds: posts.mediaIds,
+        videoIds: sql<string[]>`array(select ${media.id} from ${media}
+          where ${media.id} = any(${posts.mediaIds}) and ${media.mime} = 'video/mp4')`,
         sortKey: sql<string>`${posts.createdAt}::text`,
         likes: sql<number>`(select count(*)::int from reactions where post_id = ${posts.id} and type = 'like')`,
         liked: sql<boolean>`exists (select 1 from reactions where post_id = ${posts.id} and user_id = ${viewerId}::uuid and type = 'like')`,
@@ -143,9 +192,13 @@ export function createCommunityHandlers(database: () => Db, sessionFor: (request
       )).orderBy(desc(posts.createdAt), desc(posts.id)).limit(limit + 1);
       const page = rows.slice(0, limit);
       const last = page.at(-1);
-      return ok(ctx, page.map(({ id, authorId, body, username, createdAt, likes, liked, mediaIds }) => ({
+      return ok(ctx, page.map(({ id, authorId, body, username, createdAt, likes, liked, mediaIds, videoIds }) => ({
         id, body, username, createdAt, likes, liked, canRemove: authorId === viewerId,
-        photoUrls: mediaIds.map((mediaId) => `/api/v1/community/posts/${id}/images/${mediaId}`),
+        photoUrls: mediaIds.filter((mediaId) => !videoIds.includes(mediaId)).map((mediaId) => `/api/v1/community/posts/${id}/images/${mediaId}`),
+        videos: mediaIds.filter((mediaId) => videoIds.includes(mediaId)).map((mediaId) => ({
+          url: `/api/v1/community/posts/${id}/videos/${mediaId}`,
+          posterUrl: `/api/v1/community/posts/${id}/videos/${mediaId}/thumbnail`,
+        })),
       })), {
         nextCursor: last && rows.length > limit ? encodeCursor(last, secret) : null,
       });
@@ -159,7 +212,7 @@ export function createCommunityHandlers(database: () => Db, sessionFor: (request
         if (mediaIds.length) {
           const files = await tx.select({ id: media.id }).from(media).where(and(
             inArray(media.id, mediaIds), eq(media.ownerId, authorId), eq(media.status, "ready"), eq(media.visibility, "private"),
-            eq(media.mime, "image/jpeg"), sql`${media.storageKey} = 'ready/images/' || ${media.id}::text || '.jpg'`,
+            or(and(eq(media.mime, "image/jpeg"), sql`${media.storageKey} = 'ready/images/' || ${media.id}::text || '.jpg'`), readyVideo),
           )).orderBy(media.id).for("update");
           if (files.length !== mediaIds.length) throw new ApiError("FORBIDDEN");
           const ids = sql`array[${sql.join(mediaIds.map((id) => sql`${id}`), sql`, `)}]::uuid[]`;

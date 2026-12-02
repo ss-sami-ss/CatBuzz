@@ -27,9 +27,10 @@ export function createMediaStorage(settings: Settings) {
         if (page.IsTruncated && !ContinuationToken) throw new ApiError("SERVICE_UNAVAILABLE");
       } while (ContinuationToken);
     },
-    async read(Key: string, maximum: number) {
+    async read(Key: string, maximum: number, range?: { start: number; end: number }) {
       try {
-        const result = await client.send(new GetObjectCommand({ Bucket, Key }), { abortSignal: AbortSignal.timeout(10000) });
+        const Range = range ? `bytes=${range.start}-${range.end}` : undefined;
+        const result = await client.send(new GetObjectCommand({ Bucket, Key, Range }), { abortSignal: AbortSignal.timeout(10000) });
         if (!result.Body) return null;
         if (result.ContentLength === undefined || result.ContentLength > maximum) {
           const stream = result.Body as NodeJS.ReadableStream & { destroy?: () => void };
@@ -38,6 +39,9 @@ export function createMediaStorage(settings: Settings) {
         }
         const bytes = await result.Body.transformToByteArray();
         if (bytes.byteLength > maximum) throw new ApiError("VALIDATION_FAILED");
+        if (range && !result.ContentRange?.startsWith(`bytes ${range.start}-${range.end}/`)) {
+          throw new ApiError("SERVICE_UNAVAILABLE");
+        }
         return bytes;
       } catch (error) {
         if (error instanceof ApiError) throw error;
