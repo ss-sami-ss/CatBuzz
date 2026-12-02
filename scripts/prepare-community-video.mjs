@@ -4,6 +4,10 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 const exec = promisify(execFile);
+function rejectVideo() {
+  console.error("Unsupported or damaged video.");
+  process.exit(2);
+}
 const MAX_BYTES = 24 * 1024 * 1024;
 const MAX_SECONDS = 30;
 const [inputArg, outputArg] = process.argv.slice(2);
@@ -20,13 +24,16 @@ const binaries = { probe: process.env.CATBUZZ_FFPROBE || "ffprobe", encode: proc
 const processOptions = { windowsHide: true, timeout: 60_000, maxBuffer: 128 * 1024 };
 const localInput = ["-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0"];
 const { stdout } = await exec(binaries.probe, ["-v", "error", ...localInput, "-select_streams", "V:0",
-  "-show_entries", "format=duration:stream=width,height", "-of", "json", input], processOptions);
+  "-show_entries", "format=duration:stream=width,height", "-of", "json", input], processOptions).catch((error) => {
+  if (error.code === 1 || error.killed) rejectVideo();
+  throw error;
+});
 const probe = JSON.parse(stdout);
 const duration = Number(probe.format?.duration);
 const stream = probe.streams?.[0];
 if (!(duration > 0 && duration <= MAX_SECONDS) || !stream ||
   !(stream.width > 0 && stream.width <= 3840 && stream.height > 0 && stream.height <= 3840)) {
-  throw new Error("Expected a video stream up to 30 seconds with dimensions up to 3840 × 3840.");
+  rejectVideo();
 }
 
 await mkdir(output);
@@ -49,5 +56,6 @@ try {
     await unlink(artifact).catch((failure) => { if (failure.code !== "ENOENT") throw failure; });
   }
   await rmdir(output);
+  if (error.code === 1 || error.killed) rejectVideo();
   throw error;
 }

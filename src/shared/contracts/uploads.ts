@@ -27,7 +27,7 @@ export const ReadyImageDto = z.object({
 }).meta({ id: "ReadyImageDto" });
 
 export const UploadCompletionDto = z.union([ReadyImageDto, z.object({
-  id: Uuid, status: z.literal("processing"), mime: z.literal("video/mp4"),
+  id: Uuid, status: z.enum(["processing", "ready", "rejected"]), mime: z.literal("video/mp4"),
 })]).meta({ id: "UploadCompletionDto" });
 
 export const SignedImageDto = z.object({

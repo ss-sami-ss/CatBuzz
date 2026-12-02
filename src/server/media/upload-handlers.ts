@@ -130,8 +130,9 @@ export function createUploadHandlers(deps: Dependencies) {
       const result = await deps.db().transaction(async (tx) => {
         const [row] = await tx.select().from(media).where(owned(id, ownerId)).for("update");
         if (!row) throw new ApiError("NOT_FOUND");
+        if (row.storageKey === "ready/videos/" + id + ".mp4" && row.status === "ready") return "ready";
         if (row.storageKey === videoQuarantineKey(id)) {
-          if (row.status === "processing") return "processing";
+          if (row.status === "processing" || row.status === "rejected") return row.status;
           if (row.status !== "quarantine" || row.mime !== "video/mp4" || row.sizeBytes > MAX_VIDEO_BYTES) throw new ApiError("CONFLICT");
           const bytes = await deps.storage().read(row.storageKey, row.sizeBytes);
           if (bytes?.byteLength !== row.sizeBytes) throw new ApiError("CONFLICT", { message: "بارگذاری کامل ویدئو هنوز تأیید نشده است." });
@@ -159,7 +160,7 @@ export function createUploadHandlers(deps: Dependencies) {
         }).where(owned(id, ownerId));
         return sanitized.byteLength;
       });
-      if (result === "processing") return ok(ctx, { id, status: result, mime: "video/mp4" });
+      if (typeof result === "string") return ok(ctx, { id, status: result, mime: "video/mp4" });
       await deps.storage().remove(quarantineKey(id)).catch(() => console.error("[media cleanup]", ctx.requestId));
       if (result === null) throw new ApiError("VALIDATION_FAILED", { message: "محتوا، ابعاد یا نوع عکس معتبر نیست." });
       return ok(ctx, { id, status: "ready", mime: "image/jpeg", size: result });

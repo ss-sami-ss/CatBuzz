@@ -75,7 +75,7 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | GET/POST /cats/{id}/care-logs | ثبت مراقبت غیرپزشکی و خواندن خصوصی توسط نویسنده یا صاحب گربهٔ خانگی |
 | POST /uploads/intents | نشست فعال؛ عکس JPEG/PNG/WebP تا ۸ MiB یا ویدئوی MP4 تا ۲۴ MiB؛ URL نسبی امضاشدهٔ قرنطینه با اعتبار ۵ دقیقه |
 | PUT /uploads/{id}/content | مالک با همان نشست فعال و token؛ بدنهٔ خام و Content-Type مطابق intent؛ ۲۰۴ |
-| POST /uploads/{id}/complete | برای عکس، پاک‌سازی و تبدیل به JPEG و پاسخ ready. برای ویدئو، تأیید کامل بودن بایت‌ها در قرنطینه و پاسخ processing. تکرار همان پاسخ وضعیت را برمی‌گرداند. |
+| POST /uploads/{id}/complete | برای عکس، پاک‌سازی و تبدیل به JPEG و پاسخ ready. برای ویدئو، تأیید بایت‌ها در قرنطینه و پاسخ processing. تکرار درخواست وضعیت جاری processing، ready یا rejected را برمی‌گرداند. |
 | GET /uploads/{id}/status | فقط مالک می‌تواند شناسه، MIME و وضعیت فایل را ببیند. ویدئوی قرنطینه‌شده نشانی دریافت ندارد. |
 | GET /uploads/{id}/access | مالک عکس آماده؛ URL دانلود امضاشده با اعتبار ۵ دقیقه |
 | GET /public-images/{id} | JPEG پاک‌سازی‌شده با رضایت انتشار و اتصال به پروندهٔ خیابانی فعال؛ no-store |

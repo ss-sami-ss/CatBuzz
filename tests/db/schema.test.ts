@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { createUploadHandlers } from "@/server/media/upload-handlers";
 import { getMediaStorage } from "@/server/media/storage";
+import { processNextVideo } from "@/server/media/video-worker";
 import { createDuplicateHandlers } from "@/server/cats/duplicate-handlers";
 import { createNamePollHandlers } from "@/server/cats/name-polls";
 import { getClinic, listClinics } from "@/server/clinics/directory";
@@ -431,6 +432,10 @@ describe("private image uploads (Q24)", () => {
       expect((await (await handle.status(request("GET", "/status", owner), params(video.id))).json()).data.status).toBe("processing");
       expect((await handle.signRead(request("GET", "/access", owner), params(video.id))).status).toBe(404);
       expect(await storage.read("quarantine/videos/" + video.id, 4)).toHaveLength(4);
+      expect(await processNextVideo(db, storage, async () => null)).toBe(true);
+      expect(await storage.read("quarantine/videos/" + video.id, 4)).toBeNull();
+      const rejectedVideo = await handle.complete(request("POST", "/complete", owner), params(video.id));
+      expect((await rejectedVideo.json()).data.status).toBe("rejected");
 
       expect((await handle.upload(request("PUT", valid.uploadUrl, owner, new Uint8Array(original), "image/jpeg"), params(valid.id))).status).toBe(204);
       const complete = () => handle.complete(request("POST", "/complete", owner), params(valid.id));
@@ -455,6 +460,41 @@ describe("private image uploads (Q24)", () => {
         storage.remove("quarantine/images/" + invalid.id),
         storage.remove("quarantine/videos/" + video.id),
       ]);
+    }
+  });
+
+  it("retries a failed video job and claims it only once across workers", async () => {
+    const ownerId = await newUser("sample_video_worker");
+    const storage = getMediaStorage();
+    const id = crypto.randomUUID();
+    const input = "quarantine/videos/" + id;
+    const videoKey = "ready/videos/" + id + ".mp4";
+    const thumbnailKey = "ready/video-thumbnails/" + id + ".jpg";
+    const bytes = Buffer.from("test");
+    try {
+      await storage.write(input, bytes, "video/mp4");
+      await db.insert(s.media).values({ id, ownerId, storageKey: input, mime: "video/mp4", sizeBytes: bytes.length, status: "processing" });
+      await expect(processNextVideo(db, storage, async () => { throw new Error("temporary failure"); })).rejects.toThrow("temporary failure");
+      let conversions = 0;
+      const prepare = async (source: Uint8Array) => {
+        expect(Buffer.from(source)).toEqual(bytes);
+        conversions++;
+        return { video: bytes, thumbnail: bytes };
+      };
+      const outcomes = await Promise.all([processNextVideo(db, storage, prepare), processNextVideo(db, storage, prepare)]);
+      expect(outcomes.sort()).toEqual([false, true]);
+      expect(conversions).toBe(1);
+      const assets = await db.select().from(s.media).where(eq(s.media.ownerId, ownerId));
+      expect(assets).toHaveLength(2);
+      expect(assets).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id, storageKey: videoKey, status: "ready", visibility: "private" }),
+        expect.objectContaining({ derivedFrom: id, storageKey: thumbnailKey, status: "ready", visibility: "private" }),
+      ]));
+      expect(await storage.read(input, bytes.length)).toBeNull();
+      expect(await storage.read(videoKey, bytes.length)).toEqual(new Uint8Array(bytes));
+      expect(await storage.read(thumbnailKey, bytes.length)).toEqual(new Uint8Array(bytes));
+    } finally {
+      await Promise.all([input, videoKey, thumbnailKey].map((key) => storage.remove(key)));
     }
   });
 });
