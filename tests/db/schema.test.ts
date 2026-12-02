@@ -606,9 +606,43 @@ describe("care and medical records (Q15)", () => {
     expect((await handle.confirm(request(vet, { publish: false }), params(second.id))).status).toBe(200);
     expect((await (await handle.publicHealth(request(), params(catId))).json()).data).toEqual([]);
     expect((await (await handle.privateHealth(request(vet), params(catId))).json()).data).toHaveLength(2);
+    const caregiver = await newUser("sample_instruction_caregiver");
+    const instruction = { ...payload, category: "care_instruction", note: "Sample private instruction" };
+    expect((await handle.report(request(volunteer, instruction), params(catId))).status).toBe(403);
+    const written = await handle.report(request(vet, { ...instruction, professional: true }), params(catId));
+    expect(written.status).toBe(201);
+    const { data: originalInstruction } = await written.json();
+    expect((await handle.confirm(request(vet, { publish: true }), params(originalInstruction.id))).status).toBe(403);
+    const revision = await handle.report(request(vet, {
+      ...instruction, professional: true, amendsRecordId: originalInstruction.id, note: "Revised private instruction",
+    }), params(catId));
+    expect(revision.status).toBe(201);
+    const { data: revisedInstruction } = await revision.json();
+    const [listing] = await db.insert(s.adoptionListings).values({ catId, kind: "foster", createdBy: volunteer }).returning();
+    const [application] = await db.insert(s.adoptionApplications).values({ listingId: listing!.id, applicantId: caregiver }).returning();
+    const [stay] = await db.insert(s.placements).values({
+      kind: "foster", applicationId: application!.id, caregiverId: caregiver, requesterId: volunteer,
+      fromDate: "2026-11-21", toDate: "2026-11-23",
+    }).returning();
+    await db.insert(s.placementCats).values({ placementId: stay!.id, catId, period: "[2026-11-21,2026-11-23)" });
+    const instructions = (userId: string, on = now) => createPlacementCareHandlers(
+      () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => on,
+    ).instructions(request(userId), params(stay!.id));
+    expect((await instructions(caregiver)).status).toBe(404);
+    await db.update(s.placements).set({ status: "in_care", caregiverHandoverAt: now, requesterHandoverAt: now }).where(eq(s.placements.id, stay!.id));
+    expect((await instructions(vet)).status).toBe(404);
+    const result = await instructions(caregiver);
+    expect(result.headers.get("cache-control")).toBe("no-store");
+    const expected = [{ id: revisedInstruction.id, catId, occurredAt: now.toISOString(), note: "Revised private instruction" }];
+    expect((await result.json()).data).toEqual(expected);
+    expect((await (await instructions(volunteer)).json()).data).toEqual(expected);
+    expect((await (await handle.privateHealth(request(caregiver), params(catId))).json()).data).toEqual([]);
+    expect((await instructions(caregiver, new Date("2026-11-22T21:00:00Z"))).status).toBe(404);
+    await db.update(s.placements).set({ status: "ended", endOutcome: "returned", endedAt: now }).where(eq(s.placements.id, stay!.id));
+    expect((await instructions(caregiver)).status).toBe(404);
     await db.update(s.assignments).set({ status: "removed", endedAt: now }).where(eq(s.assignments.id, assignment!.id));
     expect((await handle.report(request(vet, { ...payload, professional: true }), params(catId))).status).toBe(403);
-    expect((await (await handle.privateHealth(request(vet), params(catId))).json()).data).toHaveLength(1);
+    expect((await (await handle.privateHealth(request(vet), params(catId))).json()).data).toHaveLength(3);
     expect((await handle.care(request(volunteer, { category: "feeding", occurredAt: now.toISOString(), note: "private feeding note" }), params(catId))).status).toBe(201);
     expect((await (await handle.listCare(request(vet), params(catId))).json()).data).toEqual([]);
   });

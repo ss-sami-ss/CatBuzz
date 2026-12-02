@@ -23,7 +23,7 @@ export const mediaVisibility = pgEnum("media_visibility", ["public", "private"])
 
 export const recordSource = pgEnum("record_source", ["volunteer", "owner", "vet"]);
 export const recordVisibility = pgEnum("record_visibility", ["public_summary", "private"]);
-export const careCategory = pgEnum("care_category", ["feeding", "medication", "vaccination", "sterilization", "treatment", "observation", "other"]);
+export const careCategory = pgEnum("care_category", ["feeding", "medication", "vaccination", "sterilization", "treatment", "observation", "other", "care_instruction"]);
 
 export const urgency = pgEnum("urgency", ["low", "normal", "high", "critical"]);
 export const helpRequestStatus = pgEnum("help_request_status", ["open", "triaged", "in_progress", "resolved", "closed", "rejected"]);

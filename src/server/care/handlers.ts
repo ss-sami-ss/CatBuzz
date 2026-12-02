@@ -95,7 +95,8 @@ export function createCareHandlers(deps: Dependencies) {
         id: healthRecords.id, source: healthRecords.source, category: healthRecords.category,
         details: healthRecords.details, occurredAt: healthRecords.occurredAt,
         confirmedAt: healthRecords.vetConfirmedAt, amendsRecordId: healthRecords.amendsRecordId,
-      }).from(healthRecords).where(and(eq(healthRecords.catId, catId), filter))
+      }).from(healthRecords).where(and(eq(healthRecords.catId, catId), filter,
+        sql`(${healthRecords.category} <> 'care_instruction' or ${healthRecords.authorId} = ${actor}::uuid)`))
         .orderBy(desc(healthRecords.occurredAt), desc(healthRecords.id)).limit(50);
       return ok(ctx, records);
     }),
@@ -106,12 +107,15 @@ export function createCareHandlers(deps: Dependencies) {
       const now = deps.now();
       const record = await deps.db().transaction(async (tx) => {
         const cat = await target(tx, catId);
+        const instruction = input.category === "care_instruction";
+        if (instruction && (!input.professional || cat.custody !== "street")) throw new ApiError("FORBIDDEN");
         if (input.professional) await requireVet(tx, actor, catId, now);
         else if (cat.custody === "owned" && cat.ownerId !== actor) throw new ApiError("NOT_FOUND");
         if (input.amendsRecordId) {
-          const [previous] = await tx.select({ id: healthRecords.id, author: healthRecords.authorId })
+          const [previous] = await tx.select({ id: healthRecords.id, author: healthRecords.authorId, category: healthRecords.category })
             .from(healthRecords).where(and(eq(healthRecords.id, input.amendsRecordId), eq(healthRecords.catId, catId)));
           if (!previous || (previous.author !== actor && !input.professional)) throw new ApiError("NOT_FOUND");
+          if (instruction !== (previous.category === "care_instruction") || (instruction && previous.author !== actor)) throw new ApiError("FORBIDDEN");
         }
         const [entry] = await tx.insert(healthRecords).values({
           catId, authorId: actor, source: input.professional ? "vet" : cat.ownerId === actor ? "owner" : "volunteer",
@@ -133,7 +137,7 @@ export function createCareHandlers(deps: Dependencies) {
         const cat = await target(tx, record.catId);
         await requireVet(tx, actor, record.catId, now);
         if (record.vetConfirmedAt) throw new ApiError("CONFLICT");
-        if (input.publish && cat.custody !== "street") throw new ApiError("FORBIDDEN");
+        if (input.publish && (cat.custody !== "street" || record.category === "care_instruction")) throw new ApiError("FORBIDDEN");
         await tx.update(healthRecords).set({
           vetConfirmedBy: actor, vetConfirmedAt: now, visibility: input.publish ? "public_summary" : "private",
         }).where(eq(healthRecords.id, id));

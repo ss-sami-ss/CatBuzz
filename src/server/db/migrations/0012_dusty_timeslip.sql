@@ -1,0 +1,1 @@
+ALTER TYPE "public"."care_category" ADD VALUE 'care_instruction';

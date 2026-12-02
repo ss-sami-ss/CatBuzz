@@ -4,7 +4,7 @@ import { DailyPlacementReport, PlacementEnd, PlacementHandover, PlacementReview 
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
-import { adoptionApplications, adoptionListings, auditLogs, cats, media, ownershipClaims, placementCats, placementReports, placementReviews, placements } from "../db/schema";
+import { adoptionApplications, adoptionListings, auditLogs, cats, healthRecords, media, ownershipClaims, placementCats, placementReports, placementReviews, placements } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { getMediaStorage } from "../media/storage";
 import { ok, parseJson, withApi } from "../http/respond";
@@ -47,6 +47,31 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
   }
 
   return {
+    instructions: withApi<Params>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = idFrom(ctx.params);
+      const records = await db().transaction(async (tx) => {
+        const row = await lock(tx, id, actor);
+        const day = localDate.format(clock());
+        if (row.kind !== "foster" || row.status !== "in_care" || day < row.fromDate ||
+          (row.toDate !== null && day >= row.toDate)) throw new ApiError("NOT_FOUND");
+
+        return tx.select({
+          id: healthRecords.id, catId: healthRecords.catId, occurredAt: healthRecords.occurredAt,
+          note: sql<string>`${healthRecords.details}->>'note'`,
+        }).from(placementCats).innerJoin(cats, eq(cats.id, placementCats.catId))
+          .innerJoin(healthRecords, eq(healthRecords.catId, cats.id))
+          .where(and(eq(placementCats.placementId, id), eq(placementCats.active, true),
+            eq(cats.custody, "street"), eq(cats.lifecycle, "active"), sql`${cats.archivedAt} is null`,
+            eq(cats.createdBy, row.requesterId), eq(healthRecords.category, "care_instruction"),
+            eq(healthRecords.source, "vet"), eq(healthRecords.visibility, "private"),
+            sql`jsonb_typeof(${healthRecords.details}->'note') = 'string'`,
+            sql`not exists (select 1 from health_records revision where revision.amends_record_id = ${healthRecords.id}
+              and revision.category = 'care_instruction' and revision.source = 'vet')`))
+          .orderBy(desc(healthRecords.occurredAt), desc(healthRecords.id)).limit(50);
+      });
+      return ok(ctx, records);
+    }),
     detail: withApi<Params>(async (request, ctx) => {
       const actor = await active(request);
       const id = idFrom(ctx.params);

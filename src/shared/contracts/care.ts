@@ -3,7 +3,7 @@ import { IsoDateTime, Uuid } from "./common";
 
 export const HealthCategory = z.enum(["vaccination", "sterilization", "treatment", "medication", "observation", "other"]);
 export const HealthReportRequest = z.strictObject({
-  category: HealthCategory,
+  category: HealthCategory.or(z.literal("care_instruction")),
   occurredAt: IsoDateTime,
   note: z.string().trim().min(1).max(2000),
   professional: z.boolean().default(false),
@@ -24,6 +24,9 @@ export const PrivateHealthRecord = z.object({
   id: Uuid, source: z.enum(["volunteer", "owner", "vet"]), category: z.string(), details: z.unknown(),
   occurredAt: IsoDateTime, confirmedAt: IsoDateTime.nullable(), amendsRecordId: Uuid.nullable(),
 }).meta({ id: "PrivateHealthRecord" });
+export const PlacementCareInstruction = z.object({
+  id: Uuid, catId: Uuid, note: z.string(), occurredAt: IsoDateTime,
+}).meta({ id: "PlacementCareInstruction" });
 export const HealthReportReceipt = z.object({ id: Uuid, source: z.enum(["volunteer", "owner", "vet"]) }).meta({ id: "HealthReportReceipt" });
 export const HealthConfirmation = z.object({ id: Uuid, confirmed: z.literal(true) }).meta({ id: "HealthConfirmation" });
 export const CareLogReceipt = z.object({ id: Uuid }).meta({ id: "CareLogReceipt" });

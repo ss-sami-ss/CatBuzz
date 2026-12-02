@@ -69,7 +69,7 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | GET/POST /conversations/{id}/messages | participant فعال، cursor/clientMessageId |
 | GET /clinics | فهرست صفحه‌بندی‌شده با وضعیت تأیید؛ مختصات، نشانی و تماس فقط با رضایت صریح انتشار |
 | GET /clinics/{id} | پروفایل عمومی، ساعات کاری ساختاریافته، منطقهٔ زمانی و خدمات |
-| GET/POST /cats/{id}/health-records | خلاصهٔ عمومی بدون جزئیات؛ ثبت گزارش خصوصی و اصلاح با amendsRecordId؛ ثبت حرفه‌ای نیازمند مدرک و مأموریت فعال دامپزشکی |
+| GET/POST /cats/{id}/health-records | خلاصهٔ عمومی بدون جزئیات؛ ثبت گزارش خصوصی و اصلاح با amendsRecordId؛ ثبت حرفه‌ای نیازمند مدرک و مأموریت فعال دامپزشکی است. دستهٔ care_instruction فقط برای ثبت حرفه‌ای پروندهٔ گربهٔ خیابانی است و انتشار عمومی ندارد. |
 | GET /cats/{id}/health-records/private | نویسنده، صاحب گربهٔ خانگی یا دامپزشک واجد‌شرایط و مرتبط؛ no-store |
 | POST /health-records/{id}/confirm | تأیید مستقل با مجوز دامپزشکی و ثبت audit؛ انتشار اختیاری دسته و روز برای گربهٔ خیابانی |
 | GET/POST /cats/{id}/care-logs | ثبت مراقبت غیرپزشکی و خواندن خصوصی توسط نویسنده یا صاحب گربهٔ خانگی |
@@ -122,6 +122,7 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | POST /placement-requests/{id}/decision | فقط نگهدارنده؛ accept/decline، version و Idempotency-Key؛ تراکنش ظرفیت؛ 409 `CAREGIVER_CAPACITY_FULL` یا `CAT_ALREADY_PLACED` |
 | POST /placement-requests/{id}/cancel | هر طرف پیش از تحویل، با reason؛ ابطال grant |
 | GET /placements/{id} | دادهٔ خصوصی دو طرف و وضعیت صریح پرداخت غیرفعال |
+| GET /placements/{id}/care-instructions | آخرین نسخه‌های دستور دامپزشک فقط برای نگهدارنده و مسئول پروندهٔ خانهٔ موقت در وضعیت in_care و داخل بازهٔ نگهداری. پاسخ شامل id، catId، note و occurredAt است و cache نمی‌شود. |
 | GET/PUT /placements/{id}/contact | اشتراک یا لغو صریح نشانی یا تلفن تأییدشده پس از پذیرش؛ مشاهده فقط توسط طرف مقابل در مدت مجوز و با audit |
 | POST /placement-requests/{id}/cancel | انصراف نسخه‌دار پیش از تأیید تحویل، آزادسازی ظرفیت و ابطال مجوز تماس |
 | POST /placements/{id}/complaints | گزارش خصوصی تخلف توسط یکی از دو طرف؛ خطر رفاه مسیر کمک فوری را فعال می‌کند |
