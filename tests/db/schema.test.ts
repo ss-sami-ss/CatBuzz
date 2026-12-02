@@ -406,6 +406,10 @@ describe("private image uploads (Q24)", () => {
     expect((await sharp(original).metadata()).exif).toBeDefined();
     const { data: valid } = await (await begin(original.length)).json();
     const { data: invalid } = await (await begin(4)).json();
+    const beginVideo = (size: number) => handle.intent(request("POST", "/intents", owner,
+      JSON.stringify({ kind: "video", type: "video/mp4", size })));
+    expect((await beginVideo(24 * 1024 * 1024 + 1)).status).toBe(422);
+    const { data: video } = await (await beginVideo(4)).json();
     try {
       expect((await handle.upload(request("PUT", valid.uploadUrl, stranger, new Uint8Array(original), "image/jpeg"), params(valid.id))).status).toBe(404);
       expect((await handle.complete(request("POST", "/complete", stranger), params(valid.id))).status).toBe(404);
@@ -416,6 +420,17 @@ describe("private image uploads (Q24)", () => {
       const [rejected] = await db.select({ status: s.media.status }).from(s.media).where(eq(s.media.id, invalid.id));
       expect(rejected?.status).toBe("rejected");
       expect(await storage.read("quarantine/images/" + invalid.id, 4)).toBeNull();
+      expect((await handle.complete(request("POST", "/complete", owner), params(video.id))).status).toBe(409);
+      expect((await handle.upload(request("PUT", video.uploadUrl, stranger, "test", "video/mp4"), params(video.id))).status).toBe(404);
+      expect((await handle.upload(request("PUT", video.uploadUrl, owner, "test", "image/jpeg"), params(video.id))).status).toBe(422);
+      expect((await handle.upload(request("PUT", video.uploadUrl, owner, "test", "video/mp4"), params(video.id))).status).toBe(204);
+      const completedVideo = await Promise.all([1, 2].map(() => handle.complete(request("POST", "/complete", owner), params(video.id))));
+      expect(completedVideo.map(({ status }) => status)).toEqual([200, 200]);
+      expect((await completedVideo[0]!.json()).data).toMatchObject({ status: "processing", mime: "video/mp4" });
+      expect((await handle.status(request("GET", "/status", stranger), params(video.id))).status).toBe(404);
+      expect((await (await handle.status(request("GET", "/status", owner), params(video.id))).json()).data.status).toBe("processing");
+      expect((await handle.signRead(request("GET", "/access", owner), params(video.id))).status).toBe(404);
+      expect(await storage.read("quarantine/videos/" + video.id, 4)).toHaveLength(4);
 
       expect((await handle.upload(request("PUT", valid.uploadUrl, owner, new Uint8Array(original), "image/jpeg"), params(valid.id))).status).toBe(204);
       const complete = () => handle.complete(request("POST", "/complete", owner), params(valid.id));
@@ -438,6 +453,7 @@ describe("private image uploads (Q24)", () => {
         storage.remove("ready/images/" + valid.id + ".jpg"),
         storage.remove("quarantine/images/" + valid.id),
         storage.remove("quarantine/images/" + invalid.id),
+        storage.remove("quarantine/videos/" + video.id),
       ]);
     }
   });

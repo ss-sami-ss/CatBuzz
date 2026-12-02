@@ -22,7 +22,7 @@ import { HelpReportDto, HelpRequestInput, ResolveHelpInput, TriageInput } from "
 import { AcceptanceDto, CreateMissionInput, MissionAcceptanceInput, MissionDto, MissionListItem, MissionQuery, MissionUpdateInput } from "@/shared/contracts/missions";
 import { MapQuery, PublicMapItem } from "@/shared/contracts/map";
 import { CreatePlacementRequest, PlacementDecisionRequest } from "@/shared/contracts/placements";
-import { ReadyImageDto, SignedImageDto, UploadIntentDto, UploadIntentRequest } from "@/shared/contracts/uploads";
+import { ReadyImageDto, SignedImageDto, UploadCompletionDto, UploadIntentDto, UploadIntentRequest } from "@/shared/contracts/uploads";
 import { CapabilitiesDto, CredentialReviewRequest, CredentialStatusDto, MeDto, PublicUserSummary, PutCapabilitiesRequest, UpdateMeRequest } from "@/shared/contracts/users";
 
 /**
@@ -41,7 +41,7 @@ function toSchema(schema: z.ZodType, io: "input" | "output"): JsonSchema {
 }
 
 const REQUESTS = { OwnershipDecision, PlacementReview, DailyPlacementReport, PlacementEnd, PlacementHandover, AdoptionApplicationInput, AdoptionDecision, AdoptionInput, ClaimInput, LostFoundInput, CaregiverAvailabilityInput, CaregiverInput, CaregiverModeration, CaregiverVersion, InKindDelivery, InKindInput, MotherRelationship, CounselingAssignment, CounselingConsent, CounselingInput, CounselingRevoke, NotificationPreferences, OccurrenceUpdate, ReplaceSchedule, ScheduleInput, ExpenseInput, FundraiserInput, FundingReview, CreateGroupInput, SendGroupMessage, GroupReviewInput, CreateMissionInput, MissionAcceptanceInput, MissionUpdateInput, HelpRequestInput, TriageInput, ResolveHelpInput, MergeDecision, MergeRequest, CareLogRequest, ConfirmHealthRequest, HealthReportRequest, UploadIntentRequest, ArchiveRequest, UpdateCatRequest, CreateSightingRequest, ChangeCaretakerRequest, ChangeMembershipRequest, CreateColonyRequest, UpdateColonyRequest, CredentialReviewRequest, AuthChallengeRequest, AuthVerifyRequest, UpdateMeRequest, PutCapabilitiesRequest, CreateCatRequest, CreatePlacementRequest, PlacementDecisionRequest };
-const RESPONSES = { NotificationPreferences, FundraiserReceipt, FundingReceipt, PublicExpense, PublicFundraiser, GroupDetail, GroupDto, GroupMessage, GroupMemberEntry, GroupMembershipDto, AcceptanceDto, MissionDto, MissionListItem, HelpReportDto, PublicClinic, MergeDecisionReceipt, MergeReceipt, MergeReviewEntry, SimilarCat, CareLogReceipt, HealthConfirmation, HealthReportReceipt, PrivateCareLog, PrivateHealthRecord, PublicHealthRecord, ReadyImageDto, SignedImageDto, UploadIntentDto, PublicCatDetail, PublicColony, SightingReceipt, AuthChallengeResponse, MeDto, CapabilitiesDto, CredentialStatusDto, PublicUserSummary, PublicCatSummary, PublicMapItem, PublicCaregiverSummary, ErrorEnvelope };
+const RESPONSES = { NotificationPreferences, FundraiserReceipt, FundingReceipt, PublicExpense, PublicFundraiser, GroupDetail, GroupDto, GroupMessage, GroupMemberEntry, GroupMembershipDto, AcceptanceDto, MissionDto, MissionListItem, HelpReportDto, PublicClinic, MergeDecisionReceipt, MergeReceipt, MergeReviewEntry, SimilarCat, CareLogReceipt, HealthConfirmation, HealthReportReceipt, PrivateCareLog, PrivateHealthRecord, PublicHealthRecord, ReadyImageDto, SignedImageDto, UploadCompletionDto, UploadIntentDto, PublicCatDetail, PublicColony, SightingReceipt, AuthChallengeResponse, MeDto, CapabilitiesDto, CredentialStatusDto, PublicUserSummary, PublicCatSummary, PublicMapItem, PublicCaregiverSummary, ErrorEnvelope };
 
 type Operation = {
   method: "get" | "post" | "put" | "patch" | "delete";
@@ -52,7 +52,7 @@ type Operation = {
   query?: z.ZodObject;
   body?: keyof typeof REQUESTS;
   idempotent?: boolean;
-  imageBody?: boolean;
+  mediaBody?: boolean;
   canonicalRedirect?: boolean;
   success: { status: 200 | 201 | 204; data?: keyof typeof RESPONSES; list?: boolean; jpeg?: boolean; pdf?: boolean };
   errors: number[];
@@ -87,8 +87,9 @@ const OPERATIONS: Operation[] = [
   { method: "post", path: "/colonies/{id}/memberships", summary: "ثبت شروع یا پایان عضویت گربه", task: "T12", auth: true, body: "ChangeMembershipRequest", success: { status: 200, data: "PublicColony" }, errors: [401, 403, 404, 409, 422] },
   { method: "post", path: "/colonies/{id}/caretakers", summary: "تعیین یا لغو مراقب کلونی", task: "T12", auth: true, body: "ChangeCaretakerRequest", success: { status: 200, data: "PublicColony" }, errors: [401, 403, 404, 409, 422] },
   { method: "post", path: "/uploads/intents", summary: "ایجاد مجوز آپلود عکس خصوصی", task: "T13", auth: true, body: "UploadIntentRequest", success: { status: 201, data: "UploadIntentDto" }, errors: [401, 403, 422, 429, 503] },
-  { method: "put", path: "/uploads/{id}/content", summary: "بارگذاری بایت عکس در قرنطینه", task: "T13", auth: true, query: signedQuery, imageBody: true, success: { status: 204 }, errors: [401, 403, 404, 409, 422, 429, 503] },
-  { method: "post", path: "/uploads/{id}/complete", summary: "بررسی و پاک‌سازی عکس", task: "T13", auth: true, success: { status: 200, data: "ReadyImageDto" }, errors: [401, 403, 404, 409, 422, 429, 503] },
+  { method: "put", path: "/uploads/{id}/content", summary: "بارگذاری عکس یا ویدئو در قرنطینه", task: "T13", auth: true, query: signedQuery, mediaBody: true, success: { status: 204 }, errors: [401, 403, 404, 409, 422, 429, 503] },
+  { method: "get", path: "/uploads/{id}/status", summary: "وضعیت خصوصی بارگذاری", task: "T45", auth: true, success: { status: 200 }, errors: [401, 403, 404] },
+  { method: "post", path: "/uploads/{id}/complete", summary: "پاک‌سازی عکس یا آغاز وضعیت پردازش ویدئو", task: "T13", auth: true, success: { status: 200, data: "UploadCompletionDto" }, errors: [401, 403, 404, 409, 422, 429, 503] },
   { method: "get", path: "/uploads/{id}/access", summary: "دریافت پیوند امضاشدهٔ عکس آماده", task: "T13", auth: true, success: { status: 200, data: "SignedImageDto" }, errors: [401, 403, 404] },
   { method: "get", path: "/uploads/{id}/content", summary: "دریافت عکس خصوصی پاک‌سازی‌شده", task: "T13", auth: true, query: signedQuery, success: { status: 200, jpeg: true }, errors: [401, 403, 404, 503] },
   { method: "get", path: "/public-images/{id}", summary: "عکس پاک‌سازی‌شدهٔ پروندهٔ عمومی", task: "T14", auth: false, success: { status: 200, jpeg: true }, errors: [404, 503] },
@@ -218,8 +219,8 @@ function buildOperation(op: Operation) {
     ...(op.auth ? { security: [{ session: [] }] } : { security: [] }),
     ...(parameters.length ? { parameters } : {}),
     ...(op.body ? { requestBody: { required: true, content: { "application/json": { schema: ref(op.body) } } } } : {}),
-    ...(op.imageBody ? { requestBody: { required: true, content: Object.fromEntries(
-      ["image/jpeg", "image/png", "image/webp"].map((type) => [type, { schema: { type: "string", format: "binary" } }]),
+    ...(op.mediaBody ? { requestBody: { required: true, content: Object.fromEntries(
+      ["image/jpeg", "image/png", "image/webp", "video/mp4"].map((type) => [type, { schema: { type: "string", format: "binary" } }]),
     ) } } : {}),
     responses: {
       [op.success.status]:

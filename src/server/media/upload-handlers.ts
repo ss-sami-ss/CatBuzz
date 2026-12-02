@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { Uuid } from "@/shared/contracts/common";
-import { MAX_IMAGE_BYTES, UploadIntentRequest } from "@/shared/contracts/uploads";
+import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, UploadIntentRequest } from "@/shared/contracts/uploads";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
@@ -18,6 +18,7 @@ import { getMediaStorage, type MediaStorage } from "./storage";
 const TTL_MS = 5 * 60_000;
 const UPLOAD_RATE = { name: "media-upload", limit: 60, windowSec: 600 };
 const quarantineKey = (id: string) => "quarantine/images/" + id;
+const videoQuarantineKey = (id: string) => "quarantine/videos/" + id;
 const readyKey = (id: string) => "ready/images/" + id + ".jpg";
 type Params = { id: string };
 type Dependencies = {
@@ -47,7 +48,7 @@ async function readUpload(request: Request, expected: number) {
       if (done) break;
       if (value.byteLength > expected - offset) {
         void reader.cancel().catch(() => {});
-        throw new ApiError("VALIDATION_FAILED", { message: "اندازهٔ عکس با درخواست هم‌خوانی ندارد." });
+        throw new ApiError("VALIDATION_FAILED", { message: "اندازهٔ فایل با درخواست هم‌خوانی ندارد." });
       }
       storage.set(value, offset);
       offset += value.byteLength;
@@ -56,7 +57,7 @@ async function readUpload(request: Request, expected: number) {
     clearTimeout(timeout);
     reader.releaseLock();
   }
-  if (timedOut || offset !== expected) throw new ApiError("VALIDATION_FAILED", { message: "اندازهٔ عکس با درخواست هم‌خوانی ندارد." });
+  if (timedOut || offset !== expected) throw new ApiError("VALIDATION_FAILED", { message: "اندازهٔ فایل با درخواست هم‌خوانی ندارد." });
   return storage;
 }
 
@@ -97,7 +98,9 @@ export function createUploadHandlers(deps: Dependencies) {
       deps.storage();
       const id = randomUUID();
       const { token, expiresAt } = issue(id, "upload");
-      await deps.db().insert(media).values({ id, ownerId, storageKey: quarantineKey(id), mime: input.type, sizeBytes: input.size });
+      await deps.db().insert(media).values({
+        id, ownerId, storageKey: input.kind === "video" ? videoQuarantineKey(id) : quarantineKey(id), mime: input.type, sizeBytes: input.size,
+      });
       return ok(ctx, { id, uploadUrl: "/api/v1/uploads/" + id + "/content?token=" + token, expiresAt }, { status: 201 });
     }),
     upload: withApi<Params>(async (request, ctx) => {
@@ -105,9 +108,10 @@ export function createUploadHandlers(deps: Dependencies) {
       const id = idFrom(ctx.params);
       check(request, id, "upload");
       const [pending] = await deps.db().select().from(media).where(owned(id, ownerId));
-      if (!pending || pending.storageKey !== quarantineKey(id)) throw new ApiError("NOT_FOUND");
+      if (!pending || ![quarantineKey(id), videoQuarantineKey(id)].includes(pending.storageKey)) throw new ApiError("NOT_FOUND");
       if (pending.status !== "quarantine") throw new ApiError("CONFLICT");
-      if (pending.sizeBytes > MAX_IMAGE_BYTES || request.headers.get("content-type") !== pending.mime) {
+      const maxBytes = pending.storageKey === videoQuarantineKey(id) ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+      if (pending.sizeBytes > maxBytes || request.headers.get("content-type") !== pending.mime) {
         throw new ApiError("VALIDATION_FAILED");
       }
       await deps.rateLimit(ownerId);
@@ -115,7 +119,7 @@ export function createUploadHandlers(deps: Dependencies) {
       await deps.db().transaction(async (tx) => {
         const [current] = await tx.select({ status: media.status }).from(media).where(owned(id, ownerId)).for("update");
         if (current?.status !== "quarantine") throw new ApiError("CONFLICT");
-        await deps.storage().write(quarantineKey(id), bytes, pending.mime);
+        await deps.storage().write(pending.storageKey, bytes, pending.mime);
       });
       return noContent(ctx);
     }),
@@ -125,7 +129,16 @@ export function createUploadHandlers(deps: Dependencies) {
       await deps.rateLimit(ownerId);
       const result = await deps.db().transaction(async (tx) => {
         const [row] = await tx.select().from(media).where(owned(id, ownerId)).for("update");
-        if (!row || ![quarantineKey(id), readyKey(id)].includes(row.storageKey)) throw new ApiError("NOT_FOUND");
+        if (!row) throw new ApiError("NOT_FOUND");
+        if (row.storageKey === videoQuarantineKey(id)) {
+          if (row.status === "processing") return "processing";
+          if (row.status !== "quarantine" || row.mime !== "video/mp4" || row.sizeBytes > MAX_VIDEO_BYTES) throw new ApiError("CONFLICT");
+          const bytes = await deps.storage().read(row.storageKey, row.sizeBytes);
+          if (bytes?.byteLength !== row.sizeBytes) throw new ApiError("CONFLICT", { message: "بارگذاری کامل ویدئو هنوز تأیید نشده است." });
+          await tx.update(media).set({ status: "processing" }).where(owned(id, ownerId));
+          return "processing";
+        }
+        if (![quarantineKey(id), readyKey(id)].includes(row.storageKey)) throw new ApiError("NOT_FOUND");
         if (row.status === "ready") return row.sizeBytes;
         if (row.status === "rejected") return null;
         if (row.status !== "quarantine") throw new ApiError("CONFLICT");
@@ -146,9 +159,18 @@ export function createUploadHandlers(deps: Dependencies) {
         }).where(owned(id, ownerId));
         return sanitized.byteLength;
       });
+      if (result === "processing") return ok(ctx, { id, status: result, mime: "video/mp4" });
       await deps.storage().remove(quarantineKey(id)).catch(() => console.error("[media cleanup]", ctx.requestId));
       if (result === null) throw new ApiError("VALIDATION_FAILED", { message: "محتوا، ابعاد یا نوع عکس معتبر نیست." });
       return ok(ctx, { id, status: "ready", mime: "image/jpeg", size: result });
+    }),
+    status: withApi<Params>(async (request, ctx) => {
+      const ownerId = await actor(request);
+      const id = idFrom(ctx.params);
+      const [row] = await deps.db().select({ id: media.id, status: media.status, mime: media.mime })
+        .from(media).where(owned(id, ownerId));
+      if (!row || row.status === "deleted") throw new ApiError("NOT_FOUND");
+      return ok(ctx, row);
     }),
     signRead: withApi<Params>(async (request, ctx) => {
       const ownerId = await actor(request);
