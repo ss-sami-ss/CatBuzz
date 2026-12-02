@@ -2,11 +2,15 @@ export class Failure extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-export async function api<T>(path: string, options?: RequestInit) {
+export async function apiPage<T>(path: string, options?: RequestInit) {
   const response = await fetch("/api/v1/" + path, { cache: "no-store", ...options });
-  const result = await response.json().catch(() => ({})) as { data: T; error?: { message?: string } };
+  const result = await response.json().catch(() => ({})) as { data: T; meta?: { nextCursor?: string | null }; error?: { message?: string } };
   if (!response.ok) throw new Failure(response.status, result.error?.message ?? "درخواست انجام نشد.");
-  return result.data;
+  return result;
+}
+
+export async function api<T>(path: string, options?: RequestInit) {
+  return (await apiPage<T>(path, options)).data;
 }
 
 export function write(method: "POST" | "PUT", body: object, key?: string): RequestInit {

@@ -1,11 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useReducer, useRef, type FormEvent } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import type { PublicCaregiverSummary } from "@/shared/contracts/caregivers";
-import { api, Failure, message, value, write } from "./data";
+import { api, apiPage, Failure, message, value, write } from "./data";
 import styles from "../cats/cats.module.css";
+import type { Bounds } from "../home/discovery";
+
+const CaregiverMap = dynamic(() => import("./caregiver-map").then((module) => module.CaregiverMap), {
+  loading: () => <p role="status">در حال آماده‌سازی نقشه…</p>,
+});
+
+function searchParams(form: HTMLFormElement) {
+  const query = new URLSearchParams();
+  for (const [name, input] of new FormData(form)) if (String(input).trim()) query.set(name, String(input).trim());
+  return query;
+}
 
 type Cat = { id: string; name: string | null; custody: "street" | "owned" };
 type Profile = { version: number; status: string; serviceKinds: string[]; modes: string[]; publicCellId: string; publicAreaLabel: string;
@@ -14,21 +26,24 @@ type Profile = { version: number; status: string; serviceKinds: string[]; modes:
   availability: { fromDate: string | null; toDate: string | null; weeklyPattern: number[] | null; isClosed: boolean }[] };
 type PlacementRequest = { id: string; kind: string; fromDate: string; toDate: string; status: string; version: number; placementId: string | null; canDecide: boolean };
 type Account = { cats: Cat[]; profile: Profile | null; requests: PlacementRequest[] };
-type State = { query: string; results: PublicCaregiverSummary[] | null; account: Account | null; gate: number;
+type State = { query: string; cursor: string | null; next: string | null; loadingMore: boolean; results: PublicCaregiverSummary[] | null; account: Account | null; gate: number;
   pending: boolean; searchError: string; accountError: string; notice: string; revision: number };
-type Intent = { type: "query"; query: string } | { type: "results"; rows: PublicCaregiverSummary[] } |
+type Intent = { type: "query"; query: string } | { type: "results"; rows: PublicCaregiverSummary[]; next: string | null } |
+  { type: "more"; cursor: string } |
   { type: "account"; account: Account } | { type: "gate"; status: number } |
   { type: "error"; area: "searchError" | "accountError" | "notice"; text: string } | { type: "pending" } | { type: "saved"; text: string };
-const initial: State = { query: "", results: null, account: null, gate: 0, pending: false, searchError: "", accountError: "", notice: "", revision: 0 };
+const initial: State = { query: "", cursor: null, next: null, loadingMore: false, results: null, account: null, gate: 0, pending: false, searchError: "", accountError: "", notice: "", revision: 0 };
 function reduce(state: State, intent: Intent): State {
   switch (intent.type) {
-    case "query": return { ...state, query: intent.query, results: null, searchError: "", revision: state.revision + 1 };
-    case "results": return { ...state, results: intent.rows };
+    case "query": return { ...state, query: intent.query, cursor: null, next: null, loadingMore: false, results: null, searchError: "", revision: state.revision + 1 };
+    case "results": return { ...state, next: intent.next, loadingMore: false, searchError: "", results: state.cursor ? [...(state.results ?? []), ...intent.rows] : intent.rows };
+    case "more": return { ...state, cursor: intent.cursor, next: null, loadingMore: true };
     case "account": return { ...state, account: intent.account, accountError: "", pending: false };
     case "gate": return { ...state, gate: intent.status, pending: false };
-    case "error": return { ...state, [intent.area]: intent.text, pending: false };
+    case "error": return { ...state, [intent.area]: intent.text, pending: false,
+      loadingMore: intent.area === "searchError" ? false : state.loadingMore };
     case "pending": return { ...state, pending: true, notice: "" };
-    case "saved": return { ...state, revision: state.revision + 1, notice: intent.text };
+    case "saved": return { ...state, cursor: null, revision: state.revision + 1, notice: intent.text };
   }
 }
 const kindLabels: Record<string, string> = { foster: "خانهٔ موقت گربهٔ خیابانی", sitting: "نگهداری گربهٔ خانگی" };
@@ -68,16 +83,20 @@ function ProfileEditor({ profile, disabled, submit }: {
 
 export function CaregiverDirectory() {
   const [state, dispatch] = useReducer(reduce, initial);
+  const [showMap, setShowMap] = useState(false);
+  const searchForm = useRef<HTMLFormElement>(null);
   const keys = useRef(new Map<string, string>());
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
-    void api<PublicCaregiverSummary[]>("caregivers?" + state.query, options).then(
-      (rows) => { if (!controller.signal.aborted) dispatch({ type: "results", rows }); },
+    const query = new URLSearchParams(state.query);
+    if (state.cursor) query.set("cursor", state.cursor);
+    void apiPage<PublicCaregiverSummary[]>("caregivers?" + query, options).then(
+      ({ data, meta }) => { if (!controller.signal.aborted) dispatch({ type: "results", rows: data, next: meta?.nextCursor ?? null }); },
       (error: unknown) => { if (!controller.signal.aborted) dispatch({ type: "error", area: "searchError", text: message(error) }); },
     );
     return () => controller.abort();
-  }, [state.query, state.revision]);
+  }, [state.query, state.cursor, state.revision]);
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
@@ -104,9 +123,27 @@ export function CaregiverDirectory() {
   }
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const query = new URLSearchParams();
-    for (const [name, input] of new FormData(event.currentTarget)) if (String(input).trim()) query.set(name, String(input).trim());
+    const query = searchParams(event.currentTarget);
+    const bbox = new URLSearchParams(state.query).get("bbox");
+    if (showMap && bbox && !query.has("area")) query.set("bbox", bbox);
     dispatch({ type: "query", query: query.toString() });
+  }
+  function searchViewport(bounds: Bounds) {
+    if (!searchForm.current) return;
+    const query = searchParams(searchForm.current);
+    const area = searchForm.current.elements.namedItem("area");
+    if (area instanceof HTMLInputElement) area.value = "";
+    query.delete("area");
+    query.set("bbox", bounds.join(","));
+    dispatch({ type: "query", query: query.toString() });
+  }
+  function toggleMap() {
+    setShowMap(!showMap);
+    const query = new URLSearchParams(state.query);
+    if (showMap && query.has("bbox")) {
+      query.delete("bbox");
+      dispatch({ type: "query", query: query.toString() });
+    }
   }
   const profile = state.account?.profile;
   const weekdays = profile?.availability.flatMap((window) => Array.isArray(window.weeklyPattern) ? window.weeklyPattern : []) ?? [];
@@ -117,14 +154,18 @@ export function CaregiverDirectory() {
     {state.notice && <p role="status">{state.notice}</p>}
     <section aria-labelledby="caregiver-search">
       <h2 id="caregiver-search">جست‌وجوی نگهدارنده</h2>
-      <form className={styles.form} onSubmit={search} aria-label="جست‌وجوی نگهدارنده">
+      <form ref={searchForm} className={styles.form} onSubmit={search} aria-label="جست‌وجوی نگهدارنده">
         <label>کد محدودهٔ تقریبی <input name="area" dir="ltr" placeholder="g0.01:5138:3569" /></label>
         <label>نوع نگهداری <select name="kind"><option value="">همه</option>
           {Object.entries(kindLabels).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}</select></label>
         <div className={styles.coords}><label>از تاریخ <input name="from" type="date" /></label><label>تا تاریخ <input name="to" type="date" /></label></div>
         <Button type="submit">جست‌وجو</Button>
       </form>
-      {state.searchError ? <p role="alert">{state.searchError}</p> : state.results === null ? <p role="status">در حال بارگذاری نگهدارندگان…</p> :
+      <Button variant="secondary" aria-expanded={showMap} onClick={toggleMap}>{showMap ? "بستن نقشه" : "جست‌وجو روی نقشه"}</Button>
+      {showMap && <CaregiverMap rows={state.results} applyBounds={searchViewport} />}
+      {state.searchError ? <><p role="alert">{state.searchError}</p>
+        <Button variant="secondary" onClick={() => dispatch({ type: "query", query: state.query })}>تلاش دوباره</Button></> :
+        state.results === null ? <p role="status">در حال بارگذاری نگهدارندگان…</p> :
         state.results.length ? <ul className={styles.fundingList}>{state.results.map((row) => <li key={row.id} className={styles.card}>
           <strong><Link href={"/caregivers/" + row.id}><bdi>{row.username}</bdi></Link></strong><span>{row.publicArea.label}</span>
           <span>{row.pricing.type === "free" ? "رایگان" : new Intl.NumberFormat("fa-IR").format(row.pricing.priceMinor) + " " + row.pricing.currency}</span>
@@ -148,6 +189,10 @@ export function CaregiverDirectory() {
             </form>
           </details>}
         </li>)}</ul> : <p>نگهدارنده‌ای با این شرایط پیدا نشد.</p>}
+      {state.loadingMore && <p role="status">در حال بارگذاری نگهدارندگان بیشتر…</p>}
+      {state.next && !state.searchError && <Button variant="secondary" onClick={() => {
+        if (state.next) dispatch({ type: "more", cursor: state.next });
+      }}>نگهدارندگان بیشتر</Button>}
     </section>
     {state.gate === 401 ? <p>برای ثبت درخواست یا پروفایل <Link href="/account">وارد حساب کاربری شوید</Link>.</p> :
       state.gate === 403 ? <p role="alert">این عملیات به حساب فعال نیاز دارد.</p> :

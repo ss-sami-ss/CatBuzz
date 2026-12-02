@@ -18,13 +18,14 @@ function readViewport(map: LibreMap): Bounds {
   return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
 }
 
-export function CatMap({ cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+export function CatMap({ cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, alwaysShowSearch = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
   cats: Pick<SampleCat, "id" | "center" | "name" | "needs">[];
   clusters?: Cluster[];
   initialBounds?: [[number, number], [number, number]];
   label?: string;
   fallback?: string;
   allowLocation?: boolean;
+  alwaysShowSearch?: boolean;
   restoreCamera?: () => MapCamera | null;
   saveCamera?: (camera: MapCamera) => void;
   selectedId: string | null;
@@ -177,7 +178,7 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
       ) : (
         <>
           {!providerStyle && <span className={styles.mapLabel}>نقشهٔ شماتیک نمونه</span>}
-          {moved && <button type="button" className={styles.searchArea} onClick={searchArea}>جست‌وجو در این محدوده</button>}
+          {(moved || alwaysShowSearch) && <button type="button" className={styles.searchArea} onClick={searchArea}>جست‌وجو در این محدوده</button>}
           {allowLocation && <div>
             <Button variant="secondary" onClick={locate} disabled={location === "loading"}>نمایش محدودهٔ تقریبی من</Button>
             {location === "loading" && <p role="status">در حال بررسی موقعیت…</p>}
