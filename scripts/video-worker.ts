@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { createDb } from "@/server/db/client";
 import { serverEnv } from "@/server/env";
 import { getMediaStorage } from "@/server/media/storage";
+import { cleanOrphanVideos } from "@/server/media/video-cleanup";
 import { processNextVideo } from "@/server/media/video-worker";
 
 const exec = promisify(execFile);
@@ -58,7 +59,16 @@ async function main() {
   for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop.abort());
   try {
     console.log("CatBuzz video worker ready");
+    let nextCleanup = 0;
     while (!stop.signal.aborted) {
+      if (Date.now() >= nextCleanup) {
+        nextCleanup = Date.now() + 15 * 60_000;
+        try {
+          await cleanOrphanVideos(db, storage, new Date());
+        } catch {
+          console.error("Video orphan cleanup failed; will retry");
+        }
+      }
       try {
         if (await processNextVideo(db, storage, prepare)) continue;
       } catch {

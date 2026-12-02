@@ -1,4 +1,4 @@
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { ApiError } from "../http/api-error";
 
 type Settings = { endpoint: string; region: string; bucket: string; accessKeyId: string; secretAccessKey: string };
@@ -14,6 +14,19 @@ export function createMediaStorage(settings: Settings) {
   });
   const Bucket = settings.bucket;
   return {
+    async *list(Prefix: string) {
+      let ContinuationToken: string | undefined;
+      do {
+        const page = await client.send(new ListObjectsV2Command({ Bucket, Prefix, ContinuationToken }), {
+          abortSignal: AbortSignal.timeout(10000),
+        });
+        for (const { Key, LastModified } of page.Contents ?? []) {
+          if (Key && LastModified) yield { key: Key, modifiedAt: LastModified };
+        }
+        ContinuationToken = page.NextContinuationToken;
+        if (page.IsTruncated && !ContinuationToken) throw new ApiError("SERVICE_UNAVAILABLE");
+      } while (ContinuationToken);
+    },
     async read(Key: string, maximum: number) {
       try {
         const result = await client.send(new GetObjectCommand({ Bucket, Key }), { abortSignal: AbortSignal.timeout(10000) });

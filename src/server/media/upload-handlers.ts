@@ -119,6 +119,7 @@ export function createUploadHandlers(deps: Dependencies) {
       await deps.db().transaction(async (tx) => {
         const [current] = await tx.select({ status: media.status }).from(media).where(owned(id, ownerId)).for("update");
         if (current?.status !== "quarantine") throw new ApiError("CONFLICT");
+        check(request, id, "upload");
         await deps.storage().write(pending.storageKey, bytes, pending.mime);
       });
       return noContent(ctx);

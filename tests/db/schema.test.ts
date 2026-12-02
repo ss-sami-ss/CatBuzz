@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { createUploadHandlers } from "@/server/media/upload-handlers";
 import { getMediaStorage } from "@/server/media/storage";
+import { cleanOrphanVideos } from "@/server/media/video-cleanup";
 import { processNextVideo } from "@/server/media/video-worker";
 import { createDuplicateHandlers } from "@/server/cats/duplicate-handlers";
 import { createNamePollHandlers } from "@/server/cats/name-polls";
@@ -497,6 +498,62 @@ describe("private image uploads (Q24)", () => {
       await Promise.all([input, videoKey, thumbnailKey].map((key) => storage.remove(key)));
     }
   });
+
+  it("sweeps expired video objects while preserving current uploads, conversions and ready references", async () => {
+    const ownerId = await newUser("sample_video_cleanup");
+    const expired = crypto.randomUUID();
+    const active = crypto.randomUUID();
+    const rejected = crypto.randomUUID();
+    const ready = crypto.randomUUID();
+    const orphan = crypto.randomUUID();
+    const input = (id: string) => "quarantine/videos/" + id;
+    const video = (id: string) => "ready/videos/" + id + ".mp4";
+    const thumb = (id: string) => "ready/video-thumbnails/" + id + ".jpg";
+    const removable = [input(expired), input(rejected), input(ready), video(orphan), thumb(orphan)];
+    const protectedKeys = [input(active), video(active), thumb(active), video(ready), thumb(ready), input(orphan)];
+    const keys = [...removable, ...protectedKeys];
+    const storage = getMediaStorage();
+    const now = new Date();
+    const old = new Date(now.getTime() - 48 * 60 * 60_000);
+    const base = { ownerId, sizeBytes: 4, mime: "video/mp4", createdAt: old };
+    const bytes = Buffer.from("test");
+    try {
+      await db.insert(s.media).values([
+        { ...base, id: expired, storageKey: input(expired), status: "quarantine" },
+        { ...base, id: rejected, storageKey: input(rejected), status: "rejected" },
+        { ...base, id: active, storageKey: input(active), status: "processing" },
+        { ...base, id: ready, storageKey: video(ready), status: "ready" },
+        { ...base, storageKey: thumb(ready), mime: "image/jpeg", status: "ready", derivedFrom: ready },
+      ]);
+      for (const key of keys) await storage.write(key, bytes, key.endsWith(".jpg") ? "image/jpeg" : "video/mp4");
+      const scoped = {
+        async *list(prefix: string) {
+          for await (const entry of storage.list(prefix)) {
+            if (keys.includes(entry.key)) yield { ...entry, modifiedAt: entry.key === input(orphan) ? now : old };
+          }
+        },
+        remove: storage.remove,
+      };
+      await expect(cleanOrphanVideos(db, {
+        ...scoped,
+        remove: async (key) => {
+          if (key === input(expired)) throw new Error("storage down");
+          await storage.remove(key);
+        },
+      }, now)).rejects.toThrow("storage down");
+      const status = async (id: string) => (await db.select({ status: s.media.status }).from(s.media).where(eq(s.media.id, id)))[0]?.status;
+      expect(await status(expired)).toBe("deleted");
+      expect(await storage.read(input(expired), 4)).toHaveLength(4);
+      await cleanOrphanVideos(db, scoped, now);
+      await cleanOrphanVideos(db, scoped, now);
+      expect(await status(expired)).toBe("deleted");
+      expect(await status(rejected)).toBe("rejected");
+      for (const key of removable) expect(await storage.read(key, 4), key).toBeNull();
+      for (const key of protectedKeys) expect(await storage.read(key, 4), key).toHaveLength(4);
+    } finally {
+      await Promise.all(keys.map((key) => storage.remove(key)));
+    }
+  }, 60_000);
 });
 
 
