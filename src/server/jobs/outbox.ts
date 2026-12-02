@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { assignments, helpRequests, missions, notificationDeliveries, notificationPreferences, notifications, occurrences, outboxEvents, users } from "../db/schema";
+import { assignments, helpRequests, missions, notificationDeliveries, notificationPreferences, notifications, occurrences, outboxEvents, schedules, users } from "../db/schema";
 
 export type NotificationPolicy = {
   reminderMinutes: number;
@@ -16,6 +16,7 @@ export async function enqueueDueEvents(db: Db, now: Date, policy: NotificationPo
     insert into outbox_events (id, type, aggregate_id, event_version)
     select candidate.id, 'occurrence.reminder', o.id, o.version
     from occurrences o
+    join schedules s on s.id = o.schedule_id and s.target_kind <> 'placement_medication'
     left join notification_preferences p on p.user_id = o.assignee_id
     cross join lateral (select (${now.toISOString()}::timestamptz at time zone 'Asia/Tehran')::time as local_time) clock
     cross join lateral (select md5('occurrence.reminder:' || o.id::text || ':' || o.version::text)::uuid as id) candidate
@@ -48,7 +49,9 @@ type Event = typeof outboxEvents.$inferSelect;
 async function recipients(tx: Tx, event: Event, now: Date, policy: NotificationPolicy): Promise<string[]> {
   const id = event.aggregateId;
   if (event.type === "occurrence.reminder") {
-    const [row] = await tx.select().from(occurrences).where(eq(occurrences.id, id)).for("share");
+    const [row] = await tx.select({ status: occurrences.status, version: occurrences.version, assigneeId: occurrences.assigneeId,
+      scheduledAt: occurrences.scheduledAt }).from(occurrences).innerJoin(schedules, eq(schedules.id, occurrences.scheduleId))
+      .where(and(eq(occurrences.id, id), sql`${schedules.targetKind} <> 'placement_medication'`)).for("share", { of: occurrences });
     return row?.status === "scheduled" && row.version === event.eventVersion && row.assigneeId &&
       row.scheduledAt.getTime() >= now.getTime() - 86_400_000 &&
       row.scheduledAt.getTime() <= now.getTime() + policy.reminderMinutes * 60_000 ? [row.assigneeId] : [];

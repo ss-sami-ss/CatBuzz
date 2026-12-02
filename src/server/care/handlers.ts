@@ -44,7 +44,7 @@ async function assignedVet(db: ReadDb, actor: string, catId: string) {
   return Boolean(assignment);
 }
 
-async function requireVet(db: Tx, actor: string, catId: string, now: Date) {
+export async function requireVet(db: Tx, actor: string, catId: string, now: Date) {
   await requireProfessionalCredential(db, actor, "veterinarian", now);
   if (!await assignedVet(db, actor, catId)) throw new ApiError("FORBIDDEN");
 }

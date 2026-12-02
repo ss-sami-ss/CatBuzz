@@ -1,12 +1,13 @@
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
-import type { z } from "zod";
-import { Uuid } from "@/shared/contracts/common";
-import { OccurrenceQuery, OccurrenceUpdate, ReplaceSchedule, ScheduleInput } from "@/shared/contracts/schedules";
+import { and, asc, desc, eq, gte, isNull, lt, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import { z } from "zod";
+import { Uuid, Version } from "@/shared/contracts/common";
+import { OccurrenceQuery, OccurrenceUpdate, PlacementMedicationInput, ReplaceSchedule, ScheduleInput } from "@/shared/contracts/schedules";
+import { requireVet } from "../care/handlers";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
-import { assignments, cats, colonies, idempotencyKeys, missions, occurrences, schedules, users } from "../db/schema";
+import { assignments, cats, colonies, healthRecords, idempotencyKeys, missions, occurrences, placements, schedules, users } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { ok, parseJson, parseQuery, withApi } from "../http/respond";
 
@@ -15,6 +16,30 @@ type Schedule = typeof schedules.$inferSelect;
 type Series = Pick<z.infer<typeof ScheduleInput>, "title" | "timezone" | "recurrence" | "localTime" | "startDate" | "endDate">;
 type Target = Pick<z.infer<typeof ScheduleInput>, "targetKind" | "targetId">;
 const dayMs = 86_400_000;
+const medicationKind = "placement_medication";
+const tehranDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" });
+const medicationCompletion = z.strictObject({ version: Version });
+
+async function activeFoster(tx: Tx, id: string, now: Date) {
+  const [stay] = await tx.select().from(placements).where(eq(placements.id, id)).for("update");
+  const day = tehranDay.format(now);
+  if (!stay || stay.kind !== "foster" || stay.status !== "in_care" || day < stay.fromDate ||
+    (stay.toDate !== null && day >= stay.toDate)) throw new ApiError("NOT_FOUND");
+  return stay;
+}
+
+function currentInstruction(placementId: string, requesterId: string, instruction: SQLWrapper = schedules.instructionId) {
+  return sql`exists (
+    select 1 from health_records h
+    join placement_cats pc on pc.cat_id = h.cat_id
+    join cats c on c.id = h.cat_id
+    where h.id = ${instruction} and pc.placement_id = ${placementId}::uuid and pc.active
+      and c.created_by = ${requesterId}::uuid and c.custody = 'street' and c.lifecycle = 'active' and c.archived_at is null
+      and h.category = 'care_instruction' and h.source = 'vet' and h.visibility = 'private'
+      and not exists (select 1 from health_records revision where revision.amends_record_id = h.id
+        and revision.category = 'care_instruction' and revision.source = 'vet')
+  )`;
+}
 
 function routeId(id: string) {
   const parsed = Uuid.safeParse(id);
@@ -38,7 +63,8 @@ async function targetAllowed(tx: Tx, target: Target, actor: string) {
   if (!targetRow) throw new ApiError("NOT_FOUND");
 }
 
-async function makeSeries(tx: Tx, actor: string, target: Target, input: Series, from: Date) {
+async function makeSeries(tx: Tx, actor: string, target: Pick<Schedule, "targetKind" | "targetId"> & { instructionId?: string },
+  input: Series, from: Date, assigneeId = actor) {
   const { startDate, recurrence, localTime, timezone, title } = input;
   const endDate = input.endDate ?? startDate;
   const days = (Date.parse(endDate) - Date.parse(startDate)) / dayMs;
@@ -62,13 +88,14 @@ async function makeSeries(tx: Tx, actor: string, target: Target, input: Series, 
     ...target, ownerId: actor, title, timezone, localTime, recurrence, startsOn: dates[0]!, endsOn: dates.at(-1)!,
   }).returning();
   const rows = await tx.insert(occurrences).values(dates.map((scheduledAt) => ({
-    scheduleId: schedule!.id, scheduledAt, assigneeId: actor,
+    scheduleId: schedule!.id, scheduledAt, assigneeId,
   }))).returning();
   return { schedule: schedule!, occurrences: rows };
 }
 
 async function lockedSchedule(tx: Tx, id: string, actor: string) {
-  const [schedule] = await tx.select().from(schedules).where(and(eq(schedules.id, id), eq(schedules.ownerId, actor))).for("update");
+  const [schedule] = await tx.select().from(schedules).where(and(eq(schedules.id, id), eq(schedules.ownerId, actor),
+    ne(schedules.targetKind, medicationKind))).for("update");
   if (!schedule) throw new ApiError("NOT_FOUND");
   return schedule;
 }
@@ -87,9 +114,94 @@ export function createScheduleHandlers(db: () => Db, session: (request: Request)
   }
 
   return {
+    medicationCreate: withApi<{ id: string }>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = routeId(ctx.params.id);
+      const input = await parseJson(request, PlacementMedicationInput);
+      const key = request.headers.get("idempotency-key");
+      if (!key || !/^[A-Za-z0-9._:-]{8,128}$/.test(key)) throw new ApiError("BAD_REQUEST");
+      const endpoint = `/placements/${id}/medication`;
+      const requestHash = createHash("sha256").update(JSON.stringify(input)).digest("hex");
+      const data = await db().transaction(async (tx) => {
+        const current = now();
+        const stay = await activeFoster(tx, id, current);
+        const [record] = await tx.select({ catId: healthRecords.catId }).from(healthRecords).where(and(
+          eq(healthRecords.id, input.instructionId), eq(healthRecords.authorId, actor),
+          currentInstruction(id, stay.requesterId, healthRecords.id),
+        ));
+        if (!record) throw new ApiError("NOT_FOUND");
+        await requireVet(tx, actor, record.catId, current);
+        if (input.startDate < stay.fromDate || (stay.toDate && (input.endDate ?? input.startDate) >= stay.toDate)) {
+          throw new ApiError("VALIDATION_FAILED");
+        }
+        const scope = and(eq(idempotencyKeys.actorId, actor), eq(idempotencyKeys.endpoint, endpoint), eq(idempotencyKeys.key, key));
+        const [prior] = await tx.select().from(idempotencyKeys).where(scope);
+        if (prior && prior.expiresAt > current) {
+          if (prior.requestHash !== requestHash) throw new ApiError("IDEMPOTENCY_KEY_REUSED");
+          return prior.responseBody;
+        }
+        if (prior) await tx.delete(idempotencyKeys).where(scope);
+        const { schedule } = await makeSeries(tx, actor, { targetKind: medicationKind, targetId: id, instructionId: input.instructionId },
+          { ...input, title: "نوبت دارو", timezone: "Asia/Tehran" }, current, stay.caregiverId);
+        const [duplicate] = await tx.select({ id: occurrences.id }).from(occurrences)
+          .innerJoin(schedules, eq(schedules.id, occurrences.scheduleId)).where(and(
+            eq(schedules.targetKind, medicationKind), eq(schedules.targetId, id), eq(schedules.instructionId, input.instructionId),
+            ne(schedules.id, schedule.id),
+            sql`exists (select 1 from occurrences new_slot where new_slot.schedule_id = ${schedule.id}::uuid
+              and new_slot.scheduled_at = ${occurrences.scheduledAt})`,
+          )).limit(1);
+        if (duplicate) throw new ApiError("CONFLICT");
+        const receipt = { id: schedule.id };
+        await tx.insert(idempotencyKeys).values({
+          actorId: actor, endpoint, key, requestHash, responseStatus: 201, responseBody: receipt,
+          expiresAt: new Date(current.getTime() + dayMs),
+        });
+        return receipt;
+      });
+      return ok(ctx, data, { status: 201 });
+    }),
+    medicationList: withApi<{ id: string }>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = routeId(ctx.params.id);
+      const rows = await db().transaction(async (tx) => {
+        const stay = await activeFoster(tx, id, now());
+        if (actor !== stay.caregiverId && actor !== stay.requesterId) throw new ApiError("NOT_FOUND");
+        return tx.select({
+          id: occurrences.id, instructionId: schedules.instructionId, scheduledAt: occurrences.scheduledAt,
+          completedAt: occurrences.completedAt, status: occurrences.status, version: occurrences.version,
+        }).from(occurrences).innerJoin(schedules, eq(schedules.id, occurrences.scheduleId)).where(and(
+          eq(schedules.targetKind, medicationKind), eq(schedules.targetId, id), currentInstruction(id, stay.requesterId),
+        )).orderBy(asc(occurrences.scheduledAt), asc(occurrences.id)).limit(500);
+      });
+      return ok(ctx, rows);
+    }),
+    medicationComplete: withApi<{ id: string; occurrenceId: string }>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = routeId(ctx.params.id);
+      const occurrenceId = routeId(ctx.params.occurrenceId);
+      const { version } = await parseJson(request, medicationCompletion);
+      const result = await db().transaction(async (tx) => {
+        const current = now();
+        const stay = await activeFoster(tx, id, current);
+        if (actor !== stay.caregiverId) throw new ApiError("NOT_FOUND");
+        const [row] = await tx.select({ status: occurrences.status, scheduledAt: occurrences.scheduledAt,
+          completedAt: occurrences.completedAt, version: occurrences.version }).from(occurrences)
+          .innerJoin(schedules, eq(schedules.id, occurrences.scheduleId)).where(and(
+            eq(occurrences.id, occurrenceId), eq(occurrences.assigneeId, actor), eq(schedules.targetKind, medicationKind),
+            eq(schedules.targetId, id), currentInstruction(id, stay.requesterId),
+          )).for("update", { of: occurrences });
+        if (!row) throw new ApiError("NOT_FOUND");
+        if (row.status === "done" && row.version === version + 1) return { id: occurrenceId, status: row.status, completedAt: row.completedAt, version: row.version };
+        if (row.status !== "scheduled" || row.version !== version) throw new ApiError("CONFLICT");
+        if (row.scheduledAt > current) throw new ApiError("VALIDATION_FAILED");
+        await tx.update(occurrences).set({ status: "done", completedAt: current, version: version + 1 }).where(eq(occurrences.id, occurrenceId));
+        return { id: occurrenceId, status: "done", completedAt: current, version: version + 1 };
+      });
+      return ok(ctx, result);
+    }),
     list: withApi(async (request, ctx) => {
       const actor = await active(request);
-      const rows = await db().select().from(schedules).where(eq(schedules.ownerId, actor))
+      const rows = await db().select().from(schedules).where(and(eq(schedules.ownerId, actor), ne(schedules.targetKind, medicationKind)))
         .orderBy(desc(schedules.createdAt), desc(schedules.id)).limit(100);
       return ok(ctx, rows);
     }),
@@ -155,6 +267,7 @@ export function createScheduleHandlers(db: () => Db, session: (request: Request)
         completedAt: occurrences.completedAt, version: occurrences.version,
         canComplete: sql<boolean>`${schedules.ownerId} = ${actor}::uuid`,
       }).from(occurrences).innerJoin(schedules, eq(schedules.id, occurrences.scheduleId)).where(and(
+        ne(schedules.targetKind, medicationKind),
         or(eq(schedules.ownerId, actor), eq(occurrences.assigneeId, actor)),
         gte(occurrences.scheduledAt, from), lt(occurrences.scheduledAt, to),
       )).orderBy(asc(occurrences.scheduledAt), asc(occurrences.id)).limit(500);

@@ -1,0 +1,2 @@
+ALTER TABLE "schedules" ADD COLUMN "instruction_id" uuid;--> statement-breakpoint
+ALTER TABLE "schedules" ADD CONSTRAINT "schedules_instruction_id_health_records_id_fk" FOREIGN KEY ("instruction_id") REFERENCES "public"."health_records"("id") ON DELETE no action ON UPDATE no action;

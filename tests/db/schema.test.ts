@@ -637,9 +637,39 @@ describe("care and medical records (Q15)", () => {
     expect((await result.json()).data).toEqual(expected);
     expect((await (await instructions(volunteer)).json()).data).toEqual(expected);
     expect((await (await handle.privateHealth(request(caregiver), params(catId))).json()).data).toEqual([]);
+    const medication = (userId: string, on = now) => createScheduleHandlers(
+      () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => on,
+    );
+    const medicationBody = { instructionId: revisedInstruction.id, localTime: "17:00", startDate: "2026-11-21", recurrence: "once" };
+    const plan = (userId: string, key: string, body = medicationBody) => medication(userId).medicationCreate(
+      new Request("http://localhost/medication", { method: "POST", headers: { "idempotency-key": key }, body: JSON.stringify(body) }), params(stay!.id),
+    );
+    expect((await plan(caregiver, "sample-vet-plan")).status).toBe(404);
+    expect((await plan(vet, "sample-vet-plan", { ...medicationBody, startDate: "2026-11-23" })).status).toBe(422);
+    const plans = await Promise.all([plan(vet, "sample-vet-plan"), plan(vet, "sample-vet-plan")]);
+    expect(plans.map(({ status }) => status)).toEqual([201, 201]);
+    const [firstPlan, secondPlan] = await Promise.all(plans.map((response) => response.json()));
+    expect(firstPlan.data).toEqual(secondPlan.data);
+    expect((await plan(vet, "sample-vet-duplicate")).status).toBe(409);
+    const doseList = (userId: string) => medication(userId).medicationList(request(userId), params(stay!.id));
+    const { data: doses } = await (await doseList(caregiver)).json();
+    expect(doses).toMatchObject([{ instructionId: revisedInstruction.id, scheduledAt: "2026-11-21T13:30:00.000Z", status: "scheduled", version: 0 }]);
+    expect((await doseList(vet)).status).toBe(404);
+    const calendar = await medication(caregiver).occurrences(new Request("http://localhost/occurrences?from=2026-11-21T00:00:00Z&to=2026-11-22T00:00:00Z"));
+    expect((await calendar.json()).data).toEqual([]);
+    const completeDose = (userId: string, on = now) => medication(userId, on).medicationComplete(
+      request(userId, { version: 0 }), { params: Promise.resolve({ id: stay!.id, occurrenceId: doses[0].id }) },
+    );
+    const later = new Date("2026-11-21T13:31:00Z");
+    expect((await completeDose(volunteer, later)).status).toBe(404);
+    expect((await completeDose(caregiver)).status).toBe(422);
+    const completed = await Promise.all([completeDose(caregiver, later), completeDose(caregiver, later)]);
+    expect(completed.map(({ status }) => status)).toEqual([200, 200]);
+    expect((await (await doseList(volunteer)).json()).data).toMatchObject([{ status: "done", version: 1 }]);
     expect((await instructions(caregiver, new Date("2026-11-22T21:00:00Z"))).status).toBe(404);
     await db.update(s.placements).set({ status: "ended", endOutcome: "returned", endedAt: now }).where(eq(s.placements.id, stay!.id));
     expect((await instructions(caregiver)).status).toBe(404);
+    expect((await doseList(caregiver)).status).toBe(404);
     await db.update(s.assignments).set({ status: "removed", endedAt: now }).where(eq(s.assignments.id, assignment!.id));
     expect((await handle.report(request(vet, { ...payload, professional: true }), params(catId))).status).toBe(403);
     expect((await (await handle.privateHealth(request(vet), params(catId))).json()).data).toHaveLength(3);

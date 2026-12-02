@@ -31,3 +31,7 @@ export const OccurrenceUpdate = z.strictObject({
 }).refine(({ status, scheduledAt, assigneeId }) => status !== undefined || scheduledAt !== undefined || assigneeId !== undefined)
   .meta({ id: "OccurrenceUpdate" });
 export const OccurrenceQuery = z.object({ from: IsoDateTime, to: IsoDateTime });
+export const PlacementMedicationInput = z.strictObject({
+  instructionId: Uuid, localTime: LocalTime, startDate: DateValue, endDate: DateValue.optional(),
+  recurrence: Recurrence,
+});

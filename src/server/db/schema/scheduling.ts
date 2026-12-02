@@ -3,12 +3,14 @@ import { boolean, check, index, integer, jsonb, pgTable, text, time, uniqueIndex
 import { createdAt, id, tstz, version } from "./_shared";
 import { deliveryStatus, notificationChannel, occurrenceStatus } from "./enums";
 import { users } from "./identity";
+import { healthRecords } from "./care";
 
 /** Recurrence is stored in local time plus IANA timezone so DST and Tehran offsets stay correct (Q12). */
 export const schedules = pgTable("schedules", {
   id: id(),
   targetKind: text().notNull(),
   targetId: uuid().notNull(),
+  instructionId: uuid().references(() => healthRecords.id),
   ownerId: uuid()
     .notNull()
     .references(() => users.id),
