@@ -114,7 +114,7 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | GET/PUT /me/caregiver-profile | پروفایل نگهدارندهٔ خود؛ فیلدهای خصوصی فقط خود فرد |
 | POST /me/caregiver-profile/submit | ارسال برای بررسی؛ draft → pending_review |
 | PUT /me/caregiver-profile/availability | بازه‌های تاریخ‌دار و روزهای هفتگی ISO از ۱ تا ۷؛ بازهٔ بسته بر زمان باز اولویت دارد |
-| GET /caregivers | area یا bbox، from/to، kind، mode، postOp، pricing؛ فقط PublicCaregiverSummary از پروفایل published؛ فیلتر اختیاری حداقل امتیاز؛ بدون فاصلهٔ دقیق |
+| GET /caregivers | یکی از area و bbox، به‌همراه فیلترهای from/to، kind، mode، postOp، pricing و حداقل امتیاز. bbox با قالب minLng,minLat,maxLng,maxLat حداکثر دو درجه در هر محور است. پاسخ bbox تنها پروفایل منتشرشده با مرکز سلول عمومی داخل محدوده را برمی‌گرداند و آن مرکز را در publicArea.center می‌گذارد. |
 | GET /caregivers/{id} | پروفایل عمومی، خلاصهٔ اعتبار و متن ثابت عدم تأیید |
 | GET /caregivers/{id}/reviews | نظرهای منتشرشدهٔ درخواست‌دهندگان قبلی؛ cursor؛ بدون نام واقعی |
 | GET /placement-requests | فهرست خصوصی درخواست‌های هر یک از طرفین و شناسهٔ نگهداری پس از پذیرش |

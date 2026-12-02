@@ -1345,6 +1345,17 @@ describe("T28 caregiver requests and capacity", () => {
     expect(visible).toMatchObject({ trust: { platformVerified: false, reviewsCount: 0, averageRating: null } });
     expect(visible).not.toHaveProperty("userId");
     expect(visible).not.toHaveProperty("location");
+    const browse = (query: string) => handlersFor(first).browse(new Request(url + "?" + query));
+    const viewport = await (await browse("bbox=51,35,51.01,35.01&kind=foster&from=2026-04-03&to=2026-04-06")).json();
+    expect(viewport.data).toContainEqual(expect.objectContaining({
+      id: profile.id, publicArea: { cellId: "g0.01:5100:3500", label: "Sample district", approximate: true, center: [51.005, 35.005] },
+    }));
+    const elsewhere = await (await browse("bbox=51.02,35,51.03,35.01")).json();
+    expect(elsewhere.data).not.toContainEqual(expect.objectContaining({ id: profile.id }));
+    const unavailable = await (await browse("bbox=51,35,51.01,35.01&from=2026-04-07&to=2026-04-08")).json();
+    expect(unavailable.data).not.toContainEqual(expect.objectContaining({ id: profile.id }));
+    expect((await browse("bbox=51,35,55,36")).status).toBe(422);
+    expect((await browse("bbox=51,35,51.01,35.01&area=g0.01:5100:3500")).status).toBe(422);
     const [catA, catB] = await db.insert(s.cats).values([{ createdBy: first }, { createdBy: second }]).returning();
     const ask = (userId: string, id: string, key: string) => placement(userId).request(post({
       caregiverId: profile.id, catIds: [id], kind: "foster", mode: "host_home", from: "2026-04-03", to: "2026-04-06",

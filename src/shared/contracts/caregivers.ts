@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { IsoDate, PageQuery, PublicArea, Uuid } from "./common";
+import { BboxParam, IsoDate, PageQuery, PublicArea, Uuid } from "./common";
 
 export const ServiceKind = z.enum(["foster", "sitting"]).meta({ id: "ServiceKind" });
 export const CareMode = z.enum(["host_home", "home_visit"]).meta({ id: "CareMode" });
@@ -59,6 +59,7 @@ export const PublicCaregiverSummary = z
 
 export const CaregiverListQuery = PageQuery.extend({
   area: z.string().min(1).optional(),
+  bbox: BboxParam.optional(),
   from: IsoDate.optional(),
   to: IsoDate.optional(),
   kind: ServiceKind.optional(),

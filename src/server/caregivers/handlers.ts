@@ -11,6 +11,7 @@ import { ApiError } from "../http/api-error";
 import { ok, parseJson, parseQuery, withApi } from "../http/respond";
 import { decodeCursor, encodeCursor } from "../http/cursor";
 import { serverEnv } from "../env";
+import { PUBLIC_CELL_DEG, publicCellCenter } from "../geo/public-cell";
 
 type Dependencies = { db: () => Db; session: (request: Request) => Promise<SessionUser>; reviewer: (id: string) => boolean; secret: () => string };
 const publicFields = {
@@ -30,11 +31,12 @@ const publicFields = {
 const publicProfiles = (db: Db) => db.select(publicFields).from(caregiverProfiles).innerJoin(users, eq(users.id, caregiverProfiles.userId));
 type PublicProfileRow = Awaited<ReturnType<typeof publicProfiles>>[number];
 
-function toPublic(row: PublicProfileRow) {
+function toPublic(row: PublicProfileRow, includeCenter = false) {
   const home = row.home as Record<string, unknown>;
   const parsed = PublicCaregiverSummary.safeParse({
     ...row,
-    publicArea: { cellId: row.cellId, label: row.label, approximate: true },
+    publicArea: { cellId: row.cellId, label: row.label, approximate: true,
+      center: includeCenter && row.cellId ? publicCellCenter(row.cellId) : undefined },
     pricing: { type: row.pricingType, priceMinor: row.priceMinor, currency: row.currency, unit: row.priceUnit },
     home: { otherPets: home.otherPets ?? false, children: home.children ?? false, postOpCare: home.postOpCare ?? false,
       medication: home.medication ?? [] },
@@ -185,13 +187,22 @@ export function createCaregiverHandlers(deps: Dependencies) {
     }),
     browse: withApi(async (request, ctx) => {
       const query = parseQuery(request, CaregiverListQuery);
+      if (query.area && query.bbox) throw new ApiError("VALIDATION_FAILED");
       if (Boolean(query.from) !== Boolean(query.to) || (query.from && query.to && (query.from >= query.to || Date.parse(query.to) - Date.parse(query.from) > 366 * 86_400_000))) throw new ApiError("VALIDATION_FAILED");
       const key = deps.secret() + ":caregivers";
       const cursor = query.cursor ? decodeCursor(query.cursor, key) : undefined;
       if (cursor && !Uuid.safeParse(cursor.id).success) throw new ApiError("INVALID_CURSOR");
+      const { bbox } = query;
+      const cell = caregiverProfiles.publicCellId;
+      // Guard the casts so legacy cell identifiers cannot break viewport queries.
+      const inViewport = bbox ? sql`case when ${cell} ~ ${String.raw`^g0\.01:-?[0-9]{1,5}:-?[0-9]{1,5}$`}
+        then (split_part(${cell}, ':', 2)::numeric + 0.5) * ${PUBLIC_CELL_DEG} between ${bbox.minLng} and ${bbox.maxLng}
+          and (split_part(${cell}, ':', 3)::numeric + 0.5) * ${PUBLIC_CELL_DEG} between ${bbox.minLat} and ${bbox.maxLat}
+        else false end` : undefined;
       const conditions = and(
         eq(caregiverProfiles.status, "published"), eq(users.status, "active"),
         query.area ? eq(caregiverProfiles.publicCellId, query.area) : undefined,
+        inViewport,
         query.kind ? sql`${query.kind} = any(${caregiverProfiles.serviceKinds})` : undefined,
         query.mode ? sql`${query.mode} = any(${caregiverProfiles.modes})` : undefined,
         query.pricing ? eq(caregiverProfiles.pricingType, query.pricing) : undefined,
@@ -203,7 +214,7 @@ export function createCaregiverHandlers(deps: Dependencies) {
       const found = await publicProfiles(deps.db())
         .where(conditions).orderBy(asc(caregiverProfiles.id)).limit(query.limit + 1);
       const page = found.slice(0, query.limit);
-      const rows = page.flatMap((row) => { const dto = toPublic(row); return dto ? [dto] : []; });
+      const rows = page.flatMap((row) => { const dto = toPublic(row, Boolean(bbox)); return dto ? [dto] : []; });
       return ok(ctx, rows, { nextCursor: found.length > query.limit ? encodeCursor({ id: page.at(-1)!.id, sortKey: "" }, key) : null });
     }),
   };
