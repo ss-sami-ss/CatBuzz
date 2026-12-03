@@ -6,7 +6,7 @@ import { ExpenseInput, FundraiserInput, FundingReceipt, FundingReview, FundingTa
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
-import { auditLogs, catMedia, cats, colonies, expenses, fundraisers, idempotencyKeys, media, missions, users, veterinaryAttachments } from "../db/schema";
+import { auditLogs, catMedia, cats, colonies, expenses, fundraisers, idempotencyKeys, media, missions, placementCats, placements, users, veterinaryAttachments } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { ok, parseJson, parseQuery, withApi } from "../http/respond";
 import { getMediaStorage } from "../media/storage";
@@ -23,6 +23,7 @@ type Dependencies = {
   now: () => Date;
 };
 const noGateway = { checkoutAvailable: false as const };
+const localDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" });
 
 function uuid(input: string) {
   const parsed = Uuid.safeParse(input);
@@ -87,7 +88,7 @@ export function createFundingHandlers(deps: Dependencies) {
         db.select().from(fundraisers).where(and(eq(fundraisers.status, "pending_review"), sql`${fundraisers.ownerId} <> ${actor}::uuid`))
           .orderBy(fundraisers.createdAt, fundraisers.id).limit(50),
         db.select({
-          id: expenses.id, targetKind: expenses.targetKind, targetId: expenses.targetId, amountMinor: expenses.amountMinor,
+          id: expenses.id, targetKind: expenses.targetKind, targetId: expenses.targetId, catId: expenses.catId, amountMinor: expenses.amountMinor,
           currency: expenses.currency, category: expenses.category, incurredAt: expenses.incurredAt, missingInvoiceReason: expenses.missingInvoiceReason,
           hasInvoice: sql<boolean>`${expenses.originalInvoiceMediaId} is not null`,
           hasRedactedInvoice: sql<boolean>`${expenses.redactedInvoiceMediaId} is not null`,
@@ -95,6 +96,27 @@ export function createFundingHandlers(deps: Dependencies) {
           .orderBy(expenses.createdAt, expenses.id).limit(50),
       ]);
       return ok(ctx, { fundraisers: requests, expenses: invoices });
+    }),
+    placementExpenses: withApi<Id>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = uuid(ctx.params.id);
+      const db = deps.db();
+      const [stay] = await db.select({ id: placements.id }).from(placements).where(and(eq(placements.id, id),
+        eq(placements.kind, "foster"), inArray(placements.status, ["in_care", "ended"]),
+        or(eq(placements.caregiverId, actor), eq(placements.requesterId, actor))));
+      if (!stay) throw new ApiError("NOT_FOUND");
+      const rows = await db.select({
+        id: expenses.id, catId: expenses.catId, amountMinor: expenses.amountMinor, currency: expenses.currency,
+        category: expenses.category, incurredAt: expenses.incurredAt, reviewStatus: expenses.reviewStatus,
+        own: sql<boolean>`${expenses.payerId} = ${actor}::uuid`,
+        hasOriginal: sql<boolean>`${expenses.originalInvoiceMediaId} is not null`,
+        hasRedacted: sql<boolean>`${expenses.redactedInvoiceMediaId} is not null`,
+      }).from(expenses).where(and(eq(expenses.targetKind, "placement"), eq(expenses.targetId, id)))
+        .orderBy(desc(expenses.incurredAt), desc(expenses.id)).limit(50);
+      return ok(ctx, rows.map(({ own, hasOriginal, hasRedacted, ...row }) => ({
+        ...row, originalUrl: own && hasOriginal ? `/api/v1/expenses/${row.id}/invoice?original=true` : null,
+        invoiceUrl: hasRedacted && row.reviewStatus === "approved" ? `/api/v1/expenses/${row.id}/invoice` : null,
+      })));
     }),
     fundraisers: withApi(async (request, ctx) => {
       const target = parseQuery(request, FundingTarget);
@@ -159,7 +181,20 @@ export function createFundingHandlers(deps: Dependencies) {
       const incurredAt = new Date(input.incurredAt);
       if (incurredAt > deps.now()) throw new ApiError("VALIDATION_FAILED");
       const receipt = await createOnce(request, actor, "/expenses", input, async (tx) => {
-        await assertTarget(tx, input);
+        if (input.targetKind === "placement") {
+          const [stay] = await tx.select().from(placements).where(eq(placements.id, input.targetId)).for("update");
+          if (!stay || stay.kind !== "foster" || !["in_care", "ended"].includes(stay.status) ||
+            (stay.caregiverId !== actor && stay.requesterId !== actor)) throw new ApiError("NOT_FOUND");
+          const [cat] = await tx.select({ id: cats.id }).from(placementCats).innerJoin(cats, eq(cats.id, placementCats.catId))
+            .where(and(eq(placementCats.placementId, stay.id), eq(cats.id, input.catId!), eq(cats.custody, "street")));
+          if (!cat) throw new ApiError("NOT_FOUND");
+          const day = localDay.format(incurredAt);
+          if (!stay.caregiverHandoverAt || !stay.requesterHandoverAt ||
+            incurredAt < stay.caregiverHandoverAt || incurredAt < stay.requesterHandoverAt ||
+            (stay.endedAt && incurredAt > stay.endedAt) || day < stay.fromDate || (stay.toDate && day >= stay.toDate)) {
+            throw new ApiError("VALIDATION_FAILED");
+          }
+        } else await assertTarget(tx, { targetKind: input.targetKind, targetId: input.targetId });
         if (input.fundraiserId) {
           const [fundraiser] = await tx.select().from(fundraisers).where(eq(fundraisers.id, input.fundraiserId)).for("update");
           if (!fundraiser || fundraiser.ownerId !== actor || fundraiser.targetKind !== input.targetKind ||
@@ -170,6 +205,7 @@ export function createFundingHandlers(deps: Dependencies) {
           const files = await tx.select({ id: media.id }).from(media).where(and(
             inArray(media.id, ids), eq(media.ownerId, actor), eq(media.status, "ready"),
             eq(media.visibility, "private"), eq(media.mime, "image/jpeg"),
+            input.targetKind === "placement" ? sql`${media.storageKey} = 'ready/images/' || ${media.id}::text || '.jpg'` : undefined,
           )).orderBy(media.id).for("update");
           if (files.length !== ids.length) throw new ApiError("FORBIDDEN");
           const [used] = await tx.select({ id: expenses.id }).from(expenses).where(or(
@@ -179,6 +215,19 @@ export function createFundingHandlers(deps: Dependencies) {
           const [vetPhoto] = await tx.select({ id: veterinaryAttachments.mediaId }).from(veterinaryAttachments)
             .where(inArray(veterinaryAttachments.mediaId, ids)).limit(1);
           if (used || attached || vetPhoto) throw new ApiError("CONFLICT");
+          if (input.targetKind === "placement") {
+            const keys = sql`array[${sql.join(ids.map((id) => sql`${id}`), sql`, `)}]::uuid[]`;
+            const [privateUse] = await tx.execute<{ attached: boolean }>(sql`select exists (
+              select 1 from placement_reports where media_ids && ${keys}
+              union all select 1 from ownership_claims where proof_media_id = any(${keys})
+              union all select 1 from professional_credentials where evidence_media_id = any(${keys})
+              union all select 1 from in_kind_deliveries where evidence_media_id = any(${keys})
+              union all select 1 from help_evidence where media_id = any(${keys})
+              union all select 1 from mission_updates where evidence_media_ids && ${keys}
+              union all select 1 from posts where media_ids && ${keys}
+            ) as attached`);
+            if (privateUse?.attached) throw new ApiError("CONFLICT");
+          }
         }
         const [row] = await tx.insert(expenses).values({ ...input, payerId: actor, incurredAt })
           .returning({ id: expenses.id, status: expenses.reviewStatus });
@@ -217,10 +266,12 @@ export function createFundingHandlers(deps: Dependencies) {
         if (actor !== row.payerId && !(actor && deps.reviewer(actor))) throw new ApiError("FORBIDDEN");
       } else {
         if (row.reviewStatus !== "approved") throw new ApiError("NOT_FOUND");
-        const target = FundingTarget.safeParse(row);
-        if (!target.success) throw new ApiError("NOT_FOUND");
-        if (target.data.targetKind === "mission") await active(request);
-        await assertTarget(db, target.data);
+        if (row.targetKind !== "placement") {
+          const target = FundingTarget.safeParse(row);
+          if (!target.success) throw new ApiError("NOT_FOUND");
+          if (target.data.targetKind === "mission") await active(request);
+          await assertTarget(db, target.data);
+        }
       }
       const mediaId = original ? row.originalInvoiceMediaId : row.redactedInvoiceMediaId;
       if (!mediaId) throw new ApiError("NOT_FOUND");

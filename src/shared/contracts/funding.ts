@@ -13,6 +13,8 @@ export const FundraiserInput = FundingTarget.extend({
   excessPolicy: z.string().trim().min(2).max(500),
 }).strict().meta({ id: "FundraiserInput" });
 export const ExpenseInput = FundingTarget.extend({
+  targetKind: z.enum(["cat", "colony", "mission", "placement"]),
+  catId: Uuid.optional(),
   fundraiserId: Uuid.optional(),
   amountMinor: amount,
   currency,
@@ -24,6 +26,9 @@ export const ExpenseInput = FundingTarget.extend({
 }).strict().refine((input) => input.originalInvoiceMediaId
   ? !input.missingInvoiceReason && input.originalInvoiceMediaId.toLowerCase() !== input.redactedInvoiceMediaId?.toLowerCase()
   : !input.redactedInvoiceMediaId && Boolean(input.missingInvoiceReason),
+).refine((input) => input.targetKind === "placement"
+  ? Boolean(input.catId && input.originalInvoiceMediaId && !input.fundraiserId)
+  : input.catId === undefined,
 ).meta({ id: "ExpenseInput" });
 export const FundingReview = z.strictObject({
   decision: z.enum(["approve", "reject"]), reason: z.string().trim().min(2).max(500),

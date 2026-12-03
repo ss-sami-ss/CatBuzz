@@ -1,0 +1,3 @@
+ALTER TABLE "expenses" ADD COLUMN "cat_id" uuid;--> statement-breakpoint
+ALTER TABLE "expenses" ADD CONSTRAINT "expenses_cat_id_cats_id_fk" FOREIGN KEY ("cat_id") REFERENCES "public"."cats"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "expenses" ADD CONSTRAINT "expense_placement_cat" CHECK ("expenses"."cat_id" is null or "expenses"."target_kind" = 'placement');

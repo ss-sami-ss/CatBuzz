@@ -4,6 +4,7 @@ import { createdAt, id, tstz, version } from "./_shared";
 import { expenseReviewStatus, fundraiserStatus, moneyTargetKind } from "./enums";
 import { users } from "./identity";
 import { media } from "./media";
+import { cats } from "./cats";
 
 /** P1 fundraisers run without an in-app gateway (D05 open); payments tables arrive in T35. */
 export const fundraisers = pgTable(
@@ -40,6 +41,7 @@ export const expenses = pgTable(
     id: id(),
     targetKind: moneyTargetKind().notNull(),
     targetId: uuid().notNull(),
+    catId: uuid().references(() => cats.id),
     fundraiserId: uuid().references(() => fundraisers.id),
     payerId: uuid()
       .notNull()
@@ -60,6 +62,7 @@ export const expenses = pgTable(
   (t) => [
     check("expense_amount_positive", sql`${t.amountMinor} > 0`),
     check("expense_currency_iso", sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check("expense_placement_cat", sql`${t.catId} is null or ${t.targetKind} = 'placement'`),
     // Reviewer must be independent of the payer.
     check("expense_independent_reviewer", sql`${t.reviewedBy} IS NULL OR ${t.reviewedBy} <> ${t.payerId}`),
     index("expenses_target_idx").on(t.targetKind, t.targetId),

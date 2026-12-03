@@ -88,6 +88,8 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | GET /payments/{id} | مالک/مالی؛ وضعیت سرور |
 | POST /payments/{id}/refund-requests | دلیل و مبلغ؛ policy و سقف قابل‌بازپرداخت |
 | GET/POST /expenses | GET بر اساس هدف؛ POST با Idempotency-Key، مبلغ و تصویر خصوصی یا توضیح نبود سند |
+| POST /expenses با targetKind=placement | نگهدارنده یا درخواست‌دهندهٔ خانهٔ موقت، هزینهٔ گربهٔ عضو همان نگهداری را با catId و فاکتور اصلی خصوصی ثبت می‌کند. زمان هزینه باید پس از تحویل دوطرفه و در مدت نگهداری باشد. نسخهٔ پوشانده‌شده در صورت ثبت فقط پس از بازبینی مستقل نمایش عمومی دارد. |
+| GET /placements/{id}/expenses | فهرست هزینهٔ خانهٔ موقت فعال یا پایان‌یافته برای طرفین. پیوند فاکتور اصلی فقط به ثبت‌کننده داده می‌شود. بازبین مجاز از مسیر مستقل سند را می‌خواند. |
 | POST /expenses/{id}/reviews | بازبین مستقل، نتیجه و reason |
 | GET /expenses/{id}/invoice | نسخهٔ عمومی پوشانده‌شده پس از تأیید؛ original=true یا preview=true فقط برای ثبت‌کننده یا بازبین مجاز |
 | GET/POST /posts | feed cursor، mediaIds و target اختیاری |

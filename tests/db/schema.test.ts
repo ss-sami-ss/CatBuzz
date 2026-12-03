@@ -672,6 +672,38 @@ describe("care and medical records (Q15)", () => {
     const completed = await Promise.all([completeDose(caregiver, later), completeDose(caregiver, later)]);
     expect(completed.map(({ status }) => status)).toEqual([200, 200]);
     expect((await (await doseList(volunteer)).json()).data).toMatchObject([{ status: "done", version: 1 }]);
+    const invoiceId = crypto.randomUUID();
+    const invoiceKey = `ready/images/${invoiceId}.jpg`;
+    await db.insert(s.media).values({ id: invoiceId, ownerId: caregiver, mime: "image/jpeg", sizeBytes: 3,
+      storageKey: invoiceKey, status: "ready" });
+    const finance = (userId: string) => createFundingHandlers({
+      db: () => db, session: async () => ({ userId, sessionId: userId, status: "active" }),
+      reviewer: (id) => id === vet || id === caregiver,
+      readImage: async (key) => key === invoiceKey ? Uint8Array.of(255, 216, 255) : null, now: () => now,
+    });
+    const cost = { targetKind: "placement", targetId: stay!.id, catId, originalInvoiceMediaId: invoiceId,
+      incurredAt: now.toISOString(), amountMinor: 1000, currency: "IRR", category: "Sample expense" };
+    const createCost = (userId: string, changes: object = {}) => finance(userId).createExpense(new Request("http://localhost/expenses", {
+      method: "POST", headers: { "idempotency-key": "sample-placement-expense" }, body: JSON.stringify({ ...cost, ...changes }),
+    }));
+    expect((await createCost(vet)).status).toBe(404);
+    expect((await createCost(caregiver, { catId: crypto.randomUUID() })).status).toBe(404);
+    const costs = await Promise.all([createCost(caregiver), createCost(caregiver)]);
+    expect(costs.map(({ status }) => status)).toEqual([201, 201]);
+    const [saved, retried] = await Promise.all(costs.map((response) => response.json()));
+    expect(saved.data).toEqual(retried.data);
+    const listCosts = (userId: string) => finance(userId).placementExpenses(request(), params(stay!.id));
+    expect((await listCosts(vet)).status).toBe(404);
+    const { data: otherCosts } = await (await listCosts(volunteer)).json();
+    expect(otherCosts).toMatchObject([{ id: saved.data.id, catId, originalUrl: null, invoiceUrl: null }]);
+    const expense = params(saved.data.id);
+    const reviewCost = (userId: string) => finance(userId).reviewExpense(request(userId, { decision: "approve", reason: "Sample independent review" }), expense);
+    expect((await reviewCost(caregiver)).status).toBe(403);
+    expect((await reviewCost(vet)).status).toBe(200);
+    const original = new Request("http://localhost/expenses?original=true");
+    expect((await finance(volunteer).invoice(original, expense)).status).toBe(403);
+    expect((await finance(vet).invoice(original, expense)).headers.get("cache-control")).toBe("private, no-store");
+    expect((await finance(volunteer).invoice(request(), expense)).status).toBe(404);
     expect((await instructions(caregiver, new Date("2026-11-22T21:00:00Z"))).status).toBe(404);
     await db.update(s.placements).set({ status: "ended", endOutcome: "returned", endedAt: now }).where(eq(s.placements.id, stay!.id));
     expect((await instructions(caregiver)).status).toBe(404);
