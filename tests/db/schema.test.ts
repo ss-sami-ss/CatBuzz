@@ -640,6 +640,12 @@ describe("care and medical records (Q15)", () => {
     const medication = (userId: string, on = now) => createScheduleHandlers(
       () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => on,
     );
+    const options = (userId: string) => medication(userId).medicationOptions(request(userId));
+    expect((await options(caregiver)).status).toBe(403);
+    expect((await (await options(vet)).json()).data).toEqual([{
+      placementId: stay!.id, instructionId: revisedInstruction.id, catName: null,
+      note: "Revised private instruction", fromDate: "2026-11-21", toDate: "2026-11-23",
+    }]);
     const medicationBody = { instructionId: revisedInstruction.id, localTime: "17:00", startDate: "2026-11-21", recurrence: "once" };
     const plan = (userId: string, key: string, body = medicationBody) => medication(userId).medicationCreate(
       new Request("http://localhost/medication", { method: "POST", headers: { "idempotency-key": key }, body: JSON.stringify(body) }), params(stay!.id),
@@ -670,6 +676,7 @@ describe("care and medical records (Q15)", () => {
     await db.update(s.placements).set({ status: "ended", endOutcome: "returned", endedAt: now }).where(eq(s.placements.id, stay!.id));
     expect((await instructions(caregiver)).status).toBe(404);
     expect((await doseList(caregiver)).status).toBe(404);
+    expect((await (await options(vet)).json()).data).toEqual([]);
     await db.update(s.assignments).set({ status: "removed", endedAt: now }).where(eq(s.assignments.id, assignment!.id));
     expect((await handle.report(request(vet, { ...payload, professional: true }), params(catId))).status).toBe(403);
     expect((await (await handle.privateHealth(request(vet), params(catId))).json()).data).toHaveLength(3);

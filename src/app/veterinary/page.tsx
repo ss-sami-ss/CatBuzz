@@ -6,6 +6,7 @@ import { getDb } from "@/server/db/client";
 import { ApiError } from "@/server/http/api-error";
 import styles from "../cats/cats.module.css";
 import { VeterinaryView } from "./veterinary-view";
+import { FosterMedication } from "./foster-medication";
 
 export default async function VeterinaryPage() {
   const token = (await cookies()).get("catbuzz_session")?.value;
@@ -25,5 +26,6 @@ export default async function VeterinaryPage() {
     <h1>درخواست دامپزشکی</h1>
     {active ? <VeterinaryView canOffer={canOffer} />
       : <p><Link href="/account">برای ثبت یا پیگیری درخواست وارد حساب فعال شوید</Link></p>}
+    {canOffer && <FosterMedication />}
   </main>;
 }

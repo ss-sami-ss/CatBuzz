@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, gte, isNull, lt, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gte, isNull, lt, ne, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { Uuid, Version } from "@/shared/contracts/common";
 import { OccurrenceQuery, OccurrenceUpdate, PlacementMedicationInput, ReplaceSchedule, ScheduleInput } from "@/shared/contracts/schedules";
-import { requireVet } from "../care/handlers";
+import { requireVet, vetAssignment } from "../care/handlers";
+import { requireProfessionalCredential } from "../auth/access-policy";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
-import { assignments, cats, colonies, healthRecords, idempotencyKeys, missions, occurrences, placements, schedules, users } from "../db/schema";
+import { assignments, cats, colonies, healthRecords, idempotencyKeys, missions, occurrences, placementCats, placements, schedules, users } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { ok, parseJson, parseQuery, withApi } from "../http/respond";
 
@@ -28,7 +29,7 @@ async function activeFoster(tx: Tx, id: string, now: Date) {
   return stay;
 }
 
-function currentInstruction(placementId: string, requesterId: string, instruction: SQLWrapper = schedules.instructionId) {
+function currentInstruction(placementId: string | SQLWrapper, requesterId: string | SQLWrapper, instruction: SQLWrapper = schedules.instructionId) {
   return sql`exists (
     select 1 from health_records h
     join placement_cats pc on pc.cat_id = h.cat_id
@@ -114,6 +115,25 @@ export function createScheduleHandlers(db: () => Db, session: (request: Request)
   }
 
   return {
+    medicationOptions: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      const current = now();
+      const day = tehranDay.format(current);
+      const database = db();
+      await requireProfessionalCredential(database, actor, "veterinarian", current);
+      const rows = await database.select({
+        placementId: placements.id, instructionId: healthRecords.id, catName: cats.currentName,
+        note: sql<string>`${healthRecords.details}->>'note'`, fromDate: placements.fromDate, toDate: placements.toDate,
+      }).from(healthRecords).innerJoin(cats, eq(cats.id, healthRecords.catId))
+        .innerJoin(placementCats, eq(placementCats.catId, cats.id))
+        .innerJoin(placements, eq(placements.id, placementCats.placementId))
+        .where(and(eq(healthRecords.authorId, actor), eq(placements.kind, "foster"), eq(placements.status, "in_care"),
+          sql`${placements.fromDate} <= ${day}::date and (${placements.toDate} is null or ${placements.toDate} > ${day}::date)`,
+          currentInstruction(placements.id, placements.requesterId, healthRecords.id),
+          exists(vetAssignment(database, actor, cats.id)), sql`jsonb_typeof(${healthRecords.details}->'note') = 'string'`,
+        )).orderBy(desc(healthRecords.occurredAt), desc(healthRecords.id), asc(placements.id)).limit(100);
+      return ok(ctx, rows);
+    }),
     medicationCreate: withApi<{ id: string }>(async (request, ctx) => {
       const actor = await active(request);
       const id = routeId(ctx.params.id);

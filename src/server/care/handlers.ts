@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, sql, type SQLWrapper } from "drizzle-orm";
 import { CareLogRequest, ConfirmHealthRequest, HealthReportRequest } from "@/shared/contracts/care";
 import { Uuid } from "@/shared/contracts/common";
 import { requireProfessionalCredential } from "../auth/access-policy";
@@ -34,14 +34,17 @@ async function target(db: ReadDb, id: string) {
   return cat;
 }
 
-async function assignedVet(db: ReadDb, actor: string, catId: string) {
-  const [assignment] = await db.select({ id: assignments.id }).from(assignments)
+export function vetAssignment(db: ReadDb, actor: string, catId: string | SQLWrapper) {
+  return db.select({ id: assignments.id }).from(assignments)
     .innerJoin(missions, eq(missions.id, assignments.missionId))
     .innerJoin(helpRequests, eq(helpRequests.id, missions.helpRequestId))
     .where(and(eq(assignments.userId, actor), eq(assignments.status, "accepted"), isNull(assignments.endedAt),
       eq(missions.type, "vet_visit"), sql`${missions.status} in ('open', 'full', 'in_progress')`, eq(helpRequests.catId, catId),
     )).limit(1);
-  return Boolean(assignment);
+}
+
+async function assignedVet(db: ReadDb, actor: string, catId: string) {
+  return Boolean((await vetAssignment(db, actor, catId))[0]);
 }
 
 export async function requireVet(db: Tx, actor: string, catId: string, now: Date) {
