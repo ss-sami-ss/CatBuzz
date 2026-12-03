@@ -99,6 +99,50 @@ test("shows private foster instructions and clears them after a denied refresh",
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+test("records a foster expense with a private invoice", async ({ page }) => {
+  const stay = "00000000-0000-4000-8000-000000000020";
+  const cat = "00000000-0000-4000-8000-000000000021";
+  const invoice = "00000000-0000-4000-8000-000000000022";
+  const path = "/api/v1/placements/" + stay;
+  const invoiceUrl = "/api/v1/expenses/" + invoice + "/invoice?original=true";
+  let recorded = false;
+  await page.route("**" + path, (route) => route.fulfill({ json: { data: {
+    kind: "foster", status: "ended", version: 1, role: "caregiver", catIds: [cat], cats: [{ id: cat, name: "نمونه" }],
+    fromDate: "2026-12-01", toDate: "2026-12-10",
+  } } }));
+  await page.route("**" + path + "/reports", (route) => route.fulfill({ json: { data: [] } }));
+  await page.route("**" + path + "/contact", (route) => route.fulfill({ status: 404, json: {} }));
+  await page.route("**" + path + "/expenses", (route) => route.fulfill({ json: { data: recorded ? [{
+    id: invoice, catId: cat, category: "خوراک نمونه", reviewStatus: "pending", incurredAt: "2026-12-02T06:30:00Z",
+    amountMinor: 12000, currency: "IRR", originalUrl: invoiceUrl, invoiceUrl: null,
+  }] : [] } }));
+  await page.route("**/api/v1/uploads/intents", (route) => route.fulfill({
+    status: 201, json: { data: { id: invoice, uploadUrl: "/api/v1/uploads/" + invoice + "/content" } },
+  }));
+  await page.route("**/api/v1/uploads/" + invoice + "/content", (route) => route.fulfill({ status: 204 }));
+  await page.route("**/api/v1/uploads/" + invoice + "/complete", (route) => route.fulfill({ json: { data: { id: invoice } } }));
+  await page.route("**/api/v1/expenses", (route) => {
+    expect(route.request().headers()["idempotency-key"]).toBeTruthy();
+    expect(route.request().postDataJSON()).toEqual({ targetKind: "placement", targetId: stay, catId: cat,
+      category: "خوراک نمونه", currency: "IRR", amountMinor: 12000, incurredAt: "2026-12-02T06:30:00.000Z",
+      originalInvoiceMediaId: invoice });
+    recorded = true;
+    return route.fulfill({ status: 201, json: { data: { id: invoice, status: "pending" } } });
+  });
+  await page.goto("/caregivers/stays/" + stay);
+  const section = page.getByRole("region", { name: "هزینه‌های خانهٔ موقت" });
+  await expect(section.getByText("هنوز هزینه‌ای ثبت نشده است.")).toBeVisible();
+  const form = section.getByRole("form", { name: "ثبت هزینهٔ نگهداری" });
+  await form.getByLabel("عنوان هزینه").fill("خوراک نمونه");
+  await form.getByLabel("مبلغ به ریال").fill("12000");
+  await form.getByLabel("زمان هزینه به وقت تهران").fill("2026-12-02T10:00");
+  await form.getByLabel("اصل فاکتور خصوصی").setInputFiles({ name: "invoice.jpg", mimeType: "image/jpeg", buffer: Buffer.from("sample") });
+  await form.getByRole("button", { name: "ثبت هزینه" }).click();
+  await expect(section.getByText("هزینه برای بازبینی ثبت شد.")).toBeVisible();
+  await expect(section.getByRole("link", { name: "اصل فاکتور خصوصی" })).toHaveAttribute("href", invoiceUrl);
+  await expect(section.getByRole("link", { name: "نسخهٔ پوشانده‌شدهٔ فاکتور" })).toHaveCount(0);
+});
+
 test("operations queues require an authorized reviewer", async ({ page }) => {
   await page.goto("/operations");
   await expect(page.getByRole("heading", { name: "پنل عملیات" })).toBeVisible();

@@ -77,8 +77,10 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
       const id = idFrom(ctx.params);
       const [row] = await db().select().from(placements).where(eq(placements.id, id));
       if (!row || (row.caregiverId !== actor && row.requesterId !== actor)) throw new ApiError("NOT_FOUND");
-      const members = await db().select({ id: placementCats.catId }).from(placementCats).where(eq(placementCats.placementId, id));
-      return ok(ctx, { ...row, role: row.caregiverId === actor ? "caregiver" : "requester", catIds: members.map(({ id }) => id), checkoutAvailable: false });
+      const members = await db().select({ id: cats.id, name: cats.currentName }).from(placementCats)
+        .innerJoin(cats, eq(cats.id, placementCats.catId)).where(eq(placementCats.placementId, id)).orderBy(cats.id);
+      return ok(ctx, { ...row, role: row.caregiverId === actor ? "caregiver" : "requester",
+        catIds: members.map(({ id }) => id), cats: members, checkoutAvailable: false });
     }),
     handover: withApi<Params>(async (request, ctx) => {
       const actor = await active(request);

@@ -7,8 +7,10 @@ import { api, Failure, message, value, write } from "../../data";
 import { uploadPhoto, validatePhotos } from "../../../cats/new/cat-data";
 import styles from "../../../cats/cats.module.css";
 import { CareInstructions } from "./care-instructions";
+import { PlacementExpenses } from "./placement-expenses";
 
 type StayData = { status: string; version: number; role: "caregiver" | "requester"; mode: string; kind: string; catIds: string[];
+  cats?: { id: string; name: string | null }[];
   fromDate: string; toDate: string; caregiverHandoverAt: string | null; requesterHandoverAt: string | null };
 type Contact = { address: string | null; phone: string | null };
 type Report = { id: string; reportDate: string; note: string | null; photoUrls: string[]; checklist: Record<string, boolean> };
@@ -84,6 +86,8 @@ export function Stay({ id }: { id: string }) {
       <Button disabled={state.pending} onClick={() => send("handover", { version: stay.version }, "تأیید تحویل ثبت شد.")}>تأیید تحویل</Button>)}
     {stay.kind === "foster" && stay.status === "in_care" &&
       <CareInstructions key={path + ":" + state.revision} path={path} catIds={stay.catIds} canComplete={stay.role === "caregiver"} />}
+    {stay.kind === "foster" && ["in_care", "ended"].includes(stay.status) &&
+      <PlacementExpenses key={id} id={id} cats={stay.cats ?? stay.catIds.map((id) => ({ id, name: null }))} />}
     {contact && <section aria-labelledby="contact-title">
       <h2 id="contact-title">اطلاعات تماس خصوصی</h2>
       {contact.address && <p>{contact.address}</p>}
