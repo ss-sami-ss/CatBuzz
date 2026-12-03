@@ -9,6 +9,7 @@ import { api, Failure } from "../../data";
 import { dateFormat } from "../../../cats/labels";
 import styles from "../../../cats/cats.module.css";
 import instructionStyles from "./care-instructions.module.css";
+import { Medication } from "./medication";
 
 type Instruction = z.infer<typeof PlacementCareInstruction>;
 type Result = { status: "loading" | "unavailable" | "error" } | { status: "ready"; items: Instruction[] };
@@ -21,7 +22,7 @@ function reduce(state: State, intent: Intent): State {
     : { ...state, result: intent.result };
 }
 
-export function CareInstructions({ path, catIds }: { path: string; catIds: string[] }) {
+export function CareInstructions({ path, catIds, canComplete }: { path: string; catIds: string[]; canComplete: boolean }) {
   const [state, dispatch] = useReducer(reduce, { revision: 0, result: { status: "loading" } });
   useEffect(() => {
     const controller = new AbortController();
@@ -44,7 +45,7 @@ export function CareInstructions({ path, catIds }: { path: string; catIds: strin
     {result.status === "ready" && (result.items.length === 0 ? <p>هنوز دستور مراقبتی ثبت نشده است.</p> :
       <ul className={styles.fundingList}>{result.items.map((item) => {
         const index = catIds.indexOf(item.catId);
-        return <li key={item.id} className={styles.card}>
+        return <li key={item.id} id={"instruction-" + item.id} className={styles.card}>
           <div className={styles.nav}>
             <Link href={"/cats/" + item.catId}>{index < 0 || catIds.length === 1 ? "پروندهٔ گربه" : `پروندهٔ گربهٔ ${(index + 1).toLocaleString("fa-IR")}`}</Link>
             <time dateTime={item.occurredAt}>{dateFormat.format(new Date(item.occurredAt))}</time>
@@ -55,5 +56,7 @@ export function CareInstructions({ path, catIds }: { path: string; catIds: strin
     <Button variant="secondary" disabled={result.status === "loading"} onClick={() => dispatch({ type: "refresh" })}>
       {result.status === "error" ? "تلاش دوباره برای دریافت دستورها" : "به‌روزرسانی دستورها"}
     </Button>
+    {result.status === "ready" && result.items.length > 0 &&
+      <Medication path={path} canComplete={canComplete} instructionIds={result.items.map(({ id }) => id)} />}
   </section>;
 }

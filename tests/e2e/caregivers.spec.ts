@@ -61,6 +61,16 @@ test("shows private foster instructions and clears them after a denied refresh",
   await page.route("**" + path + "/reports", (route) => route.fulfill({ json: { data: [] } }));
   await page.route("**" + path + "/contact", (route) => route.fulfill({ status: 404, json: {} }));
   const note = "دستور مراقبت آزمایشی";
+  const dose = "00000000-0000-4000-8000-000000000012";
+  await page.route("**" + path + "/medication", (route) => route.fulfill({ json: { data: [
+    { id: dose, instructionId: stay, scheduledAt: "2026-01-01T08:00:00Z", completedAt: null, status: "scheduled", version: 0 },
+    { id: cat, instructionId: stay, scheduledAt: "2099-12-02T08:00:00Z", completedAt: null, status: "scheduled", version: 0 },
+  ] } }));
+  await page.route("**" + path + "/medication/" + dose, (route) => {
+    expect(route.request().method()).toBe("PATCH");
+    expect(route.request().postDataJSON()).toEqual({ version: 0 });
+    return route.fulfill({ json: { data: { id: dose, status: "done", version: 1, completedAt: "2026-12-03T08:00:00Z" } } });
+  });
   await page.route("**" + path + "/care-instructions", (route) => route.fulfill({
     status: state === "denied" ? 404 : state === "error" ? 503 : 200,
     json: { data: state === "ready" ? [{ id: stay, catId: cat, occurredAt: "2026-12-02T08:00:00Z", note }] : [] },
@@ -76,9 +86,15 @@ test("shows private foster instructions and clears them after a denied refresh",
   await refresh.click();
   await expect(section.getByText(note)).toBeVisible();
   await expect(section.getByRole("link", { name: "پروندهٔ گربه" })).toHaveAttribute("href", "/cats/" + cat);
+  const medication = section.getByRole("region", { name: "نوبت‌های دارو" });
+  await expect(medication.getByText("هنوز موعد نوبت نرسیده است.")).toBeVisible();
+  await medication.getByRole("button", { name: "ثبت انجام نوبت" }).click();
+  await expect(medication.getByText("انجام نوبت ثبت شد.")).toBeVisible();
+  await expect(medication.getByRole("button", { name: "ثبت انجام نوبت" })).toHaveCount(0);
   state = "denied";
   await refresh.click();
   await expect(section.getByText(note)).toHaveCount(0);
+  await expect(medication).toHaveCount(0);
   await expect(section.getByRole("status")).toContainText("دسترسی به دستورهای این نگهداری");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

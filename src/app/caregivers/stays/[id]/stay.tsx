@@ -83,7 +83,7 @@ export function Stay({ id }: { id: string }) {
     {stay.status === "accepted" && (handover ? <p>تأیید شما ثبت شده و منتظر طرف دوم است.</p> :
       <Button disabled={state.pending} onClick={() => send("handover", { version: stay.version }, "تأیید تحویل ثبت شد.")}>تأیید تحویل</Button>)}
     {stay.kind === "foster" && stay.status === "in_care" &&
-      <CareInstructions key={path + ":" + state.revision} path={path} catIds={stay.catIds} />}
+      <CareInstructions key={path + ":" + state.revision} path={path} catIds={stay.catIds} canComplete={stay.role === "caregiver"} />}
     {contact && <section aria-labelledby="contact-title">
       <h2 id="contact-title">اطلاعات تماس خصوصی</h2>
       {contact.address && <p>{contact.address}</p>}
