@@ -138,6 +138,8 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | POST /admin/placement-complaints/{id}/decision | ثبت رسیدگی یا رد گزارش همراه دلیل |
 | POST /placements/{id}/handover | تأیید نقش خود، یادداشت و mediaIds اختیاری؛ دو تأیید → in_care |
 | GET/POST /placements/{id}/reports | ثبت فقط نگهدارنده در in_care؛ خواندن طرفین و مسئول پرونده |
+| GET/POST /placements/{id}/followups | فهرست خصوصی برای دو طرف سرپرستی دائمِ فعال یا پایان‌یافته. در وضعیت فعال، ثبت‌کنندهٔ آگهی تاریخ پیگیری را به وقت تهران پیشنهاد می‌دهد. تکرار همان تاریخ همان رکورد را برمی‌گرداند. |
+| PATCH /placements/{id}/followups/{followupId} | نسخه‌دار. سرپرست پیشنهاد را می‌پذیرد، هر طرف می‌تواند پیش از تکمیل رضایت را لغو کند و سرپرست پس از موعد فقط برای پیگیری مورد توافق نتیجه را ثبت می‌کند. یادداشت و نتیجه خصوصی‌اند. |
 | POST /placements/{id}/end | تأیید هر دو طرف با outcome یکسان و version؛ returned/adopted/transferred/terminated_early. پایان زودهنگام دلیل ساختاریافته می‌خواهد و هر طرف دلیل خودش را ثبت می‌کند. هر تأیید adopted مستلزم نبود ادعای حل‌نشده و وجود درخواست سرپرستی دائم پذیرفته‌شده برای همهٔ گربه‌های نگهداری است؛ در صورت رد، پاسخ ۴۰۹ با توضیح و بدون تغییر وضعیت یا نسخه برمی‌گردد. |
 | POST /placements/{id}/reviews | فقط طرفین پس از ended، یک بار تا 14 روز؛ انتشار کور |
 | POST /admin/caregiver-profiles/{id}/decisions | ناظر دارای scope؛ publish/reject/suspend برای کنترل محتوا، reason و audit |

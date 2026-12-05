@@ -1450,6 +1450,30 @@ describe("T28 adoption and claims", () => {
     const receiver = careAt(applicant, "2099-11-30T20:32:00Z");
     expect((await receiver.handover(post({ version: 0 }), planned)).status).toBe(409);
     expect((await (await receiver.handover(post({ version: 1 }), planned)).json()).data.status).toBe("in_care");
+    const date = "2099-12-02";
+    expect((await receiver.proposeFollowup(post({ scheduledDate: date }), planned)).status).toBe(404);
+    const proposals = await Promise.all([due.proposeFollowup(post({ scheduledDate: date }), planned),
+      due.proposeFollowup(post({ scheduledDate: date }), planned)]);
+    expect(proposals.map(({ status }) => status).sort()).toEqual([200, 201]);
+    const [proposal, retry] = await Promise.all(proposals.map((response) => response.json()));
+    expect(proposal.data.id).toBe(retry.data.id);
+    const followup = { params: Promise.resolve({ id: firstPlan.data.id, followupId: proposal.data.id }) };
+    const outcome = { action: "complete", version: 1, outcome: "stable", note: "Sample private follow-up" };
+    expect((await receiver.updateFollowup(post({ ...outcome, version: 0 }), followup)).status).toBe(409);
+    expect((await due.updateFollowup(post({ action: "agree", version: 0 }), followup)).status).toBe(403);
+    expect((await receiver.updateFollowup(post({ action: "agree", version: 0 }), followup)).status).toBe(200);
+    expect((await receiver.updateFollowup(post(outcome), followup)).status).toBe(422);
+    const after = careAt(applicant, "2099-12-02T10:00:00Z");
+    expect((await after.updateFollowup(post(outcome), followup)).status).toBe(200);
+    expect((await (await due.followups(new Request(url), planned)).json()).data).toMatchObject([
+      { id: proposal.data.id, status: "completed", note: "Sample private follow-up" },
+    ]);
+    expect((await careAt(claimant, "2099-12-02T10:00:00Z").followups(new Request(url), planned)).status).toBe(404);
+    const second = await (await due.proposeFollowup(post({ scheduledDate: "2099-12-03" }), planned)).json();
+    const nextFollowup = { params: Promise.resolve({ id: firstPlan.data.id, followupId: second.data.id }) };
+    expect((await receiver.updateFollowup(post({ action: "agree", version: 0 }), nextFollowup)).status).toBe(200);
+    expect((await due.updateFollowup(post({ action: "revoke", version: 1 }), nextFollowup)).status).toBe(200);
+    expect((await careAt(applicant, "2099-12-03T10:00:00Z").updateFollowup(post({ ...outcome, version: 2 }), nextFollowup)).status).toBe(409);
   });
 });
 

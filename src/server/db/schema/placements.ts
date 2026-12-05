@@ -229,6 +229,23 @@ export const placementReports = pgTable(
   (t) => [uniqueIndex("placement_reports_daily_key").on(t.placementId, t.reportDate, t.authorId).where(sql`${t.amendsReportId} IS NULL`)],
 );
 
+export const placementFollowups = pgTable("placement_followups", {
+  id: id(),
+  placementId: uuid().notNull().references(() => placements.id),
+  scheduledDate: date().notNull(),
+  status: text({ enum: ["proposed", "agreed", "revoked", "completed"] }).notNull().default("proposed"),
+  outcome: text({ enum: ["stable", "needs_followup"] }),
+  note: text(),
+  completedAt: tstz(),
+  version: version(),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("placement_followups_date_key").on(t.placementId, t.scheduledDate),
+  check("placement_followups_status", sql`${t.status} in ('proposed', 'agreed', 'revoked', 'completed')`),
+  check("placement_followups_outcome", sql`${t.outcome} is null or ${t.outcome} in ('stable', 'needs_followup')`),
+  check("placement_followups_completed", sql`(${t.status} = 'completed') = (${t.outcome} is not null and ${t.completedAt} is not null)`),
+]);
+
 export const placementReviews = pgTable(
   "placement_reviews",
   {

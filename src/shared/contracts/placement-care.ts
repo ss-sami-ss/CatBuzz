@@ -15,3 +15,9 @@ export const PlacementEnd = z.strictObject({
 export const PlacementReview = z.strictObject({
   rating: z.number().int().min(1).max(5), body: z.string().trim().max(750).optional(),
 });
+export const PlacementFollowupPlan = z.strictObject({ scheduledDate: z.iso.date() });
+export const PlacementFollowupUpdate = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.enum(["agree", "revoke"]), version: Version }),
+  z.strictObject({ action: z.literal("complete"), version: Version, outcome: z.enum(["stable", "needs_followup"]),
+    note: z.string().trim().min(1).max(1000).optional() }),
+]);

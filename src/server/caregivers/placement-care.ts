@@ -1,10 +1,10 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { Uuid } from "@/shared/contracts/common";
-import { DailyPlacementReport, PlacementEnd, PlacementHandover, PlacementReview } from "@/shared/contracts/placement-care";
+import { DailyPlacementReport, PlacementEnd, PlacementFollowupPlan, PlacementFollowupUpdate, PlacementHandover, PlacementReview } from "@/shared/contracts/placement-care";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
-import { adoptionApplications, adoptionListings, auditLogs, cats, healthRecords, media, ownershipClaims, placementCats, placementReports, placementReviews, placements } from "../db/schema";
+import { adoptionApplications, adoptionListings, auditLogs, cats, healthRecords, media, ownershipClaims, placementCats, placementFollowups, placementReports, placementReviews, placements } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { getMediaStorage } from "../media/storage";
 import { ok, parseJson, withApi } from "../http/respond";
@@ -54,6 +54,63 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
   }
 
   return {
+    followups: withApi<Params>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = idFrom(ctx.params);
+      const rows = await db().transaction(async (tx) => {
+        const stay = await lock(tx, id, actor);
+        if (stay.kind !== "permanent" || !["in_care", "ended"].includes(stay.status)) throw new ApiError("NOT_FOUND");
+        return tx.select().from(placementFollowups).where(eq(placementFollowups.placementId, id))
+          .orderBy(desc(placementFollowups.scheduledDate), desc(placementFollowups.id)).limit(50);
+      });
+      return ok(ctx, rows);
+    }),
+    proposeFollowup: withApi<Params>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = idFrom(ctx.params);
+      const { scheduledDate } = await parseJson(request, PlacementFollowupPlan);
+      const result = await db().transaction(async (tx) => {
+        const stay = await lock(tx, id, actor);
+        if (stay.kind !== "permanent" || stay.status !== "in_care" || stay.requesterId !== actor) throw new ApiError("NOT_FOUND");
+        const [existing] = await tx.select().from(placementFollowups).where(and(
+          eq(placementFollowups.placementId, id), eq(placementFollowups.scheduledDate, scheduledDate)));
+        if (existing) return { row: existing, created: false };
+        if (scheduledDate < localDate.format(clock())) throw new ApiError("VALIDATION_FAILED");
+        const [row] = await tx.insert(placementFollowups).values({ placementId: id, scheduledDate }).returning();
+        await tx.insert(auditLogs).values({ actorId: actor, action: "placement.followup_proposed", resourceKind: "placement_followup",
+          resourceId: row!.id, requestId: ctx.requestId, changes: {} });
+        return { row: row!, created: true };
+      });
+      return ok(ctx, result.row, { status: result.created ? 201 : 200 });
+    }),
+    updateFollowup: withApi<Params & { followupId: string }>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = idFrom(ctx.params);
+      const followupId = idFrom({ id: ctx.params.followupId });
+      const input = await parseJson(request, PlacementFollowupUpdate);
+      const result = await db().transaction(async (tx) => {
+        const stay = await lock(tx, id, actor);
+        if (stay.kind !== "permanent" || stay.status !== "in_care") throw new ApiError("NOT_FOUND");
+        if (input.action !== "revoke" && stay.caregiverId !== actor) throw new ApiError("FORBIDDEN");
+        const [row] = await tx.select().from(placementFollowups).where(and(
+          eq(placementFollowups.id, followupId), eq(placementFollowups.placementId, id)));
+        if (!row) throw new ApiError("NOT_FOUND");
+        const allowed = input.action === "agree" ? row.status === "proposed" :
+          input.action === "revoke" ? ["proposed", "agreed"].includes(row.status) : row.status === "agreed";
+        if (!allowed || row.version !== input.version) throw new ApiError("CONFLICT");
+        const now = clock();
+        if (input.action === "complete" && row.scheduledDate > localDate.format(now)) throw new ApiError("VALIDATION_FAILED");
+        const status = input.action === "agree" ? "agreed" : input.action === "revoke" ? "revoked" : "completed";
+        const [saved] = await tx.update(placementFollowups).set({
+          status, version: row.version + 1,
+          ...(input.action === "complete" && { outcome: input.outcome, note: input.note, completedAt: now }),
+        }).where(eq(placementFollowups.id, followupId)).returning();
+        await tx.insert(auditLogs).values({ actorId: actor, action: "placement.followup_updated", resourceKind: "placement_followup",
+          resourceId: followupId, requestId: ctx.requestId, changes: { status } });
+        return saved!;
+      });
+      return ok(ctx, result);
+    }),
     instructions: withApi<Params>(async (request, ctx) => {
       const actor = await active(request);
       const id = idFrom(ctx.params);
