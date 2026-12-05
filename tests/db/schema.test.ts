@@ -2,7 +2,7 @@ import { createPlacementContactHandlers } from "@/server/caregivers/contact";
 import { createPlacementCareHandlers, publishDuePlacementReviews } from "@/server/caregivers/placement-care";
 import { createCaregiverHandlers } from "@/server/caregivers/handlers";
 import { createPlacementHandlers, expirePlacementRequests } from "@/server/caregivers/placements";
-import { createAdoptionHandlers } from "@/server/adoption/handlers";
+import { createAdoptionHandlers, listOwnCatApplications } from "@/server/adoption/handlers";
 import { createInKindHandlers } from "@/server/in-kind/handlers";
 import { createCounselingHandlers } from "@/server/counseling/handlers";
 import { createNotificationHandlers } from "@/server/notifications/handlers";
@@ -1422,6 +1422,11 @@ describe("T28 adoption and claims", () => {
     expect((await handlersFor(applicant).decideClaim(post({ version: 0, decision: "reject" }), params(claimId))).status).toBe(404);
     expect((await handlersFor(caretaker).decideClaim(post({ version: 0, decision: "reject" }), params(claimId))).status).toBe(200);
     expect((await accept()).status).toBe(200);
+    expect(await listOwnCatApplications(db, cat!.id, claimant)).toEqual([]);
+    expect(await listOwnCatApplications(db, cat!.id, caretaker)).toEqual([]);
+    expect(await listOwnCatApplications(db, cat!.id, applicant)).toMatchObject([{
+      id: applicationId, listingId, status: "accepted", listingStatus: "closed", decisionReason: "Sample review",
+    }]);
   });
 });
 

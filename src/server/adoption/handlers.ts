@@ -21,6 +21,16 @@ export function listOpenAdoptions(db: Db, catId?: string) {
     .orderBy(desc(adoptionListings.createdAt), desc(adoptionListings.id)).limit(50);
 }
 
+export function listOwnCatApplications(db: Db, catId: string, applicantId: string) {
+  return db.select({
+    id: adoptionApplications.id, listingId: adoptionListings.id, kind: adoptionListings.kind,
+    status: adoptionApplications.status, listingStatus: adoptionListings.status,
+    decisionReason: adoptionApplications.decisionReasonPrivate,
+  }).from(adoptionApplications).innerJoin(adoptionListings, eq(adoptionListings.id, adoptionApplications.listingId))
+    .where(and(eq(adoptionListings.catId, catId), eq(adoptionApplications.applicantId, applicantId)))
+    .orderBy(desc(adoptionApplications.createdAt), desc(adoptionApplications.id)).limit(50);
+}
+
 function idFrom({ id }: Params) {
   const parsed = Uuid.safeParse(id);
   if (!parsed.success) throw new ApiError("NOT_FOUND");

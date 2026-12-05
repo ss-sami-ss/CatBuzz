@@ -9,6 +9,9 @@ import styles from "../cats.module.css";
 
 const kinds = { permanent: "سرپرستی دائم", foster: "خانهٔ موقت" } as const;
 type Listing = { id: string; kind: keyof typeof kinds; description: string | null };
+const applicationLabels = { submitted: "در انتظار بررسی", reviewing: "در حال بررسی", accepted: "پذیرفته شده", rejected: "رد شده", withdrawn: "پس‌گرفته‌شده" };
+type Application = { id: string; listingId: string; kind: Listing["kind"]; status: keyof typeof applicationLabels;
+  listingStatus: string; decisionReason: string | null };
 type State = { pending: boolean; message?: string; error?: boolean; submitted: string[] };
 type Intent = { type: "pending" } | { type: "success"; message: string; listing?: string } | { type: "failure"; message: string };
 
@@ -21,8 +24,8 @@ function reduce(state: State, intent: Intent): State {
   }
 }
 
-export function AdoptionPanel({ catId, active, canManage, listings }: {
-  catId: string; active: boolean; canManage: boolean; listings: Listing[];
+export function AdoptionPanel({ catId, active, canManage, listings, applications }: {
+  catId: string; active: boolean; canManage: boolean; listings: Listing[]; applications: Application[];
 }) {
   const router = useRouter();
   const [state, dispatch] = useReducer(reduce, { pending: false, submitted: [] });
@@ -42,9 +45,9 @@ export function AdoptionPanel({ catId, active, canManage, listings }: {
       } else {
         await api("adoption-listings", write("POST", { catId, kind: value(fields, "kind"), description: value(fields, "description").trim() }));
         dispatch({ type: "success", message: "آگهی منتشر شد." });
-        router.refresh();
       }
       form.reset();
+      router.refresh();
     } catch (error) { dispatch({ type: "failure", message: message(error) }); }
     finally { busy.current = false; }
   }
@@ -57,7 +60,8 @@ export function AdoptionPanel({ catId, active, canManage, listings }: {
         <h3>{kinds[row.kind]}</h3>
         {row.description && <p dir="auto">{row.description}</p>}
         {!active && <Link href="/account">برای درخواست وارد حساب فعال شوید</Link>}
-        {active && !canManage && (state.submitted.includes(row.id) ? <p>درخواست شما ثبت شده است.</p> :
+        {active && !canManage && (applications.some((item) => item.listingId === row.id) ? null :
+          state.submitted.includes(row.id) ? <p>درخواست شما ثبت شده است.</p> :
           <form className={styles.form} aria-label={`درخواست ${kinds[row.kind]}`} onSubmit={(event) => void submit(event, row.id)}>
             <fieldset disabled={state.pending}>
               <label>یادداشت خصوصی درخواست <textarea name="note" minLength={2} maxLength={1000} rows={3} required /></label>
@@ -65,6 +69,14 @@ export function AdoptionPanel({ catId, active, canManage, listings }: {
             </fieldset>
           </form>)}
       </li>)}</ul>}
+    {active && applications.length > 0 && <section aria-labelledby="own-adoption-title">
+      <h3 id="own-adoption-title">درخواست‌های سرپرستی شما</h3>
+      <ul className={styles.fundingList}>{applications.map((row) => <li key={row.id} className={styles.card}>
+        <strong>{kinds[row.kind]} · {applicationLabels[row.status]}</strong>
+        {row.listingStatus !== "open" && <span>آگهی بسته شده است.</span>}
+        {row.decisionReason && <p dir="auto">{row.decisionReason}</p>}
+      </li>)}</ul>
+    </section>}
     {canManage && available.length > 0 && <form className={styles.form} aria-label="ثبت آگهی سرپرستی" onSubmit={(event) => void submit(event)}>
       <fieldset disabled={state.pending}>
         <label>نوع آگهی <select name="kind">{available.map((kind) => <option key={kind} value={kind}>{kinds[kind]}</option>)}</select></label>

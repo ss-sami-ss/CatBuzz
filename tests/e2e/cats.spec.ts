@@ -128,7 +128,24 @@ test("registers an unknown cat with two photos and serves only published derivat
     await application.getByLabel("یادداشت خصوصی درخواست").fill("یادداشت خصوصی متقاضی");
     await application.getByRole("button", { name: "ارسال درخواست" }).click();
     await expect(applicantPage.getByText("درخواست سرپرستی برای بررسی ثبت شد.")).toBeVisible();
+    await applicantPage.reload();
+    const tracking = applicantPage.getByRole("region", { name: "درخواست‌های سرپرستی شما" });
+    await expect(tracking.getByText(/در انتظار بررسی/)).toBeVisible();
+    await expect(application).toHaveCount(0);
     await expect(adoption.getByText("یادداشت خصوصی متقاضی")).toHaveCount(0);
+    await expect(adoption.getByRole("region", { name: "درخواست‌های سرپرستی شما" })).toHaveCount(0);
+    const queue = await page.request.get("/api/v1/adoption-applications/reviews");
+    const { data: entries } = await queue.json();
+    const entry = entries.find((row: { catId: string }) => row.catId === id);
+    expect(entry).toBeTruthy();
+    const decision = await page.request.post(`/api/v1/adoption-applications/${entry.id}/decision`, {
+      headers: { origin }, data: { version: entry.version, decision: "accept", reason: "نتیجهٔ خصوصی آزمایشی" },
+    });
+    expect(decision.status()).toBe(200);
+    await applicantPage.reload();
+    await expect(tracking.getByText(/پذیرفته شده/)).toBeVisible();
+    await expect(tracking.getByText("آگهی بسته شده است.")).toBeVisible();
+    await expect(tracking.getByText("نتیجهٔ خصوصی آزمایشی")).toBeVisible();
   } finally { await applicant.close(); }
   const poll = page.getByRole("region", { name: "نظرسنجی نام" });
   await poll.getByLabel("نام‌های پیشنهادی، هر نام در یک خط").fill("نام آزمایشی اول\nنام آزمایشی دوم");
