@@ -16,7 +16,7 @@ import { FundingPanel } from "./funding-panel";
 import { NamePollPanel } from "./name-poll-panel";
 import { OwnershipClaim } from "./ownership-claim";
 import { AdoptionPanel } from "./adoption-panel";
-import { listOpenAdoptions, listOwnCatApplications } from "@/server/adoption/handlers";
+import { findAcceptedAdoption, listOpenAdoptions, listOwnCatApplications } from "@/server/adoption/handlers";
 
 export const dynamic = "force-dynamic";
 
@@ -37,12 +37,13 @@ export default async function CatPage({ params }: { params: Promise<{ id: string
   const token = (await cookies()).get("catbuzz_session")?.value;
   const session = token ? await resolveSession({ db, now: () => new Date() }, token) : null;
   const canVote = session?.status === "active";
-  const [owner, history, listings, applications] = await Promise.all([
+  const [owner, history, listings, applications, accepted] = await Promise.all([
     canVote ? db.select({ id: cats.createdBy }).from(cats).where(eq(cats.id, cat.id)) : [],
     db.select({ name: catNames.name, from: catNames.validFrom, to: catNames.validTo }).from(catNames)
       .where(eq(catNames.catId, cat.id)).orderBy(desc(catNames.validFrom)).limit(20),
     listOpenAdoptions(db, cat.id),
     canVote ? listOwnCatApplications(db, cat.id, session.userId) : [],
+    canVote ? findAcceptedAdoption(db, cat.id, session.userId) : null,
   ]);
   return (
     <article>
@@ -65,7 +66,7 @@ export default async function CatPage({ params }: { params: Promise<{ id: string
       <FundingPanel catId={cat.id} />
       <OwnershipClaim key={cat.id} catId={cat.id} active={canVote} />
       <AdoptionPanel key={cat.id} catId={cat.id} active={canVote} canManage={canVote && owner[0]?.id === session?.userId}
-        listings={listings} applications={applications} />
+        listings={listings} applications={applications} accepted={accepted} />
       <NamePollPanel key={cat.id} catId={cat.id} version={cat.version} canVote={canVote} canManage={canVote && owner[0]?.id === session?.userId} />
       {history.length > 0 && <section aria-labelledby="name-history">
         <h2 id="name-history">تاریخچهٔ نام</h2>

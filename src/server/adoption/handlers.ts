@@ -1,10 +1,10 @@
-import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { Uuid } from "@/shared/contracts/common";
-import { AdoptionApplicationInput, AdoptionDecision, AdoptionInput, ClaimInput, LostFoundInput, OwnershipDecision } from "@/shared/contracts/adoption";
+import { AdoptionApplicationInput, AdoptionDecision, AdoptionInput, AdoptionPlacementInput, ClaimInput, LostFoundInput, OwnershipDecision } from "@/shared/contracts/adoption";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
-import { adoptionApplications, adoptionListings, auditLogs, cats, lostFoundReports, media, ownershipClaims } from "../db/schema";
+import { adoptionApplications, adoptionListings, auditLogs, cats, lostFoundReports, media, ownershipClaims, placementCats, placements } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { getMediaStorage } from "../media/storage";
 import { ok, parseJson, withApi } from "../http/respond";
@@ -14,6 +14,9 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const publicCat = and(eq(cats.custody, "street"), eq(cats.lifecycle, "active"), isNull(cats.archivedAt), isNotNull(cats.publicCellId));
 const listingFields = { id: adoptionListings.id, catId: adoptionListings.catId, kind: adoptionListings.kind,
   description: adoptionListings.description, createdAt: adoptionListings.createdAt };
+const localDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" });
+const applicationPlacement = sql<string | null>`(select p.id from placements p where p.application_id = ${adoptionApplications.id}
+  order by p.created_at desc, p.id desc limit 1)`;
 
 export function listOpenAdoptions(db: Db, catId?: string) {
   return db.select(listingFields).from(adoptionListings).innerJoin(cats, eq(cats.id, adoptionListings.catId))
@@ -26,9 +29,18 @@ export function listOwnCatApplications(db: Db, catId: string, applicantId: strin
     id: adoptionApplications.id, listingId: adoptionListings.id, kind: adoptionListings.kind,
     status: adoptionApplications.status, listingStatus: adoptionListings.status,
     decisionReason: adoptionApplications.decisionReasonPrivate,
+    placementId: applicationPlacement,
   }).from(adoptionApplications).innerJoin(adoptionListings, eq(adoptionListings.id, adoptionApplications.listingId))
     .where(and(eq(adoptionListings.catId, catId), eq(adoptionApplications.applicantId, applicantId)))
     .orderBy(desc(adoptionApplications.createdAt), desc(adoptionApplications.id)).limit(50);
+}
+
+export async function findAcceptedAdoption(db: Db, catId: string, owner: string) {
+  const [row] = await db.select({ id: adoptionApplications.id, kind: adoptionListings.kind, placementId: applicationPlacement })
+    .from(adoptionApplications).innerJoin(adoptionListings, eq(adoptionListings.id, adoptionApplications.listingId))
+    .where(and(eq(adoptionListings.catId, catId), eq(adoptionListings.createdBy, owner), eq(adoptionApplications.status, "accepted")))
+    .orderBy(desc(adoptionApplications.createdAt), desc(adoptionApplications.id)).limit(1);
+  return row ?? null;
 }
 
 function idFrom({ id }: Params) {
@@ -52,6 +64,45 @@ export function createAdoptionHandlers(db: () => Db, session: (request: Request)
   }
 
   return {
+    planPlacement: withApi<Params>(async (request, ctx) => {
+      const actor = await active(request);
+      const id = idFrom(ctx.params);
+      const { fromDate, toDate } = await parseJson(request, AdoptionPlacementInput);
+      const end = toDate ?? null;
+      const result = await db().transaction(async (tx) => {
+        const [row] = await tx.select({
+          catId: adoptionListings.catId, kind: adoptionListings.kind, owner: adoptionListings.createdBy,
+          applicant: adoptionApplications.applicantId,
+        }).from(adoptionApplications).innerJoin(adoptionListings, eq(adoptionListings.id, adoptionApplications.listingId))
+          .where(and(eq(adoptionApplications.id, id), eq(adoptionApplications.status, "accepted"), eq(adoptionListings.createdBy, actor)));
+        if (!row) throw new ApiError("NOT_FOUND");
+        await lockPublicCat(tx, row.catId);
+        const [existing] = await tx.select({ id: placements.id, fromDate: placements.fromDate, toDate: placements.toDate })
+          .from(placements).where(eq(placements.applicationId, id)).orderBy(desc(placements.createdAt), desc(placements.id)).limit(1);
+        if (existing) {
+          if (existing.fromDate !== fromDate || existing.toDate !== end) throw new ApiError("CONFLICT");
+          return { id: existing.id, created: false };
+        }
+        if (fromDate < localDay.format(new Date()) || (row.kind === "foster" ? !end || end <= fromDate : end !== null)) {
+          throw new ApiError("VALIDATION_FAILED");
+        }
+        const period = `[${fromDate},${end ?? ""})`;
+        const [claim] = await tx.select({ id: ownershipClaims.id }).from(ownershipClaims).where(and(
+          eq(ownershipClaims.catId, row.catId), inArray(ownershipClaims.status, ["open", "reviewing", "approved"]),
+        )).limit(1);
+        const [overlap] = await tx.select({ id: placementCats.catId }).from(placementCats).where(and(
+          eq(placementCats.catId, row.catId), eq(placementCats.active, true), sql`${placementCats.period} && ${period}::daterange`,
+        )).limit(1);
+        if (claim || overlap) throw new ApiError("CONFLICT");
+        const [saved] = await tx.insert(placements).values({ applicationId: id, kind: row.kind,
+          caregiverId: row.applicant, requesterId: row.owner, fromDate, toDate: end }).returning({ id: placements.id });
+        await tx.insert(placementCats).values({ placementId: saved!.id, catId: row.catId, period });
+        await tx.insert(auditLogs).values({ actorId: actor, action: "adoption.placement_planned", resourceKind: "placement",
+          resourceId: saved!.id, requestId: ctx.requestId, changes: { applicationId: id } });
+        return { id: saved!.id, created: true };
+      });
+      return ok(ctx, { id: result.id }, { status: result.created ? 201 : 200 });
+    }),
     list: withApi(async (_request, ctx) => ok(ctx, await listOpenAdoptions(db()))),
     create: withApi(async (request, ctx) => {
       const actor = await active(request);

@@ -11,7 +11,8 @@ const kinds = { permanent: "سرپرستی دائم", foster: "خانهٔ موق
 type Listing = { id: string; kind: keyof typeof kinds; description: string | null };
 const applicationLabels = { submitted: "در انتظار بررسی", reviewing: "در حال بررسی", accepted: "پذیرفته شده", rejected: "رد شده", withdrawn: "پس‌گرفته‌شده" };
 type Application = { id: string; listingId: string; kind: Listing["kind"]; status: keyof typeof applicationLabels;
-  listingStatus: string; decisionReason: string | null };
+  listingStatus: string; decisionReason: string | null; placementId: string | null };
+type Accepted = { id: string; kind: Listing["kind"]; placementId: string | null };
 type State = { pending: boolean; message?: string; error?: boolean; submitted: string[] };
 type Intent = { type: "pending" } | { type: "success"; message: string; listing?: string } | { type: "failure"; message: string };
 
@@ -24,14 +25,14 @@ function reduce(state: State, intent: Intent): State {
   }
 }
 
-export function AdoptionPanel({ catId, active, canManage, listings, applications }: {
-  catId: string; active: boolean; canManage: boolean; listings: Listing[]; applications: Application[];
+export function AdoptionPanel({ catId, active, canManage, listings, applications, accepted }: {
+  catId: string; active: boolean; canManage: boolean; listings: Listing[]; applications: Application[]; accepted: Accepted | null;
 }) {
   const router = useRouter();
   const [state, dispatch] = useReducer(reduce, { pending: false, submitted: [] });
   const busy = useRef(false);
   const available = (Object.keys(kinds) as (keyof typeof kinds)[]).filter((kind) => !listings.some((row) => row.kind === kind));
-  async function submit(event: FormEvent<HTMLFormElement>, listing?: string) {
+  async function submit(event: FormEvent<HTMLFormElement>, action: "list" | "apply" | "plan", listing?: string) {
     event.preventDefault();
     if (busy.current) return;
     const form = event.currentTarget;
@@ -39,9 +40,14 @@ export function AdoptionPanel({ catId, active, canManage, listings, applications
     busy.current = true;
     dispatch({ type: "pending" });
     try {
-      if (listing) {
+      if (action === "apply") {
         await api(`adoption-listings/${listing}/applications`, write("POST", { note: value(fields, "note").trim() }));
         dispatch({ type: "success", listing, message: "درخواست سرپرستی برای بررسی ثبت شد." });
+      } else if (action === "plan" && accepted) {
+        await api(`adoption-applications/${accepted.id}/placement`, write("POST", {
+          fromDate: value(fields, "fromDate"), toDate: value(fields, "toDate") || undefined,
+        }));
+        dispatch({ type: "success", message: "برنامهٔ تحویل ثبت شد." });
       } else {
         await api("adoption-listings", write("POST", { catId, kind: value(fields, "kind"), description: value(fields, "description").trim() }));
         dispatch({ type: "success", message: "آگهی منتشر شد." });
@@ -62,7 +68,7 @@ export function AdoptionPanel({ catId, active, canManage, listings, applications
         {!active && <Link href="/account">برای درخواست وارد حساب فعال شوید</Link>}
         {active && !canManage && (applications.some((item) => item.listingId === row.id) ? null :
           state.submitted.includes(row.id) ? <p>درخواست شما ثبت شده است.</p> :
-          <form className={styles.form} aria-label={`درخواست ${kinds[row.kind]}`} onSubmit={(event) => void submit(event, row.id)}>
+          <form className={styles.form} aria-label={`درخواست ${kinds[row.kind]}`} onSubmit={(event) => void submit(event, "apply", row.id)}>
             <fieldset disabled={state.pending}>
               <label>یادداشت خصوصی درخواست <textarea name="note" minLength={2} maxLength={1000} rows={3} required /></label>
               <Button type="submit">ارسال درخواست</Button>
@@ -75,9 +81,18 @@ export function AdoptionPanel({ catId, active, canManage, listings, applications
         <strong>{kinds[row.kind]} · {applicationLabels[row.status]}</strong>
         {row.listingStatus !== "open" && <span>آگهی بسته شده است.</span>}
         {row.decisionReason && <p dir="auto">{row.decisionReason}</p>}
+        {row.placementId && <Link href={"/caregivers/stays/" + row.placementId}>جزئیات تحویل</Link>}
       </li>)}</ul>
     </section>}
-    {canManage && available.length > 0 && <form className={styles.form} aria-label="ثبت آگهی سرپرستی" onSubmit={(event) => void submit(event)}>
+    {accepted && (accepted.placementId ? <Link href={"/caregivers/stays/" + accepted.placementId}>جزئیات تحویل</Link> :
+      <form className={styles.form} aria-label="برنامهٔ تحویل سرپرستی" onSubmit={(event) => void submit(event, "plan")}>
+        <fieldset disabled={state.pending}>
+          <label>تاریخ تحویل به وقت تهران <input name="fromDate" type="date" required /></label>
+          {accepted.kind === "foster" && <label>تاریخ پایان خانهٔ موقت <input name="toDate" type="date" required /></label>}
+          <Button type="submit">ثبت برنامهٔ تحویل</Button>
+        </fieldset>
+      </form>)}
+    {canManage && available.length > 0 && <form className={styles.form} aria-label="ثبت آگهی سرپرستی" onSubmit={(event) => void submit(event, "list")}>
       <fieldset disabled={state.pending}>
         <label>نوع آگهی <select name="kind">{available.map((kind) => <option key={kind} value={kind}>{kinds[kind]}</option>)}</select></label>
         <label>توضیح عمومی آگهی <textarea name="description" rows={3} maxLength={600} /></label>

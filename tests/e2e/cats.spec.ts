@@ -146,6 +146,14 @@ test("registers an unknown cat with two photos and serves only published derivat
     await expect(tracking.getByText(/پذیرفته شده/)).toBeVisible();
     await expect(tracking.getByText("آگهی بسته شده است.")).toBeVisible();
     await expect(tracking.getByText("نتیجهٔ خصوصی آزمایشی")).toBeVisible();
+    await page.reload();
+    const handover = adoption.getByRole("form", { name: "برنامهٔ تحویل سرپرستی" });
+    await handover.getByLabel("تاریخ تحویل به وقت تهران").fill("2099-12-01");
+    await handover.getByRole("button", { name: "ثبت برنامهٔ تحویل" }).click();
+    await expect(adoption.getByRole("link", { name: "جزئیات تحویل" })).toBeVisible();
+    await applicantPage.reload();
+    await tracking.getByRole("link", { name: "جزئیات تحویل" }).click();
+    await expect(applicantPage.getByRole("heading", { name: "جزئیات نگهداری" })).toBeVisible();
   } finally { await applicant.close(); }
   const poll = page.getByRole("region", { name: "نظرسنجی نام" });
   await poll.getByLabel("نام‌های پیشنهادی، هر نام در یک خط").fill("نام آزمایشی اول\nنام آزمایشی دوم");

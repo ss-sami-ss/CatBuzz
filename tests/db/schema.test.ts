@@ -1427,6 +1427,16 @@ describe("T28 adoption and claims", () => {
     expect(await listOwnCatApplications(db, cat!.id, applicant)).toMatchObject([{
       id: applicationId, listingId, status: "accepted", listingStatus: "closed", decisionReason: "Sample review",
     }]);
+    const plan = (actor: string, fromDate = "2099-12-01", toDate?: string) =>
+      handlersFor(actor).planPlacement(post({ fromDate, toDate }), params(applicationId));
+    expect((await plan(applicant)).status).toBe(404);
+    expect((await plan(caretaker, "2099-12-01", "2099-12-03")).status).toBe(422);
+    const plans = await Promise.all([plan(caretaker), plan(caretaker)]);
+    expect(plans.map(({ status }) => status).sort()).toEqual([200, 201]);
+    const [firstPlan, secondPlan] = await Promise.all(plans.map((response) => response.json()));
+    expect(firstPlan.data).toEqual(secondPlan.data);
+    expect((await plan(caretaker, "2099-12-02")).status).toBe(409);
+    expect(await listOwnCatApplications(db, cat!.id, applicant)).toMatchObject([{ placementId: firstPlan.data.id }]);
   });
 });
 

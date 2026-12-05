@@ -8,6 +8,9 @@ export const AdoptionApplicationInput = z.strictObject({ note: z.string().trim()
 export const AdoptionDecision = z.strictObject({
   version: z.number().int().nonnegative(), decision: z.enum(["accept", "reject"]), reason: z.string().trim().min(2).max(500),
 });
+export const AdoptionPlacementInput = z.strictObject({
+  fromDate: z.iso.date(), toDate: z.iso.date().optional(),
+}).meta({ id: "AdoptionPlacementInput" });
 export const ClaimInput = z.strictObject({
   catId: Uuid, proofMediaId: Uuid.optional(), note: z.string().trim().min(2).max(1000),
 });
