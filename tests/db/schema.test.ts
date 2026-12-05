@@ -1437,6 +1437,19 @@ describe("T28 adoption and claims", () => {
     expect(firstPlan.data).toEqual(secondPlan.data);
     expect((await plan(caretaker, "2099-12-02")).status).toBe(409);
     expect(await listOwnCatApplications(db, cat!.id, applicant)).toMatchObject([{ placementId: firstPlan.data.id }]);
+    const planned = params(firstPlan.data.id);
+    const careAt = (userId: string, instant: string) => createPlacementCareHandlers(
+      () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => new Date(instant),
+    );
+    const before = careAt(caretaker, "2099-11-30T20:29:59Z");
+    const due = careAt(caretaker, "2099-11-30T20:30:00Z");
+    expect((await (await before.detail(new Request(url), planned)).json()).data.handoverWindow).toBe("early");
+    expect((await before.handover(post({ version: 0 }), planned)).status).toBe(409);
+    expect((await (await due.detail(new Request(url), planned)).json()).data.handoverWindow).toBe("open");
+    expect((await due.handover(post({ version: 0 }), planned)).status).toBe(200);
+    const receiver = careAt(applicant, "2099-11-30T20:32:00Z");
+    expect((await receiver.handover(post({ version: 0 }), planned)).status).toBe(409);
+    expect((await (await receiver.handover(post({ version: 1 }), planned)).json()).data.status).toBe("in_care");
   });
 });
 

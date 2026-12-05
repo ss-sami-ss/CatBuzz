@@ -14,6 +14,13 @@ type Params = { id: string };
 const reviewWindowMs = 14 * 86_400_000;
 const localDate = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Tehran" });
 
+function handoverWindow(row: { fromDate: string; toDate: string | null }, now: Date) {
+  const day = localDate.format(now);
+  if (day < row.fromDate) return "early";
+  if (row.toDate !== null && day >= row.toDate) return "expired";
+  return "open";
+}
+
 function idFrom({ id }: Params) {
   const parsed = Uuid.safeParse(id);
   if (!parsed.success) throw new ApiError("NOT_FOUND");
@@ -80,7 +87,8 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
       const members = await db().select({ id: cats.id, name: cats.currentName }).from(placementCats)
         .innerJoin(cats, eq(cats.id, placementCats.catId)).where(eq(placementCats.placementId, id)).orderBy(cats.id);
       return ok(ctx, { ...row, role: row.caregiverId === actor ? "caregiver" : "requester",
-        catIds: members.map(({ id }) => id), cats: members, checkoutAvailable: false });
+        catIds: members.map(({ id }) => id), cats: members, checkoutAvailable: false,
+        handoverWindow: row.status === "accepted" ? handoverWindow(row, clock()) : null });
     }),
     handover: withApi<Params>(async (request, ctx) => {
       const actor = await active(request);
@@ -89,8 +97,7 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
       const data = await db().transaction(async (tx) => {
         const row = await lock(tx, id, actor);
         const now = clock();
-        const day = localDate.format(now);
-        if (row.version !== version || row.status !== "accepted" || day < row.fromDate || (row.toDate !== null && day >= row.toDate)) throw new ApiError("CONFLICT");
+        if (row.version !== version || row.status !== "accepted" || handoverWindow(row, now) !== "open") throw new ApiError("CONFLICT");
         if (await hasOwnershipDispute(tx, await lockPlacedCats(tx, id))) throw new ApiError("CONFLICT");
         const caregiverHandoverAt = row.caregiverId === actor ? row.caregiverHandoverAt ?? now : row.caregiverHandoverAt;
         const requesterHandoverAt = row.requesterId === actor ? row.requesterHandoverAt ?? now : row.requesterHandoverAt;

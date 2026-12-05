@@ -148,12 +148,24 @@ test("registers an unknown cat with two photos and serves only published derivat
     await expect(tracking.getByText("نتیجهٔ خصوصی آزمایشی")).toBeVisible();
     await page.reload();
     const handover = adoption.getByRole("form", { name: "برنامهٔ تحویل سرپرستی" });
-    await handover.getByLabel("تاریخ تحویل به وقت تهران").fill("2099-12-01");
+    const tehranToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    await handover.getByLabel("تاریخ تحویل به وقت تهران").fill(tehranToday);
     await handover.getByRole("button", { name: "ثبت برنامهٔ تحویل" }).click();
     await expect(adoption.getByRole("link", { name: "جزئیات تحویل" })).toBeVisible();
     await applicantPage.reload();
     await tracking.getByRole("link", { name: "جزئیات تحویل" }).click();
     await expect(applicantPage.getByRole("heading", { name: "جزئیات نگهداری" })).toBeVisible();
+    const ownerStay = await page.context().newPage();
+    try {
+      await ownerStay.goto(applicantPage.url());
+      await ownerStay.getByRole("button", { name: "تأیید تحویل", exact: true }).click();
+      await expect(ownerStay.getByText("تأیید شما ثبت شده و منتظر طرف دوم است.")).toBeVisible();
+      await applicantPage.getByRole("button", { name: "به‌روزرسانی وضعیت تحویل" }).click();
+      await applicantPage.getByRole("button", { name: "تأیید تحویل", exact: true }).click();
+      await expect(applicantPage.getByText("هر دو طرف تحویل را تأیید کرده‌اند.")).toBeVisible();
+      await ownerStay.getByRole("button", { name: "به‌روزرسانی وضعیت تحویل" }).click();
+      await expect(ownerStay.getByText("هر دو طرف تحویل را تأیید کرده‌اند.")).toBeVisible();
+    } finally { await ownerStay.close(); }
   } finally { await applicant.close(); }
   const poll = page.getByRole("region", { name: "نظرسنجی نام" });
   await poll.getByLabel("نام‌های پیشنهادی، هر نام در یک خط").fill("نام آزمایشی اول\nنام آزمایشی دوم");

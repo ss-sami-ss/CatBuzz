@@ -10,6 +10,7 @@ import { CareInstructions } from "./care-instructions";
 import { PlacementExpenses } from "./placement-expenses";
 
 type StayData = { status: string; version: number; role: "caregiver" | "requester"; mode: string; kind: string; catIds: string[];
+  handoverWindow?: "early" | "expired" | "open" | null;
   cats?: { id: string; name: string | null }[];
   fromDate: string; toDate: string; caregiverHandoverAt: string | null; requesterHandoverAt: string | null };
 type Contact = { address: string | null; phone: string | null };
@@ -82,8 +83,18 @@ export function Stay({ id }: { id: string }) {
     <p>{statusLabels[stay.status]} <span dir="ltr">{stay.fromDate} – {stay.toDate}</span></p>
     <p>پرداخت آنلاین غیرفعال است.</p>
     {state.notice && <p role="status">{state.notice}</p>}{state.error && <p role="alert">{state.error}</p>}
-    {stay.status === "accepted" && (handover ? <p>تأیید شما ثبت شده و منتظر طرف دوم است.</p> :
-      <Button disabled={state.pending} onClick={() => send("handover", { version: stay.version }, "تأیید تحویل ثبت شد.")}>تأیید تحویل</Button>)}
+    {(stay.status === "accepted" || stay.status === "in_care") && <section aria-labelledby="handover-title">
+      <h2 id="handover-title">تأیید تحویل</h2>
+      <p>{stay.status === "in_care" ? "هر دو طرف تحویل را تأیید کرده‌اند." :
+        stay.handoverWindow === "early" ? "هنوز موعد تأیید تحویل نرسیده است." :
+        stay.handoverWindow === "expired" ? "بازهٔ تأیید تحویل پایان یافته است." :
+        handover ? "تأیید شما ثبت شده و منتظر طرف دوم است." : "پس از تحویل، آن را تأیید کنید."}</p>
+      {stay.status === "accepted" && <div className={styles.nav}>
+        {!handover && stay.handoverWindow === "open" &&
+          <Button disabled={state.pending} onClick={() => send("handover", { version: stay.version }, "تأیید تحویل ثبت شد.")}>تأیید تحویل</Button>}
+        <Button variant="secondary" disabled={state.pending} onClick={() => dispatch({ type: "refresh", notice: "" })}>به‌روزرسانی وضعیت تحویل</Button>
+      </div>}
+    </section>}
     {stay.kind === "foster" && stay.status === "in_care" &&
       <CareInstructions key={path + ":" + state.revision} path={path} catIds={stay.catIds} canComplete={stay.role === "caregiver"} />}
     {stay.kind === "foster" && ["in_care", "ended"].includes(stay.status) &&
