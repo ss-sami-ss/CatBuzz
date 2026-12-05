@@ -1407,6 +1407,11 @@ describe("T28 adoption and claims", () => {
     const { data: claimQueue } = await (await handlersFor(caretaker).claims(staffQueue)).json();
     expect(claimQueue).toContainEqual(expect.objectContaining({ id: claimId, status: "open", hasProof: false }));
     expect(JSON.stringify(claimQueue)).not.toContain("Private sample");
+    const scopedClaims = new Request(url + "?catId=" + cat!.id);
+    expect((await (await handlersFor(caretaker).claims(scopedClaims)).json()).data).toEqual([]);
+    expect((await (await handlersFor(claimant).claims(scopedClaims)).json()).data)
+      .toMatchObject([{ id: claimId, status: "open", version: 0 }]);
+    expect((await handlersFor(caretaker).claims(new Request(scopedClaims.url + "&review=1"))).status).toBe(422);
     expect((await handlersFor(applicant).claimDetail(new Request(url), params(claimId))).status).toBe(404);
     expect((await handlersFor(caretaker).claimDetail(new Request(url), params(claimId))).status).toBe(200);
     const accept = () => handlersFor(caretaker).decision(post({ version: 0, decision: "accept", reason: "Sample review" }), params(applicationId));

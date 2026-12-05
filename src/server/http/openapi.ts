@@ -158,7 +158,7 @@ const OPERATIONS: Operation[] = [
   { method: "post", path: "/adoption-listings/{id}/applications", summary: "درخواست خصوصی سرپرستی", task: "T28", auth: true, body: "AdoptionApplicationInput", success: { status: 201 }, errors: [401, 403, 404, 409, 422] },
   { method: "get", path: "/adoption-applications/reviews", summary: "صف خصوصی درخواست‌های آگهی‌های سرپرستی خود", task: "T30", auth: true, success: { status: 200 }, errors: [401, 403] },
   { method: "post", path: "/adoption-applications/{id}/decision", summary: "تصمیم دربارهٔ درخواست سرپرستی", task: "T28", auth: true, body: "AdoptionDecision", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },
-  { method: "get", path: "/ownership-claims", summary: "ادعاهای خود فرد یا صف بازبین", task: "T28", auth: true, query: z.object({ review: z.literal("1").optional() }), success: { status: 200 }, errors: [401, 403] },
+  { method: "get", path: "/ownership-claims", summary: "ادعاهای خود فرد یا صف بازبین", task: "T28", auth: true, query: z.object({ review: z.literal("1").optional(), catId: z.uuid().optional() }), success: { status: 200 }, errors: [401, 403, 422] },
   { method: "get", path: "/ownership-claims/{id}", summary: "جزئیات خصوصی ادعا", task: "T28", auth: true, success: { status: 200 }, errors: [401, 403, 404] },
   { method: "get", path: "/ownership-claims/{id}/proof", summary: "تصویر خصوصی مدرک ادعا", task: "T28", auth: true, success: { status: 200, jpeg: true }, errors: [401, 403, 404, 503] },
   { method: "post", path: "/ownership-claims/{id}/decision", summary: "تصمیم بازبین یا پس‌گرفتن ادعا", task: "T28", auth: true, body: "OwnershipDecision", success: { status: 200 }, errors: [401, 403, 404, 409, 422] },

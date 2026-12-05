@@ -148,16 +148,21 @@ export function createAdoptionHandlers(db: () => Db, session: (request: Request)
     }),
     claims: withApi(async (request, ctx) => {
       const actor = await active(request);
-      const queue = new URL(request.url).searchParams.get("review") === "1";
+      const query = new URL(request.url).searchParams;
+      const queue = query.get("review") === "1";
+      const rawCat = query.get("catId");
+      const catId = rawCat === null ? null : Uuid.safeParse(rawCat);
+      if (catId && (!catId.success || queue)) throw new ApiError("VALIDATION_FAILED");
       const canReview = reviewer(actor);
       if (queue && !canReview) throw new ApiError("FORBIDDEN");
       const openClaims = inArray(ownershipClaims.status, ["open", "reviewing"]);
       const rows = await db().select({
         id: ownershipClaims.id, catId: ownershipClaims.catId, status: ownershipClaims.status, version: ownershipClaims.version,
         hasProof: isNotNull(ownershipClaims.proofMediaId), createdAt: ownershipClaims.createdAt,
-      }).from(ownershipClaims).where(queue ? and(ne(ownershipClaims.claimantId, actor), openClaims)
+      }).from(ownershipClaims).where(catId?.success ? and(eq(ownershipClaims.claimantId, actor), eq(ownershipClaims.catId, catId.data))
+        : queue ? and(ne(ownershipClaims.claimantId, actor), openClaims)
         : canReview ? or(eq(ownershipClaims.claimantId, actor), openClaims) : eq(ownershipClaims.claimantId, actor))
-        .orderBy(desc(ownershipClaims.createdAt), desc(ownershipClaims.id)).limit(50);
+        .orderBy(...(catId?.success && openClaims ? [desc(openClaims)] : []), desc(ownershipClaims.createdAt), desc(ownershipClaims.id)).limit(50);
       return ok(ctx, rows);
     }),
     claimDetail: withApi<Params>(async (request, ctx) => {

@@ -106,8 +106,13 @@ test("registers an unknown cat with two photos and serves only published derivat
   expect(proofResponse.status()).toBe(200);
   expect(proofResponse.headers()["cache-control"]).toContain("no-store");
   expect((await request.get(proofUrl)).status()).toBe(401);
+  await page.reload();
+  await expect(claim.getByText("در انتظار بررسی")).toBeVisible();
+  await expect(claim.getByRole("link", { name: "مشاهدهٔ مدرک خصوصی" })).toHaveAttribute("href", proofUrl);
   await claim.getByRole("button", { name: "پس گرفتن ادعا" }).click();
   await expect(claim.getByText("ادعا پس گرفته شد.")).toBeVisible();
+  await page.reload();
+  await expect(claim.getByText("پس‌گرفته‌شده")).toBeVisible();
   const poll = page.getByRole("region", { name: "نظرسنجی نام" });
   await poll.getByLabel("نام‌های پیشنهادی، هر نام در یک خط").fill("نام آزمایشی اول\nنام آزمایشی دوم");
   await poll.getByLabel("پایان رأی‌گیری به وقت محلی").fill("2099-12-01T10:00");
