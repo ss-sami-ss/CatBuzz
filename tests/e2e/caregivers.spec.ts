@@ -143,6 +143,32 @@ test("records a foster expense with a private invoice", async ({ page }) => {
   await expect(section.getByRole("link", { name: "نسخهٔ پوشانده‌شدهٔ فاکتور" })).toHaveCount(0);
 });
 
+test("records a found cat and refreshes the private report list", async ({ page }) => {
+  let recorded = false;
+  for (const [path, data] of [["me/placement-cats", []], ["me/caregiver-profile", null], ["placement-requests", []]] as const) {
+    await page.route("**/api/v1/" + path, (route) => route.fulfill({ json: { data } }));
+  }
+  await page.route("**/api/v1/lost-found-reports", (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({ type: "found", description: "گزارش آزمایشی", lastSeenAt: "2026-12-02T06:30:00.000Z" });
+      recorded = true;
+      return route.fulfill({ status: 201, json: { data: { id: "sample" } } });
+    }
+    return route.fulfill({ json: { data: recorded ? [{
+      id: "sample", type: "found", description: "گزارش آزمایشی", lastSeenAt: "2026-12-02T06:30:00.000Z",
+    }] : [] } });
+  });
+  await page.goto("/caregivers");
+  const section = page.getByRole("region", { name: "گربهٔ گمشده یا پیداشده" });
+  await expect(section.getByText("هنوز گزارشی ثبت نکرده‌اید.")).toBeVisible();
+  await section.getByLabel("نوع گزارش").selectOption("found");
+  await section.getByLabel("شرح گزارش").fill("گزارش آزمایشی");
+  await section.getByLabel("زمان آخرین مشاهده به وقت تهران").fill("2026-12-02T10:00");
+  await section.getByRole("button", { name: "ثبت گزارش" }).click();
+  await expect(section.getByText("گزارش ثبت شد.")).toBeVisible();
+  await expect(section.getByRole("list").getByText("گزارش آزمایشی")).toBeVisible();
+});
+
 test("operations queues require an authorized reviewer", async ({ page }) => {
   await page.goto("/operations");
   await expect(page.getByRole("heading", { name: "پنل عملیات" })).toBeVisible();
