@@ -165,6 +165,20 @@ test("registers an unknown cat with two photos and serves only published derivat
       await expect(applicantPage.getByText("هر دو طرف تحویل را تأیید کرده‌اند.")).toBeVisible();
       await ownerStay.getByRole("button", { name: "به‌روزرسانی وضعیت تحویل" }).click();
       await expect(ownerStay.getByText("هر دو طرف تحویل را تأیید کرده‌اند.")).toBeVisible();
+      const ownerFollowup = ownerStay.getByRole("region", { name: "پیگیری پس از واگذاری" });
+      const receiverFollowup = applicantPage.getByRole("region", { name: "پیگیری پس از واگذاری" });
+      await ownerFollowup.getByLabel("تاریخ پیگیری به وقت تهران").fill(tehranToday);
+      await ownerFollowup.getByRole("button", { name: "پیشنهاد تاریخ" }).click();
+      await expect(ownerFollowup.getByText("منتظر رضایت سرپرست")).toBeVisible();
+      await receiverFollowup.getByRole("button", { name: "به‌روزرسانی پیگیری‌ها" }).click();
+      await expect(receiverFollowup.getByRole("form", { name: "ثبت نتیجهٔ پیگیری" })).toHaveCount(0);
+      await receiverFollowup.getByRole("button", { name: "موافقت با پیگیری" }).click();
+      const outcome = receiverFollowup.getByRole("form", { name: "ثبت نتیجهٔ پیگیری" });
+      await outcome.getByLabel("یادداشت خصوصی").fill("نتیجهٔ پیگیری آزمایشی");
+      await outcome.getByRole("button", { name: "ثبت نتیجه" }).click();
+      await expect(receiverFollowup.getByText("تکمیل شده")).toBeVisible();
+      await ownerFollowup.getByRole("button", { name: "به‌روزرسانی پیگیری‌ها" }).click();
+      await expect(ownerFollowup.getByText("نتیجهٔ پیگیری آزمایشی")).toBeVisible();
     } finally { await ownerStay.close(); }
   } finally { await applicant.close(); }
   const poll = page.getByRole("region", { name: "نظرسنجی نام" });

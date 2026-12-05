@@ -8,6 +8,7 @@ import { uploadPhoto, validatePhotos } from "../../../cats/new/cat-data";
 import styles from "../../../cats/cats.module.css";
 import { CareInstructions } from "./care-instructions";
 import { PlacementExpenses } from "./placement-expenses";
+import { Followups } from "./followups";
 
 type StayData = { status: string; version: number; role: "caregiver" | "requester"; mode: string; kind: string; catIds: string[];
   handoverWindow?: "early" | "expired" | "open" | null;
@@ -99,6 +100,8 @@ export function Stay({ id }: { id: string }) {
       <CareInstructions key={path + ":" + state.revision} path={path} catIds={stay.catIds} canComplete={stay.role === "caregiver"} />}
     {stay.kind === "foster" && ["in_care", "ended"].includes(stay.status) &&
       <PlacementExpenses key={id} id={id} cats={stay.cats ?? stay.catIds.map((id) => ({ id, name: null }))} />}
+    {stay.kind === "permanent" && ["in_care", "ended"].includes(stay.status) &&
+      <Followups key={path + ":" + state.revision} path={path} role={stay.role} active={stay.status === "in_care"} />}
     {contact && <section aria-labelledby="contact-title">
       <h2 id="contact-title">اطلاعات تماس خصوصی</h2>
       {contact.address && <p>{contact.address}</p>}
