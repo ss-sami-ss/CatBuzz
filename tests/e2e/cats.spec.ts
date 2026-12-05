@@ -96,6 +96,18 @@ test("registers an unknown cat with two photos and serves only published derivat
   await page.getByRole("button", { name: "ثبت پرونده", exact: true }).click();
   await expect(page).toHaveURL(/\/cats\/[a-f0-9-]+$/, { timeout: 20_000 });
   const id = page.url().split("/").at(-1)!;
+  const claim = page.getByRole("region", { name: "ادعای مالکیت" });
+  await claim.getByLabel("شرح خصوصی ادعا").fill("ادعای نمونه در آزمون مرورگری");
+  await claim.getByLabel("تصویر مدرک خصوصی").setInputFiles({ name: "private-proof.jpg", mimeType: "image/jpeg", buffer: photo });
+  await claim.getByRole("button", { name: "ثبت ادعا" }).click();
+  await expect(claim.getByText("ادعا برای بررسی ثبت شد.")).toBeVisible({ timeout: 20_000 });
+  const proofUrl = (await claim.getByRole("link", { name: "مشاهدهٔ مدرک خصوصی" }).getAttribute("href"))!;
+  const proofResponse = await page.request.get(proofUrl);
+  expect(proofResponse.status()).toBe(200);
+  expect(proofResponse.headers()["cache-control"]).toContain("no-store");
+  expect((await request.get(proofUrl)).status()).toBe(401);
+  await claim.getByRole("button", { name: "پس گرفتن ادعا" }).click();
+  await expect(claim.getByText("ادعا پس گرفته شد.")).toBeVisible();
   const poll = page.getByRole("region", { name: "نظرسنجی نام" });
   await poll.getByLabel("نام‌های پیشنهادی، هر نام در یک خط").fill("نام آزمایشی اول\nنام آزمایشی دوم");
   await poll.getByLabel("پایان رأی‌گیری به وقت محلی").fill("2099-12-01T10:00");

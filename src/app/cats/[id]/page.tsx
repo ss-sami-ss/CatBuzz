@@ -14,6 +14,7 @@ import { ageLabels, dateFormat, sexLabels } from "../labels";
 import styles from "../cats.module.css";
 import { FundingPanel } from "./funding-panel";
 import { NamePollPanel } from "./name-poll-panel";
+import { OwnershipClaim } from "./ownership-claim";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,7 @@ export default async function CatPage({ params }: { params: Promise<{ id: string
         {cat.needs.length > 0 && <><dt>نیازها</dt><dd>{cat.needs.map((item) => needLabels[item]).join("، ")}</dd></>}
       </dl>
       <FundingPanel catId={cat.id} />
+      <OwnershipClaim key={cat.id} catId={cat.id} active={canVote} />
       <NamePollPanel key={cat.id} catId={cat.id} version={cat.version} canVote={canVote} canManage={canVote && owner[0]?.id === session?.userId} />
       {history.length > 0 && <section aria-labelledby="name-history">
         <h2 id="name-history">تاریخچهٔ نام</h2>
