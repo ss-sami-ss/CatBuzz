@@ -113,6 +113,23 @@ test("registers an unknown cat with two photos and serves only published derivat
   await expect(claim.getByText("ادعا پس گرفته شد.")).toBeVisible();
   await page.reload();
   await expect(claim.getByText("پس‌گرفته‌شده")).toBeVisible();
+  const adoption = page.getByRole("region", { name: "سرپرستی و خانهٔ موقت" });
+  const listingForm = adoption.getByRole("form", { name: "ثبت آگهی سرپرستی" });
+  await listingForm.getByLabel("نوع آگهی").selectOption("permanent");
+  await listingForm.getByLabel("توضیح عمومی آگهی").fill("آگهی نمونه برای سرپرستی");
+  await listingForm.getByRole("button", { name: "ثبت آگهی" }).click();
+  await expect(adoption.getByText("آگهی نمونه برای سرپرستی")).toBeVisible();
+  const applicant = await browser.newContext({ baseURL });
+  try {
+    await signUp(applicant.request, request, mailpit!);
+    const applicantPage = await applicant.newPage();
+    await applicantPage.goto(origin + "/cats/" + id);
+    const application = applicantPage.getByRole("form", { name: "درخواست سرپرستی دائم" });
+    await application.getByLabel("یادداشت خصوصی درخواست").fill("یادداشت خصوصی متقاضی");
+    await application.getByRole("button", { name: "ارسال درخواست" }).click();
+    await expect(applicantPage.getByText("درخواست سرپرستی برای بررسی ثبت شد.")).toBeVisible();
+    await expect(adoption.getByText("یادداشت خصوصی متقاضی")).toHaveCount(0);
+  } finally { await applicant.close(); }
   const poll = page.getByRole("region", { name: "نظرسنجی نام" });
   await poll.getByLabel("نام‌های پیشنهادی، هر نام در یک خط").fill("نام آزمایشی اول\nنام آزمایشی دوم");
   await poll.getByLabel("پایان رأی‌گیری به وقت محلی").fill("2099-12-01T10:00");

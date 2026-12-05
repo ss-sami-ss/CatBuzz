@@ -15,6 +15,12 @@ const publicCat = and(eq(cats.custody, "street"), eq(cats.lifecycle, "active"), 
 const listingFields = { id: adoptionListings.id, catId: adoptionListings.catId, kind: adoptionListings.kind,
   description: adoptionListings.description, createdAt: adoptionListings.createdAt };
 
+export function listOpenAdoptions(db: Db, catId?: string) {
+  return db.select(listingFields).from(adoptionListings).innerJoin(cats, eq(cats.id, adoptionListings.catId))
+    .where(and(publicCat, eq(adoptionListings.status, "open"), catId ? eq(adoptionListings.catId, catId) : undefined))
+    .orderBy(desc(adoptionListings.createdAt), desc(adoptionListings.id)).limit(50);
+}
+
 function idFrom({ id }: Params) {
   const parsed = Uuid.safeParse(id);
   if (!parsed.success) throw new ApiError("NOT_FOUND");
@@ -36,10 +42,7 @@ export function createAdoptionHandlers(db: () => Db, session: (request: Request)
   }
 
   return {
-    list: withApi(async (_request, ctx) => ok(ctx, await db().select(listingFields).from(adoptionListings)
-      .innerJoin(cats, eq(cats.id, adoptionListings.catId))
-      .where(and(publicCat, eq(adoptionListings.status, "open")))
-      .orderBy(desc(adoptionListings.createdAt), desc(adoptionListings.id)).limit(50))),
+    list: withApi(async (_request, ctx) => ok(ctx, await listOpenAdoptions(db()))),
     create: withApi(async (request, ctx) => {
       const actor = await active(request);
       const input = await parseJson(request, AdoptionInput);
