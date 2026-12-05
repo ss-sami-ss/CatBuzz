@@ -11,6 +11,7 @@ import { ok, parseJson, withApi } from "../http/respond";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Params = { id: string };
+type EndOutcome = NonNullable<(typeof placements.$inferSelect)["endOutcome"]>;
 const reviewWindowMs = 14 * 86_400_000;
 const localDate = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Tehran" });
 
@@ -19,6 +20,13 @@ function handoverWindow(row: { fromDate: string; toDate: string | null }, now: D
   if (day < row.fromDate) return "early";
   if (row.toDate !== null && day >= row.toDate) return "expired";
   return "open";
+}
+function endConfirmations(db: Pick<Db, "selectDistinctOn">, id: string, parties: string[]) {
+  return db.selectDistinctOn([auditLogs.actorId], { actor: auditLogs.actorId,
+    outcome: sql<EndOutcome>`${auditLogs.changes}->>'outcome'`,
+  }).from(auditLogs).where(and(eq(auditLogs.resourceKind, "placement"), eq(auditLogs.resourceId, id),
+    eq(auditLogs.action, "placement.end_confirmed"), inArray(auditLogs.actorId, parties)))
+    .orderBy(auditLogs.actorId, sql`(${auditLogs.changes}->>'version')::int desc nulls last`, desc(auditLogs.occurredAt), desc(auditLogs.id));
 }
 
 function idFrom({ id }: Params) {
@@ -141,11 +149,17 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
       const id = idFrom(ctx.params);
       const [row] = await db().select().from(placements).where(eq(placements.id, id));
       if (!row || (row.caregiverId !== actor && row.requesterId !== actor)) throw new ApiError("NOT_FOUND");
-      const members = await db().select({ id: cats.id, name: cats.currentName }).from(placementCats)
-        .innerJoin(cats, eq(cats.id, placementCats.catId)).where(eq(placementCats.placementId, id)).orderBy(cats.id);
+      const other = row.requesterId === actor ? row.caregiverId : row.requesterId;
+      const [members, confirmations] = await Promise.all([
+        db().select({ id: cats.id, name: cats.currentName }).from(placementCats)
+          .innerJoin(cats, eq(cats.id, placementCats.catId)).where(eq(placementCats.placementId, id)).orderBy(cats.id),
+        row.status === "in_care" ? endConfirmations(db(), id, [actor, other]) : [],
+      ]);
       return ok(ctx, { ...row, role: row.caregiverId === actor ? "caregiver" : "requester",
         catIds: members.map(({ id }) => id), cats: members, checkoutAvailable: false,
-        handoverWindow: row.status === "accepted" ? handoverWindow(row, clock()) : null });
+        handoverWindow: row.status === "accepted" ? handoverWindow(row, clock()) : null,
+        endConfirmations: { mine: confirmations.find((item) => item.actor === actor)?.outcome ?? null,
+          other: confirmations.find((item) => item.actor === other)?.outcome ?? null } });
     }),
     handover: withApi<Params>(async (request, ctx) => {
       const actor = await active(request);
@@ -273,9 +287,7 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
         const row = await lock(tx, id, actor);
         if (row.version !== input.version || row.status !== "in_care") throw new ApiError("CONFLICT");
         const other = row.requesterId === actor ? row.caregiverId : row.requesterId;
-        const [counterpart] = await tx.select({ outcome: sql<string>`${auditLogs.changes}->>'outcome'` }).from(auditLogs)
-          .where(and(eq(auditLogs.actorId, other), eq(auditLogs.resourceId, id), eq(auditLogs.action, "placement.end_confirmed")))
-          .orderBy(desc(auditLogs.occurredAt), desc(auditLogs.id)).limit(1);
+        const [counterpart] = await endConfirmations(tx, id, [other]);
         const matching = counterpart?.outcome === input.outcome;
         if (input.outcome === "adopted") {
           const catIds = await lockPlacedCats(tx, id);
@@ -290,9 +302,9 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
             throw new ApiError("CONFLICT", { message: "برای ثبت پایان با واگذاری دائم، ابتدا درخواست سرپرستی دائم همهٔ گربه‌های این نگهداری باید پذیرفته شود." });
           }
         }
-        await tx.insert(auditLogs).values({ actorId: actor, action: "placement.end_confirmed", resourceKind: "placement",
-          resourceId: id, requestId: ctx.requestId, changes: { outcome: input.outcome, ...(input.reason ? { reason: input.reason } : {}) } });
         const version = row.version + 1;
+        await tx.insert(auditLogs).values({ actorId: actor, action: "placement.end_confirmed", resourceKind: "placement",
+          resourceId: id, requestId: ctx.requestId, changes: { version, outcome: input.outcome, ...(input.reason ? { reason: input.reason } : {}) } });
         await tx.update(placements).set(matching ? { status: "ended", endOutcome: input.outcome, endedAt: clock(), version } : { version })
           .where(eq(placements.id, id));
         if (matching) await tx.update(placementCats).set({ active: false }).where(eq(placementCats.placementId, id));

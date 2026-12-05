@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useReducer, type FormEvent } from "react";
+import { useEffect, useReducer, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { api, Failure, message, value, write } from "../../data";
 import { uploadPhoto, validatePhotos } from "../../../cats/new/cat-data";
@@ -12,6 +12,8 @@ import { Followups } from "./followups";
 
 type StayData = { status: string; version: number; role: "caregiver" | "requester"; mode: string; kind: string; catIds: string[];
   handoverWindow?: "early" | "expired" | "open" | null;
+  endOutcome?: EndOutcome | null;
+  endConfirmations?: { mine: EndOutcome | null; other: EndOutcome | null };
   cats?: { id: string; name: string | null }[];
   fromDate: string; toDate: string; caregiverHandoverAt: string | null; requesterHandoverAt: string | null };
 type Contact = { address: string | null; phone: string | null };
@@ -29,6 +31,39 @@ function reduce(state: State, intent: Intent): State {
   }
 }
 const statusLabels: Record<string, string> = { accepted: "پذیرفته شده", in_care: "در حال نگهداری", ended: "پایان یافته", cancelled: "لغو شده" };
+const endLabels = { returned: "بازگشت", transferred: "انتقال", adopted: "سرپرستی دائم", terminated_early: "پایان زودهنگام" };
+type EndOutcome = keyof typeof endLabels;
+
+function EndForm({ stay, pending, submit, refresh }: {
+  stay: StayData; pending: boolean; submit: (body: object) => void; refresh: () => void;
+}) {
+  const { mine, other } = stay.endConfirmations ?? { mine: null, other: null };
+  const [outcome, setOutcome] = useState<string>(other ?? mine ?? "returned");
+  return <section aria-labelledby="end-title">
+    <h2 id="end-title">پایان نگهداری</h2>
+    {mine && <p>تأیید شما {endLabels[mine]} است.</p>}
+    {other && <p>تأیید طرف مقابل {endLabels[other]} است.</p>}
+    {mine && !other && <p>منتظر تأیید طرف مقابل است.</p>}
+    {mine && other && mine !== other && <p>انتخاب دو طرف متفاوت است. برای پایان، هر دو باید یک نتیجه را تأیید کنند.</p>}
+    <form className={styles.form} aria-label="تأیید پایان نگهداری" onSubmit={(event) => {
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      submit({ version: stay.version, outcome, reason: outcome === "terminated_early" ? value(fields, "reason") : undefined });
+    }}>
+      <label>نتیجهٔ نگهداری <select name="outcome" value={outcome} onChange={(event) => setOutcome(event.target.value)}>
+        {Object.entries(endLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select></label>
+      {outcome === "terminated_early" && <label>دلیل خصوصی پایان زودهنگام <select name="reason" required defaultValue="">
+        <option value="">انتخاب دلیل</option><option value="welfare">رفاه گربه</option><option value="availability">تغییر امکان نگهداری</option>
+        <option value="mutual_agreement">توافق دو طرف</option><option value="other">سایر دلایل</option>
+      </select></label>}
+      <div className={styles.nav}>
+        <Button type="submit" disabled={pending}>تأیید پایان نگهداری</Button>
+        <Button type="button" variant="secondary" disabled={pending} onClick={refresh}>به‌روزرسانی وضعیت پایان</Button>
+      </div>
+    </form>
+  </section>;
+}
 const checks = [["food", "غذا"], ["water", "آب"], ["litter", "دستشویی"], ["medication", "دارو"]] as const;
 
 export function Stay({ id }: { id: string }) {
@@ -131,14 +166,9 @@ export function Stay({ id }: { id: string }) {
         {item.photoUrls.map((url, index) => <a key={url} href={url}>مشاهدهٔ عکس خصوصی {index + 1}</a>)}
       </li>)}</ul> : <p>هنوز گزارشی ثبت نشده است.</p>}
     </section>
-    {stay.status === "in_care" && <form className={styles.form} onSubmit={(event) => {
-      event.preventDefault();
-      const fields = new FormData(event.currentTarget);
-      const outcome = value(fields, "outcome");
-      send("end", { version: stay.version, outcome, reason: outcome === "terminated_early" ? value(fields, "reason") : undefined }, "تأیید پایان ثبت شد.");
-    }}><label>نتیجهٔ نگهداری <select name="outcome"><option value="returned">بازگشت</option><option value="transferred">انتقال</option><option value="adopted">سرپرستی دائم</option><option value="terminated_early">پایان زودهنگام</option></select></label>
-      <label>دلیل پایان زودهنگام <select name="reason"><option value="">انتخاب دلیل</option><option value="welfare">رفاه گربه</option><option value="availability">تغییر امکان نگهداری</option><option value="mutual_agreement">توافق دو طرف</option><option value="other">سایر دلایل</option></select></label>
-      <Button type="submit" disabled={state.pending}>تأیید پایان نگهداری</Button></form>}
+    {stay.status === "in_care" && <EndForm key={stay.version} stay={stay} pending={state.pending}
+      submit={(body) => send("end", body, "تأیید پایان ثبت شد.")} refresh={() => dispatch({ type: "refresh", notice: "" })} />}
+    {stay.status === "ended" && stay.endOutcome && <p>نتیجهٔ نهایی نگهداری {endLabels[stay.endOutcome]} است.</p>}
     {stay.status === "ended" && <form className={styles.form} onSubmit={(event) => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);

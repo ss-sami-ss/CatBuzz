@@ -179,6 +179,20 @@ test("registers an unknown cat with two photos and serves only published derivat
       await expect(receiverFollowup.getByText("تکمیل شده")).toBeVisible();
       await ownerFollowup.getByRole("button", { name: "به‌روزرسانی پیگیری‌ها" }).click();
       await expect(ownerFollowup.getByText("نتیجهٔ پیگیری آزمایشی")).toBeVisible();
+      const ownerEnd = ownerStay.getByRole("region", { name: "پایان نگهداری" });
+      const receiverEnd = applicantPage.getByRole("region", { name: "پایان نگهداری" });
+      await ownerEnd.getByRole("button", { name: "تأیید پایان نگهداری" }).click();
+      await expect(ownerEnd.getByText("منتظر تأیید طرف مقابل است.")).toBeVisible();
+      await receiverEnd.getByRole("button", { name: "به‌روزرسانی وضعیت پایان" }).click();
+      await expect(receiverEnd.getByText("تأیید طرف مقابل بازگشت است.")).toBeVisible();
+      await receiverEnd.getByLabel("نتیجهٔ نگهداری").selectOption("transferred");
+      await receiverEnd.getByRole("button", { name: "تأیید پایان نگهداری" }).click();
+      await expect(receiverEnd.getByText(/انتخاب دو طرف متفاوت است/)).toBeVisible();
+      await receiverEnd.getByLabel("نتیجهٔ نگهداری").selectOption("returned");
+      await receiverEnd.getByRole("button", { name: "تأیید پایان نگهداری" }).click();
+      await expect(applicantPage.getByText("نتیجهٔ نهایی نگهداری بازگشت است.")).toBeVisible();
+      await ownerEnd.getByRole("button", { name: "به‌روزرسانی وضعیت پایان" }).click();
+      await expect(ownerStay.getByText("نتیجهٔ نهایی نگهداری بازگشت است.")).toBeVisible();
     } finally { await ownerStay.close(); }
   } finally { await applicant.close(); }
   const poll = page.getByRole("region", { name: "نظرسنجی نام" });
