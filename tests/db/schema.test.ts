@@ -19,6 +19,7 @@ import sharp from "sharp";
 import { createUploadHandlers } from "@/server/media/upload-handlers";
 import { getMediaStorage } from "@/server/media/storage";
 import { cleanOrphanVideos } from "@/server/media/video-cleanup";
+import { cleanOrphanPrivateImages } from "@/server/media/private-image-cleanup";
 import { processNextVideo } from "@/server/media/video-worker";
 import { createDuplicateHandlers } from "@/server/cats/duplicate-handlers";
 import { createNamePollHandlers } from "@/server/cats/name-polls";
@@ -847,6 +848,24 @@ describe("T51 private messages", () => {
     expect(jpeg.status).toBe(200);
     expect(jpeg.headers.get("cache-control")).toBe("private, no-store");
     expect((await sharp(Buffer.from(await jpeg.arrayBuffer())).metadata()).format).toBe("jpeg");
+    const referenced = [...objects.keys()][0]!;
+    const unattached = (conversation: string) => `private/conversations/${conversation}/${crypto.randomUUID()}-${"a".repeat(64)}.jpg`;
+    const expired = unattached(id);
+    const missingConversation = unattached(crypto.randomUUID());
+    const fresh = unattached(id);
+    const malformed = `private/conversations/${id}/unknown.jpg`;
+    const now = new Date();
+    const old = new Date(now.getTime() - 25 * 60 * 60_000);
+    for (const key of [expired, missingConversation, fresh, malformed]) objects.set(key, png);
+    const cleanupStorage = {
+      async *list() {
+        for (const key of objects.keys()) yield { key, modifiedAt: key === fresh ? now : old };
+      },
+      remove: async (key: string) => { objects.delete(key); },
+    };
+    await cleanOrphanPrivateImages(db, cleanupStorage, now);
+    await cleanOrphanPrivateImages(db, cleanupStorage, now);
+    expect([...objects.keys()]).toEqual([referenced, fresh, malformed]);
     const block = (userId: string, blocked: boolean) => chat(userId).block(
       new Request(url, { method: "PUT", body: JSON.stringify({ blocked }) }), context,
     );

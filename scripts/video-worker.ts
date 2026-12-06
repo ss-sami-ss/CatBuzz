@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { createDb } from "@/server/db/client";
 import { serverEnv } from "@/server/env";
 import { getMediaStorage } from "@/server/media/storage";
+import { cleanOrphanPrivateImages } from "@/server/media/private-image-cleanup";
 import { cleanOrphanVideos } from "@/server/media/video-cleanup";
 import { processNextVideo } from "@/server/media/video-worker";
 
@@ -67,6 +68,11 @@ async function main() {
           await cleanOrphanVideos(db, storage, new Date());
         } catch {
           console.error("Video orphan cleanup failed; will retry");
+        }
+        try {
+          await cleanOrphanPrivateImages(db, storage, new Date());
+        } catch {
+          console.error("Private image orphan cleanup failed; will retry");
         }
       }
       try {
