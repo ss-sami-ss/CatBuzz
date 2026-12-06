@@ -13,7 +13,7 @@ import { createFundingHandlers } from "@/server/funding/handlers";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { WebSocket } from "ws";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { createUploadHandlers } from "@/server/media/upload-handlers";
@@ -27,6 +27,7 @@ import { createMissionHandlers } from "@/server/missions/handlers";
 import { createGroupHandlers } from "@/server/groups/handlers";
 import { createCommunityHandlers } from "@/server/groups/community-posts";
 import { createGroupMessageHandlers } from "@/server/groups/message-handlers";
+import { createPrivateMessageHandlers } from "@/server/groups/private-messages";
 import { createGroupRealtimeServer } from "@/server/groups/realtime-server";
 import { groupRealtimeChannel } from "@/server/groups/realtime-signal";
 import { requireGroupRole } from "@/server/auth/access-policy";
@@ -747,6 +748,41 @@ describe("duplicate cat requests", () => {
   });
 });
 
+
+describe("T51 private messages", () => {
+  it("deduplicates reciprocal starts and sends, and hides history after revocation", async () => {
+    const first = await newUser("sample_direct_first");
+    const second = await newUser("sample_direct_second");
+    const other = await newUser("sample_direct_other");
+    const chat = (userId: string) => createPrivateMessageHandlers(() => db,
+      async () => ({ userId, sessionId: userId, status: "active" }), () => "sample-private-cursor-secret");
+    const url = "http://localhost/api/v1/conversations";
+    const post = (body: object) => new Request(url, { method: "POST", body: JSON.stringify(body) });
+    const starts = await Promise.all([chat(first).start(post({ recipientId: second })), chat(second).start(post({ recipientId: first }))]);
+    expect(starts.map(({ status }) => status).sort()).toEqual([200, 201]);
+    const [left, right] = await Promise.all(starts.map((response) => response.json()));
+    expect(left.data).toEqual(right.data);
+    const id = left.data.id as string;
+    const context = { params: Promise.resolve({ id }) };
+    const body = { clientMessageId: crypto.randomUUID(), body: "Private sample message" };
+    expect((await chat(other).send(post(body), context)).status).toBe(404);
+    expect((await chat(other).list(new Request(url), context)).status).toBe(404);
+    const sends = await Promise.all([chat(first).send(post(body), context), chat(first).send(post(body), context)]);
+    expect(sends.map(({ status }) => status).sort()).toEqual([200, 201]);
+    expect((await chat(second).send(post(body), context)).status).toBe(409);
+    const page = await (await chat(second).list(new Request(url), context)).json();
+    expect(page.data).toMatchObject([{ authorId: first, body: body.body }]);
+    expect(page.meta.nextCursor).toBeTruthy();
+    const next = await (await chat(second).list(new Request(url + "?cursor=" + encodeURIComponent(page.meta.nextCursor)), context)).json();
+    expect(next.data).toEqual([]);
+    await db.update(s.conversationParticipants).set({ leftAt: new Date() }).where(and(
+      eq(s.conversationParticipants.conversationId, id), eq(s.conversationParticipants.userId, second),
+    ));
+    expect((await chat(first).list(new Request(url), context)).status).toBe(404);
+    expect((await chat(second).send(post(body), context)).status).toBe(404);
+    expect((await chat(first).start(post({ recipientId: second }))).status).toBe(404);
+  });
+});
 
 describe("Q10 and Q11 group messages", () => {
   it("replays messages in order and closes the socket when membership is revoked", async () => {

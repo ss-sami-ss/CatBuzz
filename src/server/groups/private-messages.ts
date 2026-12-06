@@ -1,0 +1,122 @@
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
+import { IsoDateTime, Uuid } from "@/shared/contracts/common";
+import { GroupMessageQuery, SendGroupMessage } from "@/shared/contracts/group-messages";
+import { authHandlers } from "../auth/handlers";
+import type { SessionUser } from "../auth/auth-service";
+import { getDb, type Db } from "../db/client";
+import { conversationParticipants, conversations, messages, users } from "../db/schema";
+import { serverEnv } from "../env";
+import { ApiError } from "../http/api-error";
+import { decodeCursor, encodeCursor } from "../http/cursor";
+import { ok, parseJson, parseQuery, withApi } from "../http/respond";
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+type Params = { id: string };
+const startInput = z.strictObject({ recipientId: Uuid });
+const fields = {
+  id: messages.id, authorId: messages.authorId, body: messages.body,
+  createdAt: sql<string>`to_char(${messages.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+};
+
+export function createPrivateMessageHandlers(db: () => Db, session: (request: Request) => Promise<SessionUser>, secret: () => string) {
+  async function actor(request: Request) {
+    const user = await session(request);
+    if (user.status !== "active") throw new ApiError("FORBIDDEN");
+    return user.userId.toLowerCase();
+  }
+
+  async function authorize(tx: Tx, id: string, userId: string, write: boolean) {
+    const [row] = await tx.select({ id: conversations.id }).from(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.kind, "private"), sql`exists (
+        select 1 from conversation_participants member where member.conversation_id = ${conversations.id}
+          and member.user_id = ${userId}::uuid and member.left_at is null
+      )`)).for(write ? "update" : "share");
+    if (!row) throw new ApiError("NOT_FOUND");
+    const parties = await tx.select({ id: users.id, username: users.username, status: users.status, leftAt: conversationParticipants.leftAt })
+      .from(conversationParticipants).innerJoin(users, eq(users.id, conversationParticipants.userId))
+      .where(eq(conversationParticipants.conversationId, id)).orderBy(users.id).for("share", { of: [conversationParticipants, users] });
+    const member = parties.find((party) => party.id === userId);
+    if (!member || parties.length !== 2 || parties.some((party) => party.leftAt || party.status !== "active")) throw new ApiError("NOT_FOUND");
+    return member;
+  }
+
+  function conversationId(params: Params) {
+    const id = Uuid.safeParse(params.id);
+    if (!id.success) throw new ApiError("NOT_FOUND");
+    return id.data.toLowerCase();
+  }
+
+  return {
+    start: withApi(async (request, ctx) => {
+      const userId = await actor(request);
+      const recipientId = (await parseJson(request, startInput)).recipientId.toLowerCase();
+      if (userId === recipientId) throw new ApiError("VALIDATION_FAILED");
+      const result = await db().transaction(async (tx) => {
+        const ids = [userId, recipientId];
+        // Both directions take the same ordered account locks before searching or inserting.
+        const accounts = await tx.select({ status: users.status }).from(users).where(inArray(users.id, ids)).orderBy(users.id).for("no key update");
+        if (accounts.length !== 2 || accounts.some(({ status }) => status !== "active")) throw new ApiError("NOT_FOUND");
+        const [existing] = await tx.select({ id: conversations.id,
+          revoked: sql<boolean>`bool_or(${conversationParticipants.leftAt} is not null)` }).from(conversations)
+          .innerJoin(conversationParticipants, eq(conversationParticipants.conversationId, conversations.id))
+          .where(and(eq(conversations.kind, "private"), inArray(conversationParticipants.userId, ids)))
+          .groupBy(conversations.id).having(sql`count(*) = 2 and (select count(*) from conversation_participants cp
+            where cp.conversation_id = ${conversations.id}) = 2`)
+          .orderBy(asc(conversations.createdAt), asc(conversations.id)).limit(1);
+        if (existing) {
+          if (existing.revoked) throw new ApiError("NOT_FOUND");
+          return { id: existing.id, created: false };
+        }
+        const [saved] = await tx.insert(conversations).values({ kind: "private" }).returning({ id: conversations.id });
+        await tx.insert(conversationParticipants).values(ids.map((userId) => ({ conversationId: saved!.id, userId })));
+        return { id: saved!.id, created: true };
+      });
+      return ok(ctx, { id: result.id }, { status: result.created ? 201 : 200 });
+    }),
+    list: withApi<Params>(async (request, ctx) => {
+      const userId = await actor(request);
+      const id = conversationId(ctx.params);
+      const { cursor, limit } = parseQuery(request, GroupMessageQuery);
+      const scope = secret() + ":private-messages:" + id;
+      const marker = cursor ? decodeCursor(cursor, scope) : undefined;
+      if (marker && (!Uuid.safeParse(marker.id).success || !IsoDateTime.safeParse(marker.sortKey).success)) throw new ApiError("INVALID_CURSOR");
+      return db().transaction(async (tx) => {
+        await authorize(tx, id, userId, false);
+        const rows = await tx.select({ ...fields, username: users.username }).from(messages)
+          .innerJoin(users, eq(users.id, messages.authorId)).where(and(
+            eq(messages.conversationId, id), eq(messages.moderation, "visible"),
+            marker ? sql`(${messages.createdAt}, ${messages.id}) > (${marker.sortKey}::timestamptz, ${marker.id}::uuid)` : undefined,
+          )).orderBy(marker ? asc(messages.createdAt) : desc(messages.createdAt), marker ? asc(messages.id) : desc(messages.id)).limit(limit);
+        if (!marker) rows.reverse();
+        const last = rows.at(-1);
+        return ok(ctx, rows, { nextCursor: last ? encodeCursor({ id: last.id, sortKey: last.createdAt }, scope) : cursor ?? null });
+      });
+    }),
+    send: withApi<Params>(async (request, ctx) => {
+      const userId = await actor(request);
+      const id = conversationId(ctx.params);
+      const { body, clientMessageId } = await parseJson(request, SendGroupMessage);
+      return db().transaction(async (tx) => {
+        const { username } = await authorize(tx, id, userId, true);
+        const key = clientMessageId.toLowerCase();
+        const [previous] = await tx.select({ ...fields, moderation: messages.moderation }).from(messages)
+          .where(and(eq(messages.conversationId, id), eq(messages.clientMessageId, key)));
+        if (previous) {
+          const { moderation, ...message } = previous;
+          if (message.authorId !== userId || message.body !== body || moderation !== "visible") throw new ApiError("CONFLICT");
+          return ok(ctx, { ...message, username });
+        }
+        const [message] = await tx.insert(messages).values({
+          conversationId: id, authorId: userId, clientMessageId: key, body,
+          createdAt: sql`greatest(clock_timestamp(), (select max(m.created_at) + interval '1 microsecond' from messages m where m.conversation_id = ${id}::uuid))`,
+        }).returning(fields);
+        return ok(ctx, { ...message!, username }, { status: 201 });
+      });
+    }),
+  };
+}
+
+export const privateMessageHandlers = createPrivateMessageHandlers(
+  getDb, (request) => authHandlers().requireSession(request), () => serverEnv().CURSOR_SECRET,
+);
