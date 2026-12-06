@@ -120,6 +120,13 @@
       "when": 1796550639201,
       "tag": "0016_aspiring_squadron_sinister",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796552935360,
+      "tag": "0017_stale_susan_delgado",
+      "breakpoints": true
     }
   ]
 }

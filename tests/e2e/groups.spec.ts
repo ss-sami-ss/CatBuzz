@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import sharp from "sharp";
 
 async function signUp(page: Page, request: APIRequestContext, mailpit: string) {
   const email = randomUUID() + "@example.test";
@@ -65,14 +66,28 @@ test("two signed-in users exchange group and private messages and lose access af
     await memberPage.goto("/messages");
     await memberPage.getByRole("link", { name: "کاربر CatBuzz" }).click();
     await ready(memberPage.getByRole("log").getByText("پیام خصوصی آزمایشی")).toBeVisible();
-    await memberPage.getByText("گزارش پیام", { exact: true }).click();
-    await memberPage.getByLabel("دلیل گزارش").selectOption("other");
-    await memberPage.getByLabel("توضیح").fill("شرح آزمایشی برای ثبت گزارش");
-    await memberPage.getByRole("button", { name: "ثبت گزارش" }).click();
+    await page.getByText("افزودن تصویر", { exact: true }).click();
+    await page.getByLabel("عکس پیام").setInputFiles({
+      name: "sample.png", mimeType: "image/png",
+      buffer: await sharp({ create: { width: 4, height: 4, channels: 3, background: "orange" } }).png().toBuffer(),
+    });
+    await page.getByRole("button", { name: "ارسال تصویر", exact: true }).click();
+    const imageLink = memberPage.getByRole("link", { name: "دریافت تصویر پیام" });
+    await ready(imageLink).toBeVisible();
+    const imageUrl = (await imageLink.getAttribute("href"))!;
+    const imageResponse = await memberPage.request.get(imageUrl);
+    expect(imageResponse.status()).toBe(200);
+    expect(imageResponse.headers()["content-type"]).toBe("image/jpeg");
+    const textMessage = memberPage.getByRole("listitem").filter({ hasText: "پیام خصوصی آزمایشی" });
+    await textMessage.getByText("گزارش پیام", { exact: true }).click();
+    await textMessage.getByLabel("دلیل گزارش").selectOption("other");
+    await textMessage.getByLabel("توضیح").fill("شرح آزمایشی برای ثبت گزارش");
+    await textMessage.getByRole("button", { name: "ثبت گزارش" }).click();
     await expect(memberPage.getByText("گزارش ثبت شد.")).toBeVisible();
     await memberPage.getByText("مدیریت گفتگو", { exact: true }).click();
     await memberPage.getByRole("button", { name: "مسدود کردن گفتگو" }).click();
     await ready(page.getByText("این گفتگو در دسترس نیست.")).toBeVisible();
+    expect((await page.request.get(imageUrl)).status()).toBe(404);
     await expect(memberPage.getByRole("log")).toHaveCount(0);
     await memberPage.reload();
     await memberPage.getByRole("button", { name: "رفع مسدودسازی" }).click({ timeout: 15_000 });

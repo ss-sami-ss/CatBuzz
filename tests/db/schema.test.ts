@@ -801,8 +801,12 @@ describe("T51 private messages", () => {
     const first = await newUser("sample_direct_first");
     const second = await newUser("sample_direct_second");
     const other = await newUser("sample_direct_other");
+    const objects = new Map<string, Uint8Array>();
     const chat = (userId: string) => createPrivateMessageHandlers(() => db,
-      async () => ({ userId, sessionId: userId, status: "active" }), () => "sample-private-cursor-secret");
+      async () => ({ userId, sessionId: userId, status: "active" }), () => "sample-private-cursor-secret", () => ({
+        read: async (key) => objects.get(key) ?? null,
+        write: async (key, bytes) => { objects.set(key, bytes); },
+      }), async () => {});
     const url = "http://localhost/api/v1/conversations";
     const post = (body: object) => new Request(url, { method: "POST", body: JSON.stringify(body) });
     const starts = await Promise.all([chat(first).start(post({ recipientId: second })), chat(second).start(post({ recipientId: first }))]);
@@ -822,6 +826,27 @@ describe("T51 private messages", () => {
     expect(page.meta.nextCursor).toBeTruthy();
     const next = await (await chat(second).list(new Request(url + "?cursor=" + encodeURIComponent(page.meta.nextCursor)), context)).json();
     expect(next.data).toEqual([]);
+    const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: "orange" } }).png().toBuffer();
+    const imageUrl = url + "?clientMessageId=" + crypto.randomUUID() + "&size=" + png.length;
+    const upload = () => chat(first).sendImage(new Request(imageUrl, {
+      method: "POST", headers: { "Content-Type": "image/png" }, body: new Uint8Array(png),
+    }), context);
+    const imageResponse = await upload();
+    expect(imageResponse.status).toBe(201);
+    const { data: image } = await imageResponse.json();
+    const retry = await upload();
+    expect(retry.status).toBe(200);
+    expect((await retry.json()).data).toEqual(image);
+    expect(objects.size).toBe(1);
+    expect(image).toMatchObject({ body: "", hasImage: true });
+    expect(image).not.toHaveProperty("privateImageKey");
+    const download = (userId: string) => chat(userId).image(new Request(url),
+      { params: Promise.resolve({ id, messageId: image.id }) });
+    expect((await download(other)).status).toBe(404);
+    const jpeg = await download(second);
+    expect(jpeg.status).toBe(200);
+    expect(jpeg.headers.get("cache-control")).toBe("private, no-store");
+    expect((await sharp(Buffer.from(await jpeg.arrayBuffer())).metadata()).format).toBe("jpeg");
     const block = (userId: string, blocked: boolean) => chat(userId).block(
       new Request(url, { method: "PUT", body: JSON.stringify({ blocked }) }), context,
     );
@@ -833,6 +858,8 @@ describe("T51 private messages", () => {
     expect((await report(first)).status).toBe(404);
     expect((await block(second, true)).status).toBe(200);
     expect((await block(second, true)).status).toBe(200);
+    expect((await download(second)).status).toBe(404);
+    expect((await download(first)).status).toBe(404);
     const inbox = (userId: string) => chat(userId).inbox(new Request(url)).then((res) => res.json());
     expect((await inbox(first)).data).toEqual([expect.objectContaining({ id, blocked: false })]);
     expect((await inbox(second)).data).toEqual([expect.objectContaining({ id, blocked: true })]);

@@ -30,7 +30,7 @@ type Dependencies = {
   rateLimit: (ownerId: string) => Promise<void>;
 };
 
-async function readUpload(request: Request, expected: number) {
+export async function readUpload(request: Request, expected: number) {
   const declared = request.headers.get("content-length");
   if (declared !== null && declared !== String(expected)) throw new ApiError("VALIDATION_FAILED");
   const reader = request.body?.getReader();

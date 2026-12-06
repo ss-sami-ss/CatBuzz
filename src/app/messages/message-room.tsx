@@ -2,17 +2,17 @@
 
 import { useEffect, useReducer, useRef, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
-import type { Message } from "../groups/group-data";
-import { accessDenied, messageApi } from "./message-data";
+import { accessDenied, messageApi, type PrivateMessage } from "./message-data";
 import { ReportMessage } from "./report-message";
+import { SendImage } from "./send-image";
 import styles from "./messages.module.css";
 
 type State = {
-  rows: Message[]; phase: "loading" | "ready" | "denied"; connected: boolean; syncError: boolean;
+  rows: PrivateMessage[]; phase: "loading" | "ready" | "denied"; connected: boolean; syncError: boolean;
   attempt: number; body: string; sendKey: string | null; pending: boolean; ownBlock: boolean; error: string;
 };
 type Intent =
-  | { type: "rows"; rows: Message[] }
+  | { type: "rows"; rows: PrivateMessage[] }
   | { type: "connection"; connected: boolean }
   | { type: "denied"; ownBlock: boolean }
   | { type: "draft"; body: string }
@@ -171,7 +171,8 @@ export function MessageRoom({ id, viewer, realtimeUrl }: { id: string; viewer: s
           {state.rows.map((row) => <li key={row.id} data-own={row.authorId === viewer}>
             <div><strong><bdi>{row.authorId === viewer ? "شما" : row.username ?? "کاربر CatBuzz"}</bdi></strong>
               <time dateTime={row.createdAt}>{time.format(new Date(row.createdAt))}</time></div>
-            <p dir="auto">{row.body}</p>
+            {row.body && <p dir="auto">{row.body}</p>}
+            {row.hasImage && <a href={messageApi.imageUrl(id, row.id)} download="catbuzz-photo.jpg">دریافت تصویر پیام</a>}
             {row.authorId !== viewer && <ReportMessage id={id} messageId={row.id} />}
           </li>)}
         </ol>
@@ -183,6 +184,7 @@ export function MessageRoom({ id, viewer, realtimeUrl }: { id: string; viewer: s
             {state.pending && state.sendKey ? "در حال ارسال…" : state.sendKey ? "تلاش دوباره برای ارسال" : "ارسال پیام"}
           </Button>
         </form>
+        <SendImage id={id} refresh={refresh} />
       </>}
     {state.error && <p role="alert">{state.error}</p>}
   </section>;

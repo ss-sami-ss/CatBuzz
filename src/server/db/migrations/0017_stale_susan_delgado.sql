@@ -1,0 +1,1 @@
+ALTER TABLE "messages" ADD COLUMN "private_image_key" text;

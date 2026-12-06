@@ -87,6 +87,7 @@ export const messages = pgTable(
     /** Client-generated id for dedupe on reconnect/retry (T22). */
     clientMessageId: text().notNull(),
     body: text().notNull(),
+    privateImageKey: text(),
     moderation: moderationState().notNull().default("visible"),
     createdAt: createdAt(),
   },

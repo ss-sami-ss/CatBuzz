@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { IsoDateTime, Uuid } from "@/shared/contracts/common";
 import { GroupMessageQuery, SendGroupMessage } from "@/shared/contracts/group-messages";
+import { MAX_IMAGE_BYTES } from "@/shared/contracts/uploads";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
@@ -11,23 +13,33 @@ import { serverEnv } from "../env";
 import { ApiError } from "../http/api-error";
 import { decodeCursor, encodeCursor } from "../http/cursor";
 import { ok, parseJson, parseQuery, withApi } from "../http/respond";
+import { sanitizeImage } from "../media/image";
+import { getMediaStorage, type MediaStorage } from "../media/storage";
+import { readUpload } from "../media/upload-handlers";
+import { enforceRate } from "../rate-limit";
+import { getRedis } from "../redis";
 import { notifyConversationChanged } from "./realtime-signal";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Params = { id: string };
 const startInput = z.strictObject({ recipientId: Uuid });
 const blockInput = z.strictObject({ blocked: z.boolean() });
+const imageInput = z.strictObject({ clientMessageId: Uuid, size: z.coerce.number().int().positive().max(MAX_IMAGE_BYTES) });
 const reportInput = z.strictObject({
   messageId: Uuid, category: z.enum(["abuse", "privacy", "spam", "other"]),
   description: z.string().trim().min(5).max(1000),
 });
 const fields = {
   id: messages.id, authorId: messages.authorId, body: messages.body,
+  hasImage: sql<boolean>`${messages.privateImageKey} is not null`,
   createdAt: sql<string>`to_char(${messages.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
 };
 const peer = alias(conversationParticipants, "peer");
 
-export function createPrivateMessageHandlers(db: () => Db, session: (request: Request) => Promise<SessionUser>, secret: () => string) {
+export function createPrivateMessageHandlers(db: () => Db, session: (request: Request) => Promise<SessionUser>, secret: () => string,
+  storage: () => Pick<MediaStorage, "read" | "write"> = getMediaStorage,
+  limitImages = (userId: string) => enforceRate(getRedis(serverEnv().REDIS_URL),
+    { name: "private-message-image", limit: 30, windowSec: 600 }, userId)) {
   async function actor(request: Request) {
     const user = await session(request);
     if (user.status !== "active") throw new ApiError("FORBIDDEN");
@@ -55,6 +67,30 @@ export function createPrivateMessageHandlers(db: () => Db, session: (request: Re
     const id = Uuid.safeParse(params.id);
     if (!id.success) throw new ApiError("NOT_FOUND");
     return id.data.toLowerCase();
+  }
+
+  async function save(id: string, userId: string, clientMessageId: string, body: string, image?: Buffer) {
+    const key = clientMessageId.toLowerCase();
+    const imageKey = image ? `private/conversations/${id}/${key}-${createHash("sha256").update(image).digest("hex")}.jpg` : null;
+    return db().transaction(async (tx) => {
+      const { username } = await authorize(tx, id, userId, true);
+      const [previous] = await tx.select({ ...fields, moderation: messages.moderation, privateImageKey: messages.privateImageKey })
+        .from(messages).where(and(eq(messages.conversationId, id), eq(messages.clientMessageId, key)));
+      if (previous) {
+        const { moderation, privateImageKey, ...message } = previous;
+        if (message.authorId !== userId || message.body !== body || moderation !== "visible" || privateImageKey !== imageKey) {
+          throw new ApiError("CONFLICT");
+        }
+        return { message: { ...message, username }, status: 200 as const };
+      }
+      if (image && imageKey) await storage().write(imageKey, image, "image/jpeg");
+      const [message] = await tx.insert(messages).values({
+        conversationId: id, authorId: userId, clientMessageId: key, body, privateImageKey: imageKey,
+        createdAt: sql`greatest(clock_timestamp(), (select max(m.created_at) + interval '1 microsecond' from messages m where m.conversation_id = ${id}::uuid))`,
+      }).returning(fields);
+      await notifyConversationChanged(tx, id);
+      return { message: { ...message!, username }, status: 201 as const };
+    });
   }
 
   return {
@@ -164,22 +200,36 @@ export function createPrivateMessageHandlers(db: () => Db, session: (request: Re
       const userId = await actor(request);
       const id = conversationId(ctx.params);
       const { body, clientMessageId } = await parseJson(request, SendGroupMessage);
+      const { message, status } = await save(id, userId, clientMessageId, body);
+      return ok(ctx, message, { status });
+    }),
+    sendImage: withApi<Params>(async (request, ctx) => {
+      const userId = await actor(request);
+      const id = conversationId(ctx.params);
+      const { clientMessageId, size } = parseQuery(request, imageInput);
+      const mime = request.headers.get("content-type");
+      if (!mime || !["image/jpeg", "image/png", "image/webp"].includes(mime)) throw new ApiError("VALIDATION_FAILED");
+      await db().transaction((tx) => authorize(tx, id, userId, false));
+      await limitImages(userId);
+      const image = await sanitizeImage(await readUpload(request, size), mime);
+      const { message, status } = await save(id, userId, clientMessageId, "", image);
+      return ok(ctx, message, { status });
+    }),
+    image: withApi<Params & { messageId: string }>(async (request, ctx) => {
+      const userId = await actor(request);
+      const id = conversationId(ctx.params);
+      const messageId = conversationId({ id: ctx.params.messageId });
       return db().transaction(async (tx) => {
-        const { username } = await authorize(tx, id, userId, true);
-        const key = clientMessageId.toLowerCase();
-        const [previous] = await tx.select({ ...fields, moderation: messages.moderation }).from(messages)
-          .where(and(eq(messages.conversationId, id), eq(messages.clientMessageId, key)));
-        if (previous) {
-          const { moderation, ...message } = previous;
-          if (message.authorId !== userId || message.body !== body || moderation !== "visible") throw new ApiError("CONFLICT");
-          return ok(ctx, { ...message, username });
-        }
-        const [message] = await tx.insert(messages).values({
-          conversationId: id, authorId: userId, clientMessageId: key, body,
-          createdAt: sql`greatest(clock_timestamp(), (select max(m.created_at) + interval '1 microsecond' from messages m where m.conversation_id = ${id}::uuid))`,
-        }).returning(fields);
-        await notifyConversationChanged(tx, id);
-        return ok(ctx, { ...message!, username }, { status: 201 });
+        await authorize(tx, id, userId, false);
+        const [row] = await tx.select({ key: messages.privateImageKey }).from(messages)
+          .where(and(eq(messages.conversationId, id), eq(messages.id, messageId), eq(messages.moderation, "visible"))).for("share");
+        if (!row?.key) throw new ApiError("NOT_FOUND");
+        const bytes = await storage().read(row.key, MAX_IMAGE_BYTES);
+        if (!bytes) throw new ApiError("NOT_FOUND");
+        return new Response(new Uint8Array(bytes), { headers: {
+          "Content-Type": "image/jpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+          "x-request-id": ctx.requestId,
+        } });
       });
     }),
   };
