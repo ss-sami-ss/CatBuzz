@@ -12,3 +12,4 @@ export * from "./counseling";
 export * from "./ops";
 export * from "./auth";
 export * from "./veterinary";
+export * from "./education";

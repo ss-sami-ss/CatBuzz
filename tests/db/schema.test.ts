@@ -16,6 +16,7 @@ import { WebSocket } from "ws";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import sharp from "sharp";
+import { createEducationHandlers } from "@/server/care/education-handlers";
 import { createUploadHandlers } from "@/server/media/upload-handlers";
 import { getMediaStorage } from "@/server/media/storage";
 import { cleanOrphanVideos } from "@/server/media/video-cleanup";
@@ -1156,6 +1157,57 @@ describe("mission acceptance (Q06–Q08)", () => {
     expect((await (await handle.activity(req(winner, {}))).json()).data)
       .toEqual([{ type: "feeding", verifiedAt: now.toISOString(), source: "mission_review" }]);
     expect((await (await handle.activity(req(loser, {}))).json()).data).toEqual([]);
+  });
+});
+
+describe("T55 education and environmental hazards", () => {
+  it("versions reviewed articles and publishes only independently reviewed hazard summaries", async () => {
+    const reviewer = await newUser("sample_education_reviewer");
+    const reporter = await newUser("sample_hazard_reporter");
+    const other = await newUser("sample_hazard_other");
+    const now = new Date("2026-12-06T12:00:00Z");
+    const handle = createEducationHandlers({ db: () => db, reviewer: (id) => [reviewer, reporter].includes(id),
+      now: () => now, rateLimit: async () => {}, session: async (request) => {
+        const id = request.headers.get("x-education-test");
+        if (!id) throw new ApiError("UNAUTHENTICATED");
+        return { userId: id, sessionId: id, status: "active" };
+      },
+    });
+    const url = "http://localhost/api/v1/education";
+    const request = (id: string, body?: object) => new Request(url, {
+      method: body ? "POST" : "GET", headers: { "x-education-test": id }, ...(body && { body: JSON.stringify(body) }),
+    });
+    const article = { slug: "sample-feeding", version: 0, topic: "food", title: "Sample old title", body: "Sample old approved body" };
+    expect((await handle.publishArticle(request(other, article))).status).toBe(403);
+    expect((await handle.publishArticle(request(reviewer, article))).status).toBe(201);
+    const next = { ...article, version: 1, title: "Sample revised title", body: "Sample revised approved body" };
+    const competing = await Promise.all([handle.publishArticle(request(reviewer, next)), handle.publishArticle(request(reviewer, next))]);
+    expect(competing.map(({ status }) => status).sort()).toEqual([201, 409]);
+    const articles = await (await handle.articles(new Request(url + "?q=revised&topic=food"))).json();
+    expect(articles.data).toEqual([{ slug: article.slug, version: 2, topic: "food", title: next.title, body: next.body,
+      reviewerName: "sample_education_reviewer", reviewedAt: now.toISOString() }]);
+    expect((await (await handle.articles(new Request(url + "?q=old"))).json()).data).toEqual([]);
+    expect(await db.select().from(s.educationRevisions).where(eq(s.educationRevisions.slug, article.slug))).toHaveLength(2);
+
+    const report = { category: "traffic", description: "Sample confidential report body", clientReportId: crypto.randomUUID() };
+    const created = await handle.submitHazard(request(reporter, report));
+    expect(created.status).toBe(201);
+    const { data } = await created.json();
+    expect((await handle.submitHazard(request(reporter, report))).status).toBe(200);
+    expect((await handle.submitHazard(request(reporter, { ...report, description: "Sample changed body" }))).status).toBe(409);
+    expect((await handle.hazardQueue(request(other))).status).toBe(403);
+    expect((await (await handle.hazards(new Request(url))).json()).data).toEqual([]);
+    const route = { params: Promise.resolve({ id: data.id }) };
+    const publish = { action: "publish", version: 0, summary: "Sample public hazard summary", cellId: "g0.1:100:100" };
+    expect((await handle.reviewHazard(request(reporter, publish), route)).status).toBe(403);
+    expect((await handle.reviewHazard(request(reviewer, { ...publish, cellId: "g0.01:100:100" }), route)).status).toBe(422);
+    expect((await handle.reviewHazard(request(reviewer, publish), route)).status).toBe(200);
+    expect((await (await handle.hazards(new Request(url))).json()).data).toEqual([{
+      id: data.id, summary: publish.summary, category: report.category, cellId: publish.cellId, reviewedAt: now.toISOString(),
+    }]);
+    expect((await handle.reviewHazard(request(reviewer, { action: "dismiss", version: 0 }), route)).status).toBe(409);
+    expect((await handle.reviewHazard(request(reviewer, { action: "dismiss", version: 1 }), route)).status).toBe(200);
+    expect((await (await handle.hazards(new Request(url))).json()).data).toEqual([]);
   });
 });
 
