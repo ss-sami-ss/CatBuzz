@@ -10,6 +10,7 @@ import { serverEnv } from "../env";
 import { ApiError } from "../http/api-error";
 import { decodeCursor, encodeCursor } from "../http/cursor";
 import { ok, parseJson, parseQuery, withApi } from "../http/respond";
+import { notifyConversationChanged } from "./realtime-signal";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Params = { id: string };
@@ -55,6 +56,10 @@ export function createPrivateMessageHandlers(db: () => Db, session: (request: Re
   }
 
   return {
+    async authorizeRealtime(request: Request, id: string) {
+      const userId = await actor(request);
+      await db().transaction((tx) => authorize(tx, conversationId({ id }), userId, false));
+    },
     start: withApi(async (request, ctx) => {
       const userId = await actor(request);
       const recipientId = (await parseJson(request, startInput)).recipientId.toLowerCase();
@@ -93,6 +98,7 @@ export function createPrivateMessageHandlers(db: () => Db, session: (request: Re
         ));
         await tx.insert(auditLogs).values({ actorId: userId, action: blocked ? "conversation.blocked" : "conversation.unblocked",
           resourceKind: "conversation", resourceId: id, requestId: ctx.requestId, changes: {} });
+        await notifyConversationChanged(tx, id);
       });
       return ok(ctx, { blocked });
     }),
@@ -156,6 +162,7 @@ export function createPrivateMessageHandlers(db: () => Db, session: (request: Re
           conversationId: id, authorId: userId, clientMessageId: key, body,
           createdAt: sql`greatest(clock_timestamp(), (select max(m.created_at) + interval '1 microsecond' from messages m where m.conversation_id = ${id}::uuid))`,
         }).returning(fields);
+        await notifyConversationChanged(tx, id);
         return ok(ctx, { ...message!, username }, { status: 201 });
       });
     }),

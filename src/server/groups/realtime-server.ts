@@ -3,21 +3,25 @@ import { WebSocket, WebSocketServer } from "ws";
 import { Uuid } from "@/shared/contracts/common";
 
 const heartbeatMs = 15_000;
-type MemberConnection = { request: Request; groupId: string; alive: boolean; checking: boolean; dirty: boolean };
+type RoomKind = "groups" | "conversations";
+type Authorize = (request: Request, id: string) => Promise<void>;
+type MemberConnection = { request: Request; id: string; kind: RoomKind; authorize: Authorize; alive: boolean; checking: boolean; dirty: boolean };
 
-export function createGroupRealtimeServer(origin: string, authorize: (request: Request, groupId: string) => Promise<void>) {
+export function createGroupRealtimeServer(origin: string, authorizeGroup: Authorize, authorizeConversation?: Authorize) {
   const clients = new Map<WebSocket, MemberConnection>();
   const server = createServer((_request, response) => response.writeHead(404).end());
   const websocket = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
 
   function parseUpgrade(incoming: IncomingMessage) {
     if (incoming.headers.origin !== origin) return null;
-    const path = /^\/realtime\/groups\/([a-z0-9-]+)$/i.exec(incoming.url ?? "");
-    const group = Uuid.safeParse(path?.[1]);
-    if (!group.success) return null;
+    const path = /^\/realtime\/(groups|conversations)\/([a-z0-9-]+)$/i.exec(incoming.url ?? "");
+    const kind = path?.[1]?.toLowerCase() as RoomKind | undefined;
+    const id = Uuid.safeParse(path?.[2]);
+    const authorize = kind === "groups" ? authorizeGroup : authorizeConversation;
+    if (!kind || !id.success || !authorize) return null;
     const cookie = incoming.headers.cookie;
     return {
-      groupId: group.data.toLowerCase(),
+      id: id.data.toLowerCase(), kind, authorize,
       request: new Request(origin, { headers: cookie ? { cookie } : {} }),
     };
   }
@@ -31,7 +35,7 @@ export function createGroupRealtimeServer(origin: string, authorize: (request: R
     }
     const timeout = setTimeout(() => socket.destroy(), 5_000);
     try {
-      await authorize(upgrade.request, upgrade.groupId);
+      await upgrade.authorize(upgrade.request, upgrade.id);
     } catch {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       return;
@@ -58,7 +62,7 @@ export function createGroupRealtimeServer(origin: string, authorize: (request: R
     try {
       while (connection.dirty) {
         connection.dirty = false;
-        await authorize(connection.request, connection.groupId);
+        await connection.authorize(connection.request, connection.id);
       }
       if (client.readyState === WebSocket.OPEN) client.send("sync");
     } catch {
@@ -85,9 +89,9 @@ export function createGroupRealtimeServer(origin: string, authorize: (request: R
 
   return {
     server,
-    notify(groupId: string) {
+    notify(id: string, kind: RoomKind = "groups") {
       for (const [client, connection] of clients) {
-        if (connection.groupId === groupId) void refresh(client, connection);
+        if (connection.kind === kind && connection.id === id) void refresh(client, connection);
       }
     },
     close() {

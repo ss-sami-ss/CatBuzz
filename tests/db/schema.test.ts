@@ -29,7 +29,7 @@ import { createCommunityHandlers } from "@/server/groups/community-posts";
 import { createGroupMessageHandlers } from "@/server/groups/message-handlers";
 import { createPrivateMessageHandlers } from "@/server/groups/private-messages";
 import { createGroupRealtimeServer } from "@/server/groups/realtime-server";
-import { groupRealtimeChannel } from "@/server/groups/realtime-signal";
+import { conversationRealtimeChannel, groupRealtimeChannel } from "@/server/groups/realtime-signal";
 import { requireGroupRole } from "@/server/auth/access-policy";
 import { createHelpHandlers } from "@/server/help/handlers";
 import { createCareHandlers } from "@/server/care/handlers";
@@ -750,6 +750,53 @@ describe("duplicate cat requests", () => {
 
 
 describe("T51 private messages", () => {
+  it("signals private messages and closes both subscriptions after a block", async () => {
+    const first = await newUser("sample_realtime_first");
+    const second = await newUser("sample_realtime_second");
+    const other = await newUser("sample_realtime_other");
+    const chat = createPrivateMessageHandlers(() => db, async (request) => {
+      const userId = request.headers.get("cookie");
+      if (!userId) throw new Error("Missing test session");
+      return { userId, sessionId: userId, status: "active" };
+    }, () => "sample-private-cursor-secret");
+    const origin = "http://localhost";
+    const write = (userId: string, body: object, method = "POST") => new Request(origin, {
+      method, headers: { cookie: userId }, body: JSON.stringify(body),
+    });
+    const { data: { id } } = await (await chat.start(write(first, { recipientId: second }))).json();
+    const route = { params: Promise.resolve({ id }) };
+    const realtime = createGroupRealtimeServer(origin, async () => { throw new Error("No group access"); }, chat.authorizeRealtime);
+    const listener = createDb(TEST_URL, { max: 1 }).sql;
+    const sockets: WebSocket[] = [];
+    try {
+      await listener.listen(conversationRealtimeChannel, (id) => realtime.notify(id, "conversations"));
+      realtime.server.listen(0, "127.0.0.1");
+      await once(realtime.server, "listening");
+      const port = (realtime.server.address() as AddressInfo).port;
+      const connect = (userId: string) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/realtime/conversations/${id}`, {
+          origin, headers: { cookie: userId },
+        });
+        sockets.push(socket);
+        return socket;
+      };
+      expect((await once(connect(other), "error"))[0]).toMatchObject({ message: "Unexpected server response: 403" });
+      const participants = [connect(first), connect(second)];
+      const messages = () => Promise.all(participants.map(async (socket) => String((await once(socket, "message"))[0])));
+      expect(await messages()).toEqual(["sync", "sync"]);
+      const sent = messages();
+      expect((await chat.send(write(first, { clientMessageId: crypto.randomUUID(), body: "Private live sample" }), route)).status).toBe(201);
+      expect(await sent).toEqual(["sync", "sync"]);
+      const closed = Promise.all(participants.map(async (socket) => (await once(socket, "close"))[0]));
+      expect((await chat.block(write(second, { blocked: true }, "PUT"), route)).status).toBe(200);
+      expect(await closed).toEqual([1008, 1008]);
+      expect((await once(connect(first), "error"))[0]).toMatchObject({ message: "Unexpected server response: 403" });
+    } finally {
+      for (const socket of sockets) socket.terminate();
+      await Promise.all([listener.end(), realtime.close()]);
+    }
+  });
+
   it("deduplicates reciprocal starts and sends, and hides history after revocation", async () => {
     const first = await newUser("sample_direct_first");
     const second = await newUser("sample_direct_second");
