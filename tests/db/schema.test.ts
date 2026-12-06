@@ -1437,6 +1437,12 @@ describe("T28 adoption and claims", () => {
     expect(firstPlan.data).toEqual(secondPlan.data);
     expect((await plan(caretaker, "2099-12-02")).status).toBe(409);
     expect(await listOwnCatApplications(db, cat!.id, applicant)).toMatchObject([{ placementId: firstPlan.data.id }]);
+    const staysFor = (userId: string) => createPlacementHandlers(() => db,
+      async () => ({ userId, sessionId: userId, status: "active" }), () => new Date()).ownStays(new Request(url));
+    expect((await (await staysFor(claimant)).json()).data).toEqual([]);
+    const { data: ownStays } = await (await staysFor(applicant)).json();
+    expect(ownStays).toEqual([{ id: firstPlan.data.id, kind: "permanent", fromDate: "2099-12-01", toDate: null,
+      status: "accepted", role: "caregiver", catNames: [] }]);
     const planned = params(firstPlan.data.id);
     const careAt = (userId: string, instant: string) => createPlacementCareHandlers(
       () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => new Date(instant),

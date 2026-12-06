@@ -193,6 +193,13 @@ test("registers an unknown cat with two photos and serves only published derivat
       await expect(applicantPage.getByText("نتیجهٔ نهایی نگهداری بازگشت است.")).toBeVisible();
       await ownerEnd.getByRole("button", { name: "به‌روزرسانی وضعیت پایان" }).click();
       await expect(ownerStay.getByText("نتیجهٔ نهایی نگهداری بازگشت است.")).toBeVisible();
+      const stayPath = new URL(applicantPage.url()).pathname;
+      await applicantPage.goto(origin + "/caregivers");
+      const stays = applicantPage.getByRole("region", { name: "نگهداری‌ها و واگذاری‌های من" });
+      const returned = stays.getByRole("listitem").filter({ has: applicantPage.locator(`a[href="${stayPath}"]`) });
+      await expect(returned.getByText(/پایان یافته/)).toBeVisible();
+      await returned.getByRole("link", { name: "جزئیات نگهداری" }).click();
+      await expect(applicantPage.getByText("نتیجهٔ نهایی نگهداری بازگشت است.")).toBeVisible();
     } finally { await ownerStay.close(); }
   } finally { await applicant.close(); }
   const poll = page.getByRole("region", { name: "نظرسنجی نام" });

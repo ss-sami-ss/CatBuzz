@@ -126,6 +126,7 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | POST /placement-requests/{id}/decision | فقط نگهدارنده؛ accept/decline، version و Idempotency-Key؛ تراکنش ظرفیت؛ 409 `CAREGIVER_CAPACITY_FULL` یا `CAT_ALREADY_PLACED` |
 | POST /placement-requests/{id}/cancel | هر طرف پیش از تحویل، با reason؛ ابطال grant |
 | GET /placements/{id} | دادهٔ خصوصی دو طرف، شناسه و نام نمایشی گربه‌های عضو در cats و وضعیت صریح پرداخت غیرفعال. handoverWindow برای نگهداری در انتظار تحویل با زمان تهران مقدار early، open یا expired دارد. در نگهداری فعال، endConfirmations آخرین نتیجهٔ انتخابی هر طرف را بدون دلیل خصوصی برمی‌گرداند. |
+| GET /me/placements | تا ۵۰ نگهداری یا واگذاری حساب فعال، شامل هر دو مسیر آگهی و درخواست نگهداری. موارد فعال اول می‌آیند. پاسخ شامل شناسه، نوع، وضعیت، نقش حساب، بازه و نام‌های نمایشی گربه‌هاست. |
 | GET /placements/{id}/care-instructions | آخرین نسخه‌های دستور دامپزشک فقط برای نگهدارنده و مسئول پروندهٔ خانهٔ موقت در وضعیت in_care و داخل بازهٔ نگهداری. پاسخ شامل id، catId، note و occurredAt است و cache نمی‌شود. |
 | POST /placements/{id}/medication | ثبت برنامه توسط دامپزشک نویسندهٔ دستور جاری با مدرک و مأموریت فعال. ورودی instructionId، localTime، startDate، endDate برای تکرار و recurrence از نوع once/daily/weekly. زمان محلی تهران و Idempotency-Key الزامی است. نوبت تکراری همان دستور رد می‌شود. |
 | GET /placements/{id}/medication | فهرست خصوصی نوبت‌های مرتبط با دستور جاری برای نگهدارنده و مسئول پرونده در بازهٔ فعال. نوبت‌ها در تقویم عمومی یا اعلان عمومی نمایش داده نمی‌شوند. |

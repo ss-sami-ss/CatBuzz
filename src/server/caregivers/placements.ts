@@ -59,6 +59,19 @@ export function createPlacementHandlers(db: () => Db, session: (request: globalT
   }
 
   return {
+    ownStays: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      const rows = await db().select({
+        id: placements.id, kind: placements.kind, fromDate: placements.fromDate, toDate: placements.toDate,
+        status: placements.status, role: sql<"caregiver" | "requester">`case when ${placements.caregiverId} = ${actor}::uuid then 'caregiver' else 'requester' end`,
+        catNames: sql<string[]>`coalesce((select json_agg(c.current_name order by c.id)
+          from placement_cats pc join cats c on c.id = pc.cat_id
+          where pc.placement_id = ${placements.id} and c.current_name is not null), '[]'::json)`,
+      }).from(placements).where(or(eq(placements.requesterId, actor), eq(placements.caregiverId, actor)))
+        .orderBy(sql`case when ${placements.status} in ('accepted', 'in_care') then 0 else 1 end`,
+          desc(placements.fromDate), desc(placements.id)).limit(50);
+      return ok(ctx, rows);
+    }),
     eligibleCats: withApi(async (request, ctx) => {
       const actor = await active(request);
       const entries = await db().select({ id: cats.id, name: cats.currentName, custody: cats.custody })

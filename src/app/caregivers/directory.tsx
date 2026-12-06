@@ -9,6 +9,7 @@ import { api, apiPage, Failure, message, value, write } from "./data";
 import styles from "../cats/cats.module.css";
 import type { Bounds } from "../home/discovery";
 import { LostFound } from "./lost-found";
+import { OwnStays } from "./own-stays";
 
 const CaregiverMap = dynamic(() => import("./caregiver-map").then((module) => module.CaregiverMap), {
   loading: () => <p role="status">در حال آماده‌سازی نقشه…</p>,
@@ -199,6 +200,7 @@ export function CaregiverDirectory() {
       state.gate === 403 ? <p role="alert">این عملیات به حساب فعال نیاز دارد.</p> :
       state.accountError ? <p role="alert">{state.accountError} <Button onClick={() => dispatch({ type: "query", query: state.query })}>تلاش دوباره</Button></p> :
       !state.account ? <p role="status">در حال دریافت اطلاعات حساب…</p> : <>
+      <OwnStays revision={state.revision} />
       <LostFound cats={state.account.cats} />
       <section aria-labelledby="own-requests">
         <h2 id="own-requests">درخواست‌های من</h2>
