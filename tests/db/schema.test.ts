@@ -775,6 +775,30 @@ describe("T51 private messages", () => {
     expect(page.meta.nextCursor).toBeTruthy();
     const next = await (await chat(second).list(new Request(url + "?cursor=" + encodeURIComponent(page.meta.nextCursor)), context)).json();
     expect(next.data).toEqual([]);
+    const block = (userId: string, blocked: boolean) => chat(userId).block(
+      new Request(url, { method: "PUT", body: JSON.stringify({ blocked }) }), context,
+    );
+    const report = (userId: string) => chat(userId).report(post({
+      messageId: page.data[0].id, category: "abuse", description: "Sample report",
+    }), context);
+    expect((await block(other, true)).status).toBe(404);
+    expect((await report(other)).status).toBe(404);
+    expect((await report(first)).status).toBe(404);
+    expect((await block(second, true)).status).toBe(200);
+    expect((await block(second, true)).status).toBe(200);
+    for (const [sender, recipient] of [[first, second], [second, first]] as const) {
+      expect((await chat(sender).list(new Request(url), context)).status).toBe(404);
+      expect((await chat(sender).send(post(body), context)).status).toBe(404);
+      expect((await chat(sender).start(post({ recipientId: recipient }))).status).toBe(404);
+    }
+    const reports = await Promise.all([report(second), report(second)]);
+    expect(reports.map(({ status }) => status).sort()).toEqual([200, 201]);
+    const receipts = await Promise.all(reports.map((response) => response.json()));
+    expect(receipts[0].data).toEqual(receipts[1].data);
+    expect((await block(first, false)).status).toBe(200);
+    expect((await chat(first).list(new Request(url), context)).status).toBe(404);
+    expect((await block(second, false)).status).toBe(200);
+    expect((await chat(first).list(new Request(url), context)).status).toBe(200);
     await db.update(s.conversationParticipants).set({ leftAt: new Date() }).where(and(
       eq(s.conversationParticipants.conversationId, id), eq(s.conversationParticipants.userId, second),
     ));

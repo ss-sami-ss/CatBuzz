@@ -1,11 +1,11 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { IsoDateTime, Uuid } from "@/shared/contracts/common";
 import { GroupMessageQuery, SendGroupMessage } from "@/shared/contracts/group-messages";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
-import { conversationParticipants, conversations, messages, users } from "../db/schema";
+import { auditLogs, conversationParticipants, conversations, messages, moderationReports, users } from "../db/schema";
 import { serverEnv } from "../env";
 import { ApiError } from "../http/api-error";
 import { decodeCursor, encodeCursor } from "../http/cursor";
@@ -14,6 +14,11 @@ import { ok, parseJson, parseQuery, withApi } from "../http/respond";
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Params = { id: string };
 const startInput = z.strictObject({ recipientId: Uuid });
+const blockInput = z.strictObject({ blocked: z.boolean() });
+const reportInput = z.strictObject({
+  messageId: Uuid, category: z.enum(["abuse", "privacy", "spam", "other"]),
+  description: z.string().trim().min(5).max(1000),
+});
 const fields = {
   id: messages.id, authorId: messages.authorId, body: messages.body,
   createdAt: sql<string>`to_char(${messages.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
@@ -26,18 +31,20 @@ export function createPrivateMessageHandlers(db: () => Db, session: (request: Re
     return user.userId.toLowerCase();
   }
 
-  async function authorize(tx: Tx, id: string, userId: string, write: boolean) {
+  async function authorize(tx: Tx, id: string, userId: string, write: boolean, allowBlocked = false) {
     const [row] = await tx.select({ id: conversations.id }).from(conversations)
       .where(and(eq(conversations.id, id), eq(conversations.kind, "private"), sql`exists (
         select 1 from conversation_participants member where member.conversation_id = ${conversations.id}
           and member.user_id = ${userId}::uuid and member.left_at is null
       )`)).for(write ? "update" : "share");
     if (!row) throw new ApiError("NOT_FOUND");
-    const parties = await tx.select({ id: users.id, username: users.username, status: users.status, leftAt: conversationParticipants.leftAt })
+    const parties = await tx.select({ id: users.id, username: users.username, status: users.status,
+      leftAt: conversationParticipants.leftAt, blockedAt: conversationParticipants.blockedAt })
       .from(conversationParticipants).innerJoin(users, eq(users.id, conversationParticipants.userId))
       .where(eq(conversationParticipants.conversationId, id)).orderBy(users.id).for("share", { of: [conversationParticipants, users] });
     const member = parties.find((party) => party.id === userId);
     if (!member || parties.length !== 2 || parties.some((party) => party.leftAt || party.status !== "active")) throw new ApiError("NOT_FOUND");
+    if (!allowBlocked && parties.some((party) => party.blockedAt)) throw new ApiError("NOT_FOUND");
     return member;
   }
 
@@ -58,7 +65,7 @@ export function createPrivateMessageHandlers(db: () => Db, session: (request: Re
         const accounts = await tx.select({ status: users.status }).from(users).where(inArray(users.id, ids)).orderBy(users.id).for("no key update");
         if (accounts.length !== 2 || accounts.some(({ status }) => status !== "active")) throw new ApiError("NOT_FOUND");
         const [existing] = await tx.select({ id: conversations.id,
-          revoked: sql<boolean>`bool_or(${conversationParticipants.leftAt} is not null)` }).from(conversations)
+          revoked: sql<boolean>`bool_or(${conversationParticipants.leftAt} is not null or ${conversationParticipants.blockedAt} is not null)` }).from(conversations)
           .innerJoin(conversationParticipants, eq(conversationParticipants.conversationId, conversations.id))
           .where(and(eq(conversations.kind, "private"), inArray(conversationParticipants.userId, ids)))
           .groupBy(conversations.id).having(sql`count(*) = 2 and (select count(*) from conversation_participants cp
@@ -70,6 +77,44 @@ export function createPrivateMessageHandlers(db: () => Db, session: (request: Re
         }
         const [saved] = await tx.insert(conversations).values({ kind: "private" }).returning({ id: conversations.id });
         await tx.insert(conversationParticipants).values(ids.map((userId) => ({ conversationId: saved!.id, userId })));
+        return { id: saved!.id, created: true };
+      });
+      return ok(ctx, { id: result.id }, { status: result.created ? 201 : 200 });
+    }),
+    block: withApi<Params>(async (request, ctx) => {
+      const userId = await actor(request);
+      const id = conversationId(ctx.params);
+      const { blocked } = await parseJson(request, blockInput);
+      await db().transaction(async (tx) => {
+        const member = await authorize(tx, id, userId, true, true);
+        if (Boolean(member.blockedAt) === blocked) return;
+        await tx.update(conversationParticipants).set({ blockedAt: blocked ? new Date() : null }).where(and(
+          eq(conversationParticipants.conversationId, id), eq(conversationParticipants.userId, userId),
+        ));
+        await tx.insert(auditLogs).values({ actorId: userId, action: blocked ? "conversation.blocked" : "conversation.unblocked",
+          resourceKind: "conversation", resourceId: id, requestId: ctx.requestId, changes: {} });
+      });
+      return ok(ctx, { blocked });
+    }),
+    report: withApi<Params>(async (request, ctx) => {
+      const userId = await actor(request);
+      const id = conversationId(ctx.params);
+      const { messageId, category, description } = await parseJson(request, reportInput);
+      const result = await db().transaction(async (tx) => {
+        await authorize(tx, id, userId, true, true);
+        const [message] = await tx.select({ id: messages.id }).from(messages).where(and(
+          eq(messages.conversationId, id), eq(messages.id, messageId), ne(messages.authorId, userId),
+          eq(messages.moderation, "visible"),
+        ));
+        if (!message) throw new ApiError("NOT_FOUND");
+        const [previous] = await tx.select({ id: moderationReports.id }).from(moderationReports).where(and(
+          eq(moderationReports.targetKind, "message"), eq(moderationReports.targetId, messageId),
+          eq(moderationReports.reporterId, userId), inArray(moderationReports.status, ["open", "reviewing"]),
+        )).limit(1);
+        if (previous) return { id: previous.id, created: false };
+        const [saved] = await tx.insert(moderationReports).values({
+          reporterId: userId, targetKind: "message", targetId: messageId, category, description,
+        }).returning({ id: moderationReports.id });
         return { id: saved!.id, created: true };
       });
       return ok(ctx, { id: result.id }, { status: result.created ? 201 : 200 });

@@ -1,0 +1,1 @@
+ALTER TABLE "conversation_participants" ADD COLUMN "blocked_at" timestamp with time zone;

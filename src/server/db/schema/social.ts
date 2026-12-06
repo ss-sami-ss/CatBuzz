@@ -69,6 +69,7 @@ export const conversationParticipants = pgTable(
       .references(() => users.id),
     joinedAt: createdAt(),
     leftAt: tstz(),
+    blockedAt: tstz(),
   },
   (t) => [primaryKey({ columns: [t.conversationId, t.userId] })],
 );
