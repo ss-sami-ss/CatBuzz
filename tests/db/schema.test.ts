@@ -833,6 +833,10 @@ describe("T51 private messages", () => {
     expect((await report(first)).status).toBe(404);
     expect((await block(second, true)).status).toBe(200);
     expect((await block(second, true)).status).toBe(200);
+    const inbox = (userId: string) => chat(userId).inbox(new Request(url)).then((res) => res.json());
+    expect((await inbox(first)).data).toEqual([expect.objectContaining({ id, blocked: false })]);
+    expect((await inbox(second)).data).toEqual([expect.objectContaining({ id, blocked: true })]);
+    expect((await inbox(other)).data).toEqual([]);
     for (const [sender, recipient] of [[first, second], [second, first]] as const) {
       expect((await chat(sender).list(new Request(url), context)).status).toBe(404);
       expect((await chat(sender).send(post(body), context)).status).toBe(404);

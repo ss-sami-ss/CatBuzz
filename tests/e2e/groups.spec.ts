@@ -28,7 +28,7 @@ test("groups directory is accessible from the home navigation", async ({ page })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test("two signed-in users exchange messages and revocation clears the room", async ({ page, browser, request, baseURL }) => {
+test("two signed-in users exchange group and private messages and lose access after revocation", async ({ page, browser, request, baseURL }) => {
   const mailpit = process.env.CATBUZZ_TEST_MAILPIT;
   test.skip(!mailpit || !baseURL, "Requires the local CatBuzz and Mailpit stack.");
   test.setTimeout(60_000);
@@ -56,6 +56,29 @@ test("two signed-in users exchange messages and revocation clears the room", asy
     await expect(memberPage.getByRole("log").getByText("پیام ساختگی برای آزمون گروه")).toHaveCount(1);
     expect(await memberPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
+    await page.getByRole("link", { name: /پیام خصوصی به/ }).click();
+    await page.getByRole("button", { name: "باز کردن گفتگوی خصوصی" }).click();
+    await ready(page.getByRole("heading", { name: "گفت‌وگوی خصوصی" })).toBeVisible();
+    await page.getByLabel("پیام شما").fill("پیام خصوصی آزمایشی");
+    await page.getByRole("button", { name: "ارسال پیام" }).click();
+    await ready(page.getByRole("log").getByText("پیام خصوصی آزمایشی")).toHaveCount(1);
+    await memberPage.goto("/messages");
+    await memberPage.getByRole("link", { name: "کاربر CatBuzz" }).click();
+    await ready(memberPage.getByRole("log").getByText("پیام خصوصی آزمایشی")).toBeVisible();
+    await memberPage.getByText("گزارش پیام", { exact: true }).click();
+    await memberPage.getByLabel("دلیل گزارش").selectOption("other");
+    await memberPage.getByLabel("توضیح").fill("شرح آزمایشی برای ثبت گزارش");
+    await memberPage.getByRole("button", { name: "ثبت گزارش" }).click();
+    await expect(memberPage.getByText("گزارش ثبت شد.")).toBeVisible();
+    await memberPage.getByText("مدیریت گفتگو", { exact: true }).click();
+    await memberPage.getByRole("button", { name: "مسدود کردن گفتگو" }).click();
+    await ready(page.getByText("این گفتگو در دسترس نیست.")).toBeVisible();
+    await expect(memberPage.getByRole("log")).toHaveCount(0);
+    await memberPage.reload();
+    await memberPage.getByRole("button", { name: "رفع مسدودسازی" }).click({ timeout: 15_000 });
+    await ready(memberPage.getByRole("log").getByText("پیام خصوصی آزمایشی")).toHaveCount(1);
+    await page.goto(groupUrl);
+    await memberPage.goto(groupUrl);
     await page.reload();
     await expect(page.getByRole("button", { name: "حذف عضو" })).toBeVisible();
     page.once("dialog", (dialog) => void dialog.accept());

@@ -54,7 +54,7 @@ function reduce(state: State, intent: Intent): State {
 const timeFormat = new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tehran" });
 const roleLabels = { admin: "مدیر", moderator: "بازبین", member: "عضو" };
 
-export function GroupRoom({ groupId, realtimeUrl }: { groupId: string; realtimeUrl: string | null }) {
+export function GroupRoom({ groupId, viewer, realtimeUrl }: { groupId: string; viewer?: string; realtimeUrl: string | null }) {
   const [state, dispatch] = useReducer(reduce, initial);
   const refreshMessages = useRef<(() => void) | null>(null);
   const role = state.detail?.membership?.role;
@@ -205,6 +205,9 @@ export function GroupRoom({ groupId, realtimeUrl }: { groupId: string; realtimeU
             <strong><bdi>{message.username ?? "عضو گروه"}</bdi></strong>
             <time dateTime={message.createdAt}>{timeFormat.format(new Date(message.createdAt))}</time>
             <p dir="auto">{message.body}</p>
+            {viewer && message.authorId !== viewer && <Link
+              href={`/messages?recipient=${message.authorId}`} prefetch={false}
+              aria-label={`پیام خصوصی به ${message.username ?? "این عضو"}`}>پیام خصوصی</Link>}
           </li>)}
         </ol>
         <form className={styles.field} onSubmit={send}>

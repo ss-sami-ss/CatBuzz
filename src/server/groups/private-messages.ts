@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { IsoDateTime, Uuid } from "@/shared/contracts/common";
 import { GroupMessageQuery, SendGroupMessage } from "@/shared/contracts/group-messages";
@@ -24,6 +25,7 @@ const fields = {
   id: messages.id, authorId: messages.authorId, body: messages.body,
   createdAt: sql<string>`to_char(${messages.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
 };
+const peer = alias(conversationParticipants, "peer");
 
 export function createPrivateMessageHandlers(db: () => Db, session: (request: Request) => Promise<SessionUser>, secret: () => string) {
   async function actor(request: Request) {
@@ -56,6 +58,20 @@ export function createPrivateMessageHandlers(db: () => Db, session: (request: Re
   }
 
   return {
+    inbox: withApi(async (request, ctx) => {
+      const userId = await actor(request);
+      const rows = await db().select({
+        id: conversations.id, username: users.username, blocked: sql<boolean>`${conversationParticipants.blockedAt} is not null`,
+      }).from(conversationParticipants)
+        .innerJoin(conversations, eq(conversations.id, conversationParticipants.conversationId))
+        .innerJoin(peer, and(eq(peer.conversationId, conversations.id), ne(peer.userId, userId)))
+        .innerJoin(users, eq(users.id, peer.userId))
+        .where(and(eq(conversationParticipants.userId, userId), eq(conversations.kind, "private"), eq(users.status, "active"),
+          sql`${conversationParticipants.leftAt} is null and ${peer.leftAt} is null
+            and (select count(*) from conversation_participants cp where cp.conversation_id = ${conversations.id}) = 2`))
+        .orderBy(desc(conversations.createdAt), desc(conversations.id));
+      return ok(ctx, rows);
+    }),
     async authorizeRealtime(request: Request, id: string) {
       const userId = await actor(request);
       await db().transaction((tx) => authorize(tx, conversationId({ id }), userId, false));
