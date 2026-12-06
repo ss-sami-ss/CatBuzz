@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { Uuid } from "@/shared/contracts/common";
 import { AcceptanceDto, CreateMissionInput, MissionAcceptanceInput, MissionQuery, MissionUpdateInput } from "@/shared/contracts/missions";
 import { requireProfessionalCredential } from "../auth/access-policy";
 import type { SessionUser } from "../auth/auth-service";
 import { authHandlers } from "../auth/handlers";
 import { getDb, type Db } from "../db/client";
-import { assignments, helpRequests, idempotencyKeys, media, missions, missionUpdates, outboxEvents, volunteerCapabilities } from "../db/schema";
+import { assignments, cats, colonies, helpRequests, idempotencyKeys, media, missions, missionUpdates, outboxEvents, volunteerCapabilities } from "../db/schema";
 import { serverEnv } from "../env";
 import { ApiError } from "../http/api-error";
 import { ok, parseJson, parseQuery, withApi } from "../http/respond";
@@ -52,6 +52,42 @@ export function createMissionHandlers(deps: Dependencies) {
     return actor.userId;
   }
   return {
+    activity: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      const rows = await deps.db().select({ type: missions.type, verifiedAt: assignments.endedAt })
+        .from(assignments).innerJoin(missions, eq(missions.id, assignments.missionId))
+        .where(and(eq(assignments.userId, actor), eq(assignments.status, "completed"), eq(missions.status, "completed"),
+          sql`exists (select 1 from ${missionUpdates} where ${missionUpdates.missionId} = ${missions.id}
+            and ${missionUpdates.event} = 'complete' and ${missionUpdates.actorId} = ${missions.createdBy}
+            and ${missionUpdates.occurredAt} = ${assignments.endedAt})`))
+        .orderBy(desc(assignments.endedAt), desc(assignments.id)).limit(50);
+      return ok(ctx, rows.map(({ type, verifiedAt }) => ({
+        type, verifiedAt: verifiedAt!.toISOString(), source: "mission_review" as const,
+      })));
+    }),
+    metrics: withApi(async (request, ctx) => {
+      const actor = await active(request);
+      if (!deps.reviewer(actor)) throw new ApiError("FORBIDDEN");
+      const end = deps.now();
+      const start = new Date(end.getTime() - 30 * 24 * 60 * 60_000);
+      const db = deps.db();
+      const cohort = db.select({
+        status: missions.status, areaCellId: missions.areaCellId,
+        responseSeconds: sql<number | null>`extract(epoch from (
+          (select min(a.accepted_at) from ${assignments} a where a.mission_id = ${missions}."id"
+            and a.accepted_at >= ${missions}."created_at" and a.accepted_at < ${end.toISOString()}::timestamptz)
+          - ${missions.createdAt}))`.as("response_seconds"),
+      }).from(missions).where(and(gte(missions.createdAt, start), lt(missions.createdAt, end), ne(missions.status, "cancelled"))).as("cohort");
+      const [metrics] = await db.select({
+        missions: sql<number>`count(*)`.mapWith(Number),
+        respondedMissions: sql<number>`count(${cohort.responseSeconds})`.mapWith(Number),
+        meanResponseSeconds: sql<number | null>`round(avg(${cohort.responseSeconds}))::double precision`,
+        completedMissions: sql<number>`count(*) filter (where ${cohort.status} = 'completed')`.mapWith(Number),
+        areasWithMissions: sql<number>`count(distinct ${cohort.areaCellId})`.mapWith(Number),
+        areasWithCompletedMissions: sql<number>`count(distinct ${cohort.areaCellId}) filter (where ${cohort.status} = 'completed')`.mapWith(Number),
+      }).from(cohort);
+      return ok(ctx, { windowStart: start.toISOString(), windowEnd: end.toISOString(), ...metrics });
+    }),
     list: withApi(async (request, ctx) => {
       const actor = await active(request);
       const query = parseQuery(request, MissionQuery);
@@ -76,14 +112,18 @@ export function createMissionHandlers(deps: Dependencies) {
       const dueAt = new Date(input.dueAt);
       if (dueAt <= now) throw new ApiError("VALIDATION_FAILED");
       const data = await deps.db().transaction(async (tx) => {
-        const [report] = await tx.select({ ownerId: helpRequests.triageOwnerId, status: helpRequests.status })
-          .from(helpRequests).where(eq(helpRequests.id, input.reportId)).for("share");
+        const [report] = await tx.select({ ownerId: helpRequests.triageOwnerId, status: helpRequests.status,
+          areaCellId: sql<string | null>`coalesce(
+            case when ${colonies.archivedAt} is null then ${colonies.publicCellId} end,
+            case when ${cats.custody} = 'street' and ${cats.archivedAt} is null then ${cats.publicCellId} end)`,
+        }).from(helpRequests).leftJoin(colonies, eq(colonies.id, helpRequests.colonyId))
+          .leftJoin(cats, eq(cats.id, helpRequests.catId)).where(eq(helpRequests.id, input.reportId)).for("share", { of: helpRequests });
         if (!report) throw new ApiError("NOT_FOUND");
         if (report.ownerId !== actor) throw new ApiError("FORBIDDEN");
         if (report.status !== "triaged" && report.status !== "in_progress") throw new ApiError("CONFLICT");
         const [row] = await tx.insert(missions).values({
           helpRequestId: input.reportId, type: input.type, capacity: input.capacity,
-          requiredCapability: input.requiredCapability, dueAt, createdBy: actor, createdAt: now,
+          requiredCapability: input.requiredCapability, dueAt, createdBy: actor, createdAt: now, areaCellId: report.areaCellId,
         }).returning();
         await log(tx, row!.id, actor, "created", now);
         return view(row!);

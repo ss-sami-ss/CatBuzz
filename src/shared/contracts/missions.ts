@@ -25,3 +25,12 @@ export const MissionDto = z.object({
 }).meta({ id: "MissionDto" });
 export const MissionListItem = MissionDto.extend({ myRole: z.string().nullable(), canComplete: z.boolean() }).meta({ id: "MissionListItem" });
 export const AcceptanceDto = z.object({ assignmentId: Uuid, mission: MissionDto }).meta({ id: "AcceptanceDto" });
+export const VerifiedMissionActivity = z.object({
+  type: MissionType, verifiedAt: IsoDateTime, source: z.literal("mission_review"),
+}).meta({ id: "VerifiedMissionActivity" });
+export const MissionMetrics = z.object({
+  windowStart: IsoDateTime, windowEnd: IsoDateTime,
+  missions: z.int().nonnegative(), respondedMissions: z.int().nonnegative(),
+  completedMissions: z.int().nonnegative(), meanResponseSeconds: z.int().nonnegative().nullable(),
+  areasWithMissions: z.int().nonnegative(), areasWithCompletedMissions: z.int().nonnegative(),
+}).meta({ id: "MissionMetrics" });

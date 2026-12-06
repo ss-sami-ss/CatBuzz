@@ -1116,7 +1116,8 @@ describe("mission acceptance (Q06–Q08)", () => {
       method: "POST", headers: { "x-test-actor": actor, "idempotency-key": key }, body: JSON.stringify(input),
     });
     const params = (id: string) => ({ params: Promise.resolve({ id }) });
-    const [cat] = await db.insert(s.cats).values({ createdBy: owner }).returning({ id: s.cats.id });
+    const [cat] = await db.insert(s.cats).values({ createdBy: owner, custody: "street", publicCellId: "g0.01:100:100" })
+      .returning({ id: s.cats.id });
     const [report] = await db.insert(s.helpRequests).values({
       catId: cat!.id, reporterId: owner, needType: "feeding", status: "triaged", triageOwnerId: owner,
     }).returning({ id: s.helpRequests.id });
@@ -1125,6 +1126,8 @@ describe("mission acceptance (Q06–Q08)", () => {
     const created = await handle.create(req(owner, input));
     expect(created.status).toBe(201);
     const { data: mission } = await created.json();
+    const [saved] = await db.select({ cell: s.missions.areaCellId }).from(s.missions).where(eq(s.missions.id, mission.id));
+    expect(saved?.cell).toBe("g0.01:100:100");
     const ctx = params(mission.id);
     const acceptance = { version: 0, role: "volunteer" };
     expect((await handle.accept(req(first, acceptance), ctx)).status).toBe(403);
@@ -1143,12 +1146,50 @@ describe("mission acceptance (Q06–Q08)", () => {
     expect((await handle.update(req(loser, { version: 1, event: "withdraw" }), ctx)).status).toBe(403);
     expect((await handle.update(req(owner, { version: 1, event: "complete" }), ctx)).status).toBe(409);
     expect((await handle.update(req(winner, { version: 1, event: "submit_result", note: "sample result" }), ctx)).status).toBe(200);
+    expect((await (await handle.activity(req(winner, {}))).json()).data).toEqual([]);
     const finished = await handle.update(req(owner, { version: 2, event: "complete" }), ctx);
     expect(finished.status).toBe(200);
     expect((await finished.json()).data).toMatchObject({ status: "completed", acceptedCount: 0 });
     const events = await db.select().from(s.missionUpdates).where(eq(s.missionUpdates.missionId, mission.id));
     expect(events.map(({ event }) => event)).toEqual(expect.arrayContaining(["created", "accepted", "submit_result", "complete"]));
     expect(events).toHaveLength(4);
+    expect((await (await handle.activity(req(winner, {}))).json()).data)
+      .toEqual([{ type: "feeding", verifiedAt: now.toISOString(), source: "mission_review" }]);
+    expect((await (await handle.activity(req(loser, {}))).json()).data).toEqual([]);
+  });
+});
+
+describe("T53 mission metrics", () => {
+  it("returns only aggregate coverage and actual first acceptance times to reviewers", async () => {
+    const owner = await newUser("sample_metrics_reviewer");
+    const volunteer = await newUser("sample_metrics_volunteer");
+    const now = new Date("2099-06-01T12:00:00Z");
+    const createdAt = new Date("2099-05-25T12:00:00Z");
+    const base = { createdBy: owner, type: "feeding" as const, createdAt };
+    const [completed] = await db.insert(s.missions).values([
+      { ...base, status: "completed", areaCellId: "g0.01:100:100" },
+      { ...base, status: "open", areaCellId: "g0.01:200:200" },
+      { ...base, status: "cancelled", areaCellId: "g0.01:300:300" },
+      { ...base, createdAt: new Date("2099-04-25T12:00:00Z") },
+    ]).returning({ id: s.missions.id });
+    await db.insert(s.assignments).values([
+      { missionId: completed!.id, userId: volunteer, status: "withdrawn", acceptedAt: new Date(createdAt.getTime() + 120_000) },
+      { missionId: completed!.id, userId: volunteer, status: "completed", acceptedAt: new Date(createdAt.getTime() + 300_000) },
+    ]);
+    const metrics = (actor: string, time: Date) => createMissionHandlers({
+      db: () => db, now: () => time, reviewer: (id) => id === owner,
+      session: async () => ({ userId: actor, sessionId: actor, status: "active" }),
+    }).metrics(new Request("http://localhost/api/v1/missions/metrics"));
+    expect((await metrics(volunteer, now)).status).toBe(403);
+    const response = await metrics(owner, now);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual({
+      windowStart: "2099-05-02T12:00:00.000Z", windowEnd: now.toISOString(),
+      missions: 2, respondedMissions: 1, meanResponseSeconds: 120, completedMissions: 1,
+      areasWithMissions: 2, areasWithCompletedMissions: 1,
+    });
+    const empty = await metrics(owner, new Date("2099-08-01T12:00:00Z"));
+    expect((await empty.json()).data).toMatchObject({ missions: 0, meanResponseSeconds: null });
   });
 });
 
