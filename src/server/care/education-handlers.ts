@@ -10,6 +10,7 @@ import { ApiError } from "../http/api-error";
 import { ok, parseJson, parseQuery, withApi } from "../http/respond";
 import { enforceRate } from "../rate-limit";
 import { getRedis } from "../redis";
+import { z } from "zod";
 
 type Dependencies = {
   db: () => Db;
@@ -19,6 +20,7 @@ type Dependencies = {
   rateLimit: (id: string) => Promise<void>;
 };
 const receipt = { id: hazardReports.id, status: hazardReports.status, version: hazardReports.version };
+const queueQuery = z.strictObject({ status: z.enum(["pending", "published"]).default("pending") });
 
 export function createEducationHandlers(deps: Dependencies) {
   async function actor(request: Request, review = false) {
@@ -82,9 +84,11 @@ export function createEducationHandlers(deps: Dependencies) {
     }),
     hazardQueue: withApi(async (request, ctx) => {
       await actor(request, true);
+      const { status } = parseQuery(request, queueQuery);
       const rows = await deps.db().select({ ...receipt, category: hazardReports.category,
         description: hazardReports.privateDescription, createdAt: hazardReports.createdAt,
-      }).from(hazardReports).where(eq(hazardReports.status, "pending"))
+        summary: hazardReports.publicSummary, cellId: hazardReports.publicCellId,
+      }).from(hazardReports).where(eq(hazardReports.status, status))
         .orderBy(hazardReports.createdAt, hazardReports.id).limit(50);
       return ok(ctx, rows);
     }),

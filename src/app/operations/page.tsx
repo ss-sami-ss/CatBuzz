@@ -68,6 +68,7 @@ export default function OperationsPage() {
       <Link href="/account">حساب کاربری</Link>
       <Link href="/missions/review">صف گزارش‌های کمک</Link>
       <Link href="/operations/mission-metrics">شاخص‌های مأموریت</Link>
+      <Link href="/operations/education">بازبینی آموزش و خطرها</Link>
     </nav>
     <h1>پنل عملیات</h1>
     <section aria-labelledby="care-operations">

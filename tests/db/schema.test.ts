@@ -1202,6 +1202,11 @@ describe("T55 education and environmental hazards", () => {
     expect((await handle.reviewHazard(request(reporter, publish), route)).status).toBe(403);
     expect((await handle.reviewHazard(request(reviewer, { ...publish, cellId: "g0.01:100:100" }), route)).status).toBe(422);
     expect((await handle.reviewHazard(request(reviewer, publish), route)).status).toBe(200);
+    const published = await handle.hazardQueue(new Request(url + "?status=published", {
+      headers: { "x-education-test": reviewer },
+    }));
+    expect((await published.json()).data).toEqual([expect.objectContaining({ id: data.id, version: 1,
+      status: "published", summary: publish.summary })]);
     expect((await (await handle.hazards(new Request(url))).json()).data).toEqual([{
       id: data.id, summary: publish.summary, category: report.category, cellId: publish.cellId, reviewedAt: now.toISOString(),
     }]);
