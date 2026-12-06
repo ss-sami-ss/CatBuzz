@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { Uuid } from "@/shared/contracts/common";
 import { DailyPlacementReport, PlacementEnd, PlacementFollowupPlan, PlacementFollowupUpdate, PlacementHandover, PlacementReview } from "@/shared/contracts/placement-care";
 import { authHandlers } from "../auth/handlers";
@@ -12,6 +12,7 @@ import { ok, parseJson, withApi } from "../http/respond";
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 type Params = { id: string };
 type EndOutcome = NonNullable<(typeof placements.$inferSelect)["endOutcome"]>;
+type Stay = typeof placements.$inferSelect;
 const reviewWindowMs = 14 * 86_400_000;
 const localDate = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Tehran" });
 
@@ -24,9 +25,22 @@ function handoverWindow(row: { fromDate: string; toDate: string | null }, now: D
 function endConfirmations(db: Pick<Db, "selectDistinctOn">, id: string, parties: string[]) {
   return db.selectDistinctOn([auditLogs.actorId], { actor: auditLogs.actorId,
     outcome: sql<EndOutcome>`${auditLogs.changes}->>'outcome'`,
+    destinationId: sql<string | null>`${auditLogs.changes}->>'destinationId'`,
   }).from(auditLogs).where(and(eq(auditLogs.resourceKind, "placement"), eq(auditLogs.resourceId, id),
     eq(auditLogs.action, "placement.end_confirmed"), inArray(auditLogs.actorId, parties)))
     .orderBy(auditLogs.actorId, sql`(${auditLogs.changes}->>'version')::int desc nulls last`, desc(auditLogs.occurredAt), desc(auditLogs.id));
+}
+
+function transferDestinations(db: Pick<Db, "select">, source: Stay, day: string, destinationId?: string) {
+  const members = (id: string | typeof placements.id) => sql`array(
+    select pc.cat_id from placement_cats pc where pc.placement_id = ${id} and pc.active order by pc.cat_id
+  )`;
+  return db.select({ id: placements.id, fromDate: placements.fromDate, toDate: placements.toDate }).from(placements)
+    .where(and(eq(placements.kind, "foster"), eq(placements.status, "accepted"), ne(placements.id, source.id),
+      eq(placements.requesterId, source.requesterId), ne(placements.caregiverId, source.caregiverId),
+      sql`${placements.toDate} > ${day}::date`, sql`${members(placements.id)} = ${members(source.id)}`,
+      sql`cardinality(${members(source.id)}) > 0`, destinationId ? eq(placements.id, destinationId) : undefined,
+    )).orderBy(asc(placements.fromDate), asc(placements.id)).limit(destinationId ? 1 : 50);
 }
 
 function idFrom({ id }: Params) {
@@ -150,16 +164,21 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
       const [row] = await db().select().from(placements).where(eq(placements.id, id));
       if (!row || (row.caregiverId !== actor && row.requesterId !== actor)) throw new ApiError("NOT_FOUND");
       const other = row.requesterId === actor ? row.caregiverId : row.requesterId;
-      const [members, confirmations] = await Promise.all([
+      const [members, confirmations, destinations] = await Promise.all([
         db().select({ id: cats.id, name: cats.currentName }).from(placementCats)
           .innerJoin(cats, eq(cats.id, placementCats.catId)).where(eq(placementCats.placementId, id)).orderBy(cats.id),
-        row.status === "in_care" ? endConfirmations(db(), id, [actor, other]) : [],
+        ["in_care", "ended"].includes(row.status) ? endConfirmations(db(), id, [actor, other]) : [],
+        row.kind === "foster" && row.status === "in_care" ? transferDestinations(db(), row, localDate.format(clock())) : [],
       ]);
+      const mine = confirmations.find((item) => item.actor === actor);
+      const counterpart = confirmations.find((item) => item.actor === other);
       return ok(ctx, { ...row, role: row.caregiverId === actor ? "caregiver" : "requester",
         catIds: members.map(({ id }) => id), cats: members, checkoutAvailable: false,
         handoverWindow: row.status === "accepted" ? handoverWindow(row, clock()) : null,
-        endConfirmations: { mine: confirmations.find((item) => item.actor === actor)?.outcome ?? null,
-          other: confirmations.find((item) => item.actor === other)?.outcome ?? null } });
+        endConfirmations: { mine: mine?.outcome ?? null, other: counterpart?.outcome ?? null,
+          mineDestination: mine?.destinationId ?? null, otherDestination: counterpart?.destinationId ?? null },
+        transferDestinations: destinations,
+        transferPlacementId: row.endOutcome === "transferred" && row.requesterId === actor ? mine?.destinationId ?? null : null });
     }),
     handover: withApi<Params>(async (request, ctx) => {
       const actor = await active(request);
@@ -288,7 +307,16 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
         if (row.version !== input.version || row.status !== "in_care") throw new ApiError("CONFLICT");
         const other = row.requesterId === actor ? row.caregiverId : row.requesterId;
         const [counterpart] = await endConfirmations(tx, id, [other]);
-        const matching = counterpart?.outcome === input.outcome;
+        const destinationId = input.destinationId?.toLowerCase();
+        const matching = counterpart?.outcome === input.outcome &&
+          (input.outcome !== "transferred" || counterpart.destinationId === destinationId);
+        if (input.outcome === "transferred") {
+          const [destination] = row.kind === "foster"
+            ? await transferDestinations(tx, row, localDate.format(clock()), destinationId).for("update") : [];
+          if (!destination || await hasOwnershipDispute(tx, await lockPlacedCats(tx, id))) {
+            throw new ApiError("CONFLICT", { message: "انتقال به خانهٔ موقت پذیرفته‌شده برای همان گربه‌ها نیاز دارد و ادعای مالکیت باید تعیین تکلیف شده باشد." });
+          }
+        }
         if (input.outcome === "adopted") {
           const catIds = await lockPlacedCats(tx, id);
           if (await hasOwnershipDispute(tx, catIds)) {
@@ -304,7 +332,8 @@ export function createPlacementCareHandlers(db: () => Db, session: (request: Req
         }
         const version = row.version + 1;
         await tx.insert(auditLogs).values({ actorId: actor, action: "placement.end_confirmed", resourceKind: "placement",
-          resourceId: id, requestId: ctx.requestId, changes: { version, outcome: input.outcome, ...(input.reason ? { reason: input.reason } : {}) } });
+          resourceId: id, requestId: ctx.requestId, changes: { version, outcome: input.outcome,
+            ...(destinationId ? { destinationId } : {}), ...(input.reason ? { reason: input.reason } : {}) } });
         await tx.update(placements).set(matching ? { status: "ended", endOutcome: input.outcome, endedAt: clock(), version } : { version })
           .where(eq(placements.id, id));
         if (matching) await tx.update(placementCats).set({ active: false }).where(eq(placementCats.placementId, id));

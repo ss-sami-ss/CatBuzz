@@ -13,7 +13,9 @@ import { Followups } from "./followups";
 type StayData = { status: string; version: number; role: "caregiver" | "requester"; mode: string; kind: string; catIds: string[];
   handoverWindow?: "early" | "expired" | "open" | null;
   endOutcome?: EndOutcome | null;
-  endConfirmations?: { mine: EndOutcome | null; other: EndOutcome | null };
+  endConfirmations?: { mine: EndOutcome | null; other: EndOutcome | null; mineDestination?: string | null; otherDestination?: string | null };
+  transferDestinations?: { id: string; fromDate: string; toDate: string }[];
+  transferPlacementId?: string | null;
   cats?: { id: string; name: string | null }[];
   fromDate: string; toDate: string; caregiverHandoverAt: string | null; requesterHandoverAt: string | null };
 type Contact = { address: string | null; phone: string | null };
@@ -37,22 +39,35 @@ type EndOutcome = keyof typeof endLabels;
 function EndForm({ stay, pending, submit, refresh }: {
   stay: StayData; pending: boolean; submit: (body: object) => void; refresh: () => void;
 }) {
-  const { mine, other } = stay.endConfirmations ?? { mine: null, other: null };
-  const [outcome, setOutcome] = useState<string>(other ?? mine ?? "returned");
+  const { mine, other, mineDestination, otherDestination } = stay.endConfirmations ?? { mine: null, other: null };
+  const destinations = stay.transferDestinations ?? [];
+  const preferred = other ?? mine ?? "returned";
+  const [outcome, setOutcome] = useState<string>(preferred === "transferred" && !destinations.length ? "returned" : preferred);
+  const preferredDestination = otherDestination ?? mineDestination;
   return <section aria-labelledby="end-title">
     <h2 id="end-title">پایان نگهداری</h2>
     {mine && <p>تأیید شما {endLabels[mine]} است.</p>}
     {other && <p>تأیید طرف مقابل {endLabels[other]} است.</p>}
     {mine && !other && <p>منتظر تأیید طرف مقابل است.</p>}
     {mine && other && mine !== other && <p>انتخاب دو طرف متفاوت است. برای پایان، هر دو باید یک نتیجه را تأیید کنند.</p>}
+    {mine === "transferred" && other === "transferred" && mineDestination !== otherDestination &&
+      <p>مقصدهای انتخابی متفاوت‌اند. هر دو طرف باید یک خانهٔ موقت را تأیید کنند.</p>}
     <form className={styles.form} aria-label="تأیید پایان نگهداری" onSubmit={(event) => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);
-      submit({ version: stay.version, outcome, reason: outcome === "terminated_early" ? value(fields, "reason") : undefined });
+      submit({ version: stay.version, outcome, reason: outcome === "terminated_early" ? value(fields, "reason") : undefined,
+        destinationId: outcome === "transferred" ? value(fields, "destinationId") : undefined });
     }}>
       <label>نتیجهٔ نگهداری <select name="outcome" value={outcome} onChange={(event) => setOutcome(event.target.value)}>
-        {Object.entries(endLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        {Object.entries(endLabels).filter(([key]) => key !== "transferred" || destinations.length > 0)
+          .map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></label>
+      {stay.kind === "foster" && destinations.length === 0 && <p>برای ثبت انتقال، ابتدا یک خانهٔ موقت دیگر برای همین گربه‌ها باید پذیرفته شود.</p>}
+      {outcome === "transferred" && <label>خانهٔ موقت مقصد <select name="destinationId" required
+        defaultValue={destinations.some(({ id }) => id === preferredDestination) ? preferredDestination ?? "" : ""}>
+        <option value="">انتخاب مقصد</option>
+        {destinations.map(({ id, fromDate, toDate }) => <option key={id} value={id}>{fromDate} تا {toDate}</option>)}
+      </select></label>}
       {outcome === "terminated_early" && <label>دلیل خصوصی پایان زودهنگام <select name="reason" required defaultValue="">
         <option value="">انتخاب دلیل</option><option value="welfare">رفاه گربه</option><option value="availability">تغییر امکان نگهداری</option>
         <option value="mutual_agreement">توافق دو طرف</option><option value="other">سایر دلایل</option>
@@ -169,6 +184,7 @@ export function Stay({ id }: { id: string }) {
     {stay.status === "in_care" && <EndForm key={stay.version} stay={stay} pending={state.pending}
       submit={(body) => send("end", body, "تأیید پایان ثبت شد.")} refresh={() => dispatch({ type: "refresh", notice: "" })} />}
     {stay.status === "ended" && stay.endOutcome && <p>نتیجهٔ نهایی نگهداری {endLabels[stay.endOutcome]} است.</p>}
+    {stay.transferPlacementId && <Link href={"/caregivers/stays/" + stay.transferPlacementId}>جزئیات خانهٔ موقت مقصد</Link>}
     {stay.status === "ended" && <form className={styles.form} onSubmit={(event) => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);

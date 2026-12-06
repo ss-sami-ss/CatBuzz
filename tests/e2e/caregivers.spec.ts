@@ -169,6 +169,33 @@ test("records a found cat and refreshes the private report list", async ({ page 
   await expect(section.getByRole("list").getByText("گزارش آزمایشی")).toBeVisible();
 });
 
+test("confirms a foster transfer to the selected destination", async ({ page }) => {
+  const source = "00000000-0000-4000-8000-000000000030";
+  const destination = "00000000-0000-4000-8000-000000000031";
+  const path = "/api/v1/placements/" + source;
+  let ended = false;
+  await page.route("**" + path, (route) => route.fulfill({ json: { data: {
+    kind: "foster", status: ended ? "ended" : "in_care", version: ended ? 3 : 2, role: "requester", catIds: [],
+    fromDate: "2026-12-01", toDate: "2026-12-07", endOutcome: ended ? "transferred" : null,
+    endConfirmations: { mine: null, other: "transferred", otherDestination: destination },
+    transferDestinations: [{ id: destination, fromDate: "2026-12-07", toDate: "2026-12-10" }],
+    transferPlacementId: ended ? destination : null,
+  } } }));
+  for (const endpoint of ["reports", "care-instructions", "expenses"]) {
+    await page.route("**" + path + "/" + endpoint, (route) => route.fulfill({ json: { data: [] } }));
+  }
+  await page.route("**" + path + "/contact", (route) => route.fulfill({ status: 404, json: {} }));
+  await page.route("**" + path + "/end", (route) => {
+    expect(route.request().postDataJSON()).toEqual({ version: 2, outcome: "transferred", destinationId: destination });
+    ended = true;
+    return route.fulfill({ json: { data: { status: "ended" } } });
+  });
+  await page.goto("/caregivers/stays/" + source);
+  await expect(page.getByLabel("خانهٔ موقت مقصد")).toHaveValue(destination);
+  await page.getByRole("button", { name: "تأیید پایان نگهداری" }).click();
+  await expect(page.getByRole("link", { name: "جزئیات خانهٔ موقت مقصد" })).toHaveAttribute("href", "/caregivers/stays/" + destination);
+});
+
 test("operations queues require an authorized reviewer", async ({ page }) => {
   await page.goto("/operations");
   await expect(page.getByRole("heading", { name: "پنل عملیات" })).toBeVisible();

@@ -185,7 +185,8 @@ test("registers an unknown cat with two photos and serves only published derivat
       await expect(ownerEnd.getByText("منتظر تأیید طرف مقابل است.")).toBeVisible();
       await receiverEnd.getByRole("button", { name: "به‌روزرسانی وضعیت پایان" }).click();
       await expect(receiverEnd.getByText("تأیید طرف مقابل بازگشت است.")).toBeVisible();
-      await receiverEnd.getByLabel("نتیجهٔ نگهداری").selectOption("transferred");
+      await receiverEnd.getByLabel("نتیجهٔ نگهداری").selectOption("terminated_early");
+      await receiverEnd.getByLabel("دلیل خصوصی پایان زودهنگام").selectOption("other");
       await receiverEnd.getByRole("button", { name: "تأیید پایان نگهداری" }).click();
       await expect(receiverEnd.getByText(/انتخاب دو طرف متفاوت است/)).toBeVisible();
       await receiverEnd.getByLabel("نتیجهٔ نگهداری").selectOption("returned");

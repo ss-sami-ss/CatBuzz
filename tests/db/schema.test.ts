@@ -1484,6 +1484,44 @@ describe("T28 adoption and claims", () => {
 });
 
 describe("T28 caregiver requests and capacity", () => {
+  it("ends foster care only when both parties confirm the eligible destination", async () => {
+    const requester = await newUser("sample_transfer_requester");
+    const former = await newUser("sample_transfer_former");
+    const next = await newUser("sample_transfer_next");
+    const [cat] = await db.insert(s.cats).values({ createdBy: requester }).returning();
+    const [listing] = await db.insert(s.adoptionListings).values({ catId: cat!.id, kind: "foster", createdBy: requester }).returning();
+    const [first, second] = await db.insert(s.adoptionApplications).values([
+      { listingId: listing!.id, applicantId: former }, { listingId: listing!.id, applicantId: next },
+    ]).returning();
+    const now = new Date("2026-12-06T10:00:00Z");
+    const [source, destination] = await db.insert(s.placements).values([
+      { kind: "foster", applicationId: first!.id, requesterId: requester, caregiverId: former, fromDate: "2026-12-01",
+        toDate: "2026-12-07", status: "in_care", caregiverHandoverAt: now, requesterHandoverAt: now },
+      { kind: "foster", applicationId: second!.id, requesterId: requester, caregiverId: next, fromDate: "2026-12-07", toDate: "2026-12-10" },
+    ]).returning();
+    await db.insert(s.placementCats).values([
+      { placementId: source!.id, catId: cat!.id, period: "[2026-12-01,2026-12-07)" },
+      { placementId: destination!.id, catId: cat!.id, period: "[2026-12-07,2026-12-10)" },
+    ]);
+    const care = (userId: string) => createPlacementCareHandlers(() => db,
+      async () => ({ userId, sessionId: userId, status: "active" }), () => now);
+    const url = "http://localhost/placements";
+    const context = { params: Promise.resolve({ id: source!.id }) };
+    const end = (actor: string, version: number, destinationId?: string) => care(actor).end(new Request(url, {
+      method: "POST", body: JSON.stringify({ version, outcome: "transferred", destinationId }),
+    }), context);
+    const detail = async (actor: string) => (await care(actor).detail(new Request(url), context)).json();
+    expect((await detail(former)).data.transferDestinations).toEqual([{ id: destination!.id, fromDate: "2026-12-07", toDate: "2026-12-10" }]);
+    expect((await end(former, 0)).status).toBe(422);
+    expect((await end(former, 0, source!.id)).status).toBe(409);
+    expect((await end(next, 0, destination!.id)).status).toBe(404);
+    expect((await (await end(former, 0, destination!.id)).json()).data.status).toBe("in_care");
+    expect((await (await end(requester, 1, destination!.id)).json()).data.status).toBe("ended");
+    expect((await detail(requester)).data.transferPlacementId).toBe(destination!.id);
+    expect((await detail(former)).data.transferPlacementId).toBeNull();
+    expect((await db.select().from(s.placements).where(eq(s.placements.id, destination!.id)))[0]?.status).toBe("accepted");
+  });
+
   it("lists reviewed caregiver content without private fields and serializes the final available place", async () => {
     const caregiver = await newUser("sample_placement_caregiver");
     const first = await newUser("sample_placement_first");

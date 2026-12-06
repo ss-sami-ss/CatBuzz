@@ -10,7 +10,9 @@ export const DailyPlacementReport = z.strictObject({
 export const PlacementEnd = z.strictObject({
   version: Version, outcome: z.enum(["returned", "adopted", "transferred", "terminated_early"]),
   reason: z.enum(["welfare", "availability", "mutual_agreement", "other"]).optional(),
-}).refine(({ outcome, reason }) => (outcome === "terminated_early") === Boolean(reason), { path: ["reason"] });
+  destinationId: Uuid.optional(),
+}).refine(({ outcome, reason }) => (outcome === "terminated_early") === Boolean(reason), { path: ["reason"] })
+  .refine(({ outcome, destinationId }) => (outcome === "transferred") === Boolean(destinationId), { path: ["destinationId"] });
 
 export const PlacementReview = z.strictObject({
   rating: z.number().int().min(1).max(5), body: z.string().trim().max(750).optional(),
