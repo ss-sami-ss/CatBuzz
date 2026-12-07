@@ -277,6 +277,11 @@ describe("public map (Q02)", () => {
     expect((await low.json()).data).toEqual([{
       kind: "cluster", cellId: "g0.1:20:30", center: [2.05, 3.05], count: 4,
     }]);
+    const middle = await map("2,3,2.1,3.1", 12);
+    expect((await middle.json()).data).toEqual([
+      { kind: "cluster", cellId: "g0.05:40:60", center: [2.025, 3.025], count: 3 },
+      { kind: "cluster", cellId: "g0.1:20:30", center: [2.05, 3.05], count: 1 },
+    ]);
     const high = await map("2.012,3.012,2.02,3.02", 15);
     expect((await high.json()).data).toEqual([{
       kind: "cluster", cellId: "g0.01:201:301", center: [2.015, 3.015], count: 2,

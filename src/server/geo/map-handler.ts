@@ -21,6 +21,7 @@ type MapRow = {
 async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.output<typeof PublicMapItem>[]> {
   const { minLng, minLat, maxLng, maxLat } = bbox;
   const clusterSize = zoom < 10 ? 0.1 : 0.05;
+  const details = zoom >= 13;
   const needsFilter = needs?.length
     ? sql`and cat.needs && array[${sql.join(needs.map((need) => sql`${need}`), sql`, `)}]::cat_need[]`
     : sql``;
@@ -29,37 +30,43 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
   const statement = sql`
     with sizes(size) as (
       values ${sql.join(PUBLIC_CELL_SIZES.map((size) => sql`(${size}::numeric)`), sql`, `)}
-    ), candidates as (
-      select 'g' || size || ':' || x || ':' || y as cell_id,
-        case when ${zoom}::int >= 13 or size >= ${clusterSize}::numeric then
-          'g' || size || ':' || x || ':' || y
-        else 'g' || ${clusterSize}::numeric || ':' ||
-          floor((x + 0.5) * size / ${clusterSize}::numeric) || ':' ||
-          floor((y + 0.5) * size / ${clusterSize}::numeric)
-        end as cluster_id
+    ), horizontal as materialized (
+      select size, x,
+        case when size >= ${clusterSize}::numeric then x
+          else floor((x + 0.5) * size / ${clusterSize}::numeric)::int end as cluster_x
       from sizes
       cross join lateral generate_series(
         ceil(${minLng}::numeric / size - 0.5)::int,
         floor(${maxLng}::numeric / size - 0.5)::int
       ) x
+    ), vertical as materialized (
+      select size, y,
+        case when size >= ${clusterSize}::numeric then y
+          else floor((y + 0.5) * size / ${clusterSize}::numeric)::int end as cluster_y
+      from sizes
       cross join lateral generate_series(
         ceil(${minLat}::numeric / size - 0.5)::int,
         floor(${maxLat}::numeric / size - 0.5)::int
       ) y
+    ), candidates as (
+      select 'g' || h.size || ':' || h.x || ':' || v.y as cell_id,
+        'g' || greatest(h.size, ${clusterSize}::numeric) || ':' || h.cluster_x || ':' || v.cluster_y as cluster_id
+      from horizontal h join vertical v using (size)
     ), grouped as (
-      select candidate.cluster_id as cell_id, count(*)::integer as count, min(cat.id::text)::uuid as cat_id
+      select ${details ? sql`candidate.cell_id` : sql`candidate.cluster_id`} as cell_id, count(*)::integer as count
+        ${details ? sql`, min(cat.id::text)::uuid as cat_id` : sql``}
       from candidates candidate
       join cats cat on cat.public_cell_id = candidate.cell_id
       where cat.custody = 'street' and cat.lifecycle = 'active' and cat.last_seen_at is not null and cat.archived_at is null
         ${needsFilter}
-      group by candidate.cluster_id
-      order by candidate.cluster_id
+      group by 1
+      order by 1
       limit ${MAP_ITEM_LIMIT}
     )
-    select grouped.cell_id, grouped.count, cat.id, cat.current_name as name, to_json(cat.needs) as needs,
-      to_char(cat.last_seen_at at time zone 'UTC', 'YYYY-MM-DD') as last_seen_day
-    from grouped
-    left join cats cat on cat.id = grouped.cat_id and grouped.count = 1 and ${zoom}::int >= 13
+    select grouped.cell_id, grouped.count
+      ${details ? sql`, cat.id, cat.current_name as name, to_json(cat.needs) as needs,
+        to_char(cat.last_seen_at at time zone 'UTC', 'YYYY-MM-DD') as last_seen_day` : sql``}
+    from grouped ${details ? sql`left join cats cat on cat.id = grouped.cat_id and grouped.count = 1` : sql``}
     order by grouped.cell_id
   `;
   const rows = await db.transaction(async (tx) => {
