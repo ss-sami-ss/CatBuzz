@@ -1,0 +1,2 @@
+CREATE INDEX "cats_public_day_page_idx" ON "cats" USING btree ((("last_seen_at" at time zone 'UTC')::date) desc,"id" DESC NULLS LAST) WHERE "cats"."custody" = 'street' and "cats"."lifecycle" = 'active' and
+        "cats"."last_seen_at" is not null and "cats"."public_cell_id" is not null and "cats"."archived_at" is null;

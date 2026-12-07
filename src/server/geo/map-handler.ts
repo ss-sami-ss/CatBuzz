@@ -26,7 +26,7 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
     : sql``;
 
   // Generate only candidate public cell keys so the partial public-cell index can serve this query.
-  const rows = await db.execute<MapRow>(sql`
+  const statement = sql`
     with sizes(size) as (
       values ${sql.join(PUBLIC_CELL_SIZES.map((size) => sql`(${size}::numeric)`), sql`, `)}
     ), candidates as (
@@ -61,7 +61,12 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
     from grouped
     left join cats cat on cat.id = grouped.cat_id and grouped.count = 1 and ${zoom}::int >= 13
     order by grouped.cell_id
-  `);
+  `;
+  const rows = await db.transaction(async (tx) => {
+    // At map-query cardinalities, per-plan JIT compilation costs more than it saves.
+    await tx.execute(sql`set local jit = off`);
+    return tx.execute<MapRow>(statement);
+  });
 
   return rows.map((row) => {
     const [lng, lat] = publicCellCenter(row.cell_id);

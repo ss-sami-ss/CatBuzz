@@ -8,7 +8,8 @@ import { publicCellCenter, publicCellId } from "../geo/public-cell";
 import { ApiError } from "../http/api-error";
 import { decodeCursor, encodeCursor } from "../http/cursor";
 
-const publicDay = sql<string>`to_char(${cats.lastSeenAt} at time zone 'UTC', 'YYYY-MM-DD')`;
+const publicDate = sql`(${cats.lastSeenAt} at time zone 'UTC')::date`;
+const publicDay = sql<string>`to_char(${publicDate}, 'YYYY-MM-DD')`;
 export const publicFilter = and(eq(cats.custody, "street"), eq(cats.lifecycle, "active"), isNotNull(cats.lastSeenAt), isNotNull(cats.publicCellId), isNull(cats.archivedAt));
 const fields = {
   id: cats.id,
@@ -60,9 +61,9 @@ export async function listCats(db: ReadDb, query: z.output<typeof CatListQuery>,
   const needs = [...new Set(query.needs)];
   const rows = await db.select(fields).from(cats).where(and(
     publicFilter,
-    position && sql`(${publicDay}, ${cats.id}) < (${position.sortKey}, ${position.id}::uuid)`,
+    position && sql`(${publicDate}, ${cats.id}) < (${position.sortKey}::date, ${position.id}::uuid)`,
     needs.length ? sql`${cats.needs} && array[${sql.join(needs.map((need) => sql`${need}`), sql`, `)}]::cat_need[]` : undefined,
-  )).orderBy(desc(publicDay), desc(cats.id)).limit(query.limit + 1);
+  )).orderBy(desc(publicDate), desc(cats.id)).limit(query.limit + 1);
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   return {

@@ -36,6 +36,9 @@ export const cats = pgTable(
     check("cats_not_own_canonical", sql`${t.canonicalCatId} IS NULL OR ${t.canonicalCatId} <> ${t.id}`),
     index("cats_public_cell_idx").on(t.publicCellId).where(sql`${t.custody} = 'street' AND ${t.lifecycle} = 'active'`),
     index("cats_last_seen_idx").on(t.lastSeenAt.desc(), t.id),
+    index("cats_public_day_page_idx").on(sql`((${t.lastSeenAt} at time zone 'UTC')::date) desc`, t.id.desc())
+      .where(sql`${t.custody} = 'street' and ${t.lifecycle} = 'active' and
+        ${t.lastSeenAt} is not null and ${t.publicCellId} is not null and ${t.archivedAt} is null`),
   ],
 );
 

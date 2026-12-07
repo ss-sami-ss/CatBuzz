@@ -1,0 +1,163 @@
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { setTimeout as wait } from "node:timers/promises";
+import { chromium, devices } from "@playwright/test";
+import postgres from "postgres";
+import { runMigrations } from "../src/server/db/migrate";
+
+const clients = 100;
+const rounds = 5;
+const origin = "http://127.0.0.1:3126";
+const database = "catbuzz_bench_" + randomBytes(6).toString("hex");
+const targets = [
+  { name: "cats", path: "/api/v1/cats?limit=20", limit: 20 },
+  { name: "map-neighborhood", path: "/api/v1/map?bbox=51.30,35.55,51.44,35.70&zoom=14", limit: 500 },
+  { name: "map-dense", path: "/api/v1/map?bbox=51.00,35.00,51.99,35.99&zoom=12", limit: 500 },
+];
+
+function percentile(values: number[], fraction: number) {
+  const ordered = [...values].sort((a, b) => a - b);
+  return ordered.length ? Math.round(ordered[Math.ceil(ordered.length * fraction) - 1]!) : null;
+}
+
+async function sample(target: typeof targets[number]) {
+  const started = performance.now();
+  try {
+    const response = await fetch(origin + target.path, { signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) return { ms: performance.now() - started, error: String(response.status) };
+    const { data } = await response.json();
+    return { ms: performance.now() - started,
+      error: Array.isArray(data) && data.length > 0 && data.length <= target.limit ? null : "unexpected payload" };
+  } catch {
+    return { ms: performance.now() - started, error: "request failed" };
+  }
+}
+
+async function benchmark(target: typeof targets[number]) {
+  const warmup = await sample(target);
+  if (warmup.error) throw new Error(`Warm-up failed for ${target.name}: ${warmup.error}`);
+  const started = performance.now();
+  const results = (await Promise.all(Array.from({ length: clients }, async () => {
+    const batch = [];
+    for (let i = 0; i < rounds; i++) batch.push(await sample(target));
+    return batch;
+  }))).flat();
+  const successful = results.filter((row) => !row.error).map((row) => row.ms);
+  const errors = results.length - successful.length;
+  console.log(JSON.stringify({ route: target.name, requests: results.length, errors,
+    errorPercent: 100 * errors / results.length, p50Ms: percentile(successful, 0.5),
+    p95Ms: percentile(successful, 0.95),
+    elapsedMs: Math.round(performance.now() - started) }));
+  if (errors) process.exitCode = 1;
+}
+
+async function browserTimings() {
+  const browser = await chromium.launch();
+  const lcp: number[] = [];
+  const interactions: number[] = [];
+  try {
+    for (let i = 0; i < 7; i++) {
+      const page = await browser.newPage({ ...devices["Pixel 5"], viewport: { width: 360, height: 740 } });
+      try {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+        await page.addInitScript(() => {
+          const timing = { lcp: 0, interaction: 0 };
+          Object.assign(window, { catbuzzTiming: timing });
+          new PerformanceObserver((entries) => {
+            timing.lcp = entries.getEntries().at(-1)?.startTime ?? timing.lcp;
+          }).observe({ type: "largest-contentful-paint", buffered: true });
+          new PerformanceObserver((entries) => {
+            for (const entry of entries.getEntries()) {
+              if ((entry as PerformanceEventTiming).interactionId) timing.interaction = Math.max(timing.interaction, entry.duration);
+            }
+          }).observe({ type: "event", durationThreshold: 16, buffered: true } as PerformanceObserverInit);
+        });
+        await page.goto(origin, { waitUntil: "load" });
+        await page.waitForFunction(() => Boolean((window as unknown as { catbuzzTiming: { lcp: number } }).catbuzzTiming.lcp));
+        await page.getByRole("button", { name: "فقط فهرست", exact: true }).click();
+        await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+        const timing = await page.evaluate(() => (window as unknown as { catbuzzTiming: { lcp: number; interaction: number } }).catbuzzTiming);
+        lcp.push(timing.lcp);
+        if (timing.interaction) interactions.push(timing.interaction);
+      } finally { await page.close(); }
+    }
+    console.log(JSON.stringify({ browser: "Chromium Pixel 5 emulation, CPU 4x, loopback", samples: lcp.length,
+      lcpP75Ms: percentile(lcp, 0.75), observedInteractions: interactions.length,
+      interactionP75Ms: interactions.length === lcp.length ? percentile(interactions, 0.75) : null }));
+  } finally { await browser.close(); }
+}
+
+async function main() {
+  const config = new URL(process.env.DATABASE_URL_TEST ?? "");
+  if (!["localhost", "127.0.0.1"].includes(config.hostname) || config.pathname !== "/catbuzz_test") {
+    throw new Error("DATABASE_URL_TEST must point at local catbuzz_test");
+  }
+  config.pathname = "/postgres";
+  const admin = postgres(config.toString(), { max: 1, connect_timeout: 5 });
+  let created = false;
+  let app: ReturnType<typeof spawn> | undefined;
+  try {
+    await admin`create database ${admin(database)}`;
+    created = true;
+    if (process.argv.includes("--no-jit")) await admin`alter database ${admin(database)} set jit = off`;
+    config.pathname = "/" + database;
+    const url = config.toString();
+    await runMigrations(url);
+    const fixture = postgres(url, { max: 1 });
+    try {
+      await fixture`
+        insert into users (username, normalized_username, status)
+        select 'sample_load_' || i, 'sample_load_' || i, 'active' from generate_series(1, 100) i
+      `;
+      await fixture`
+        insert into cats (current_name, public_cell_id, public_area_label, last_seen_at, created_by)
+        select 'Sample cat ' || i, 'g0.01:' || (5100 + ((i - 1) % 100)) || ':' || (3500 + ((i - 1) / 100)),
+          'Sample area', now() - i * interval '1 second', u.id
+        from generate_series(1, 10000) i join users u on u.username = 'sample_load_' || (((i - 1) % 100) + 1)
+      `;
+      await fixture`analyze cats`;
+      const [counts] = await fixture`select (select count(*)::int from cats) cats, (select count(*)::int from users) users`;
+      if (counts?.cats !== 10000 || counts.users !== 100) throw new Error("Unexpected fixture counts");
+      console.log(JSON.stringify(counts));
+      const plan = await fixture<{ "QUERY PLAN": string }[]>`
+        explain select id from cats
+        where custody = 'street' and lifecycle = 'active' and last_seen_at is not null
+          and public_cell_id is not null and archived_at is null
+        order by (last_seen_at at time zone 'UTC')::date desc, id desc limit 21
+      `;
+      console.log(JSON.stringify({ listPlanUsesDayIndex: plan.some((row) => row["QUERY PLAN"].includes("cats_public_day_page_idx")) }));
+    } finally { await fixture.end(); }
+
+    app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", "3126", "-H", "127.0.0.1"], {
+      windowsHide: true, env: { ...process.env, DATABASE_URL: url, APP_ORIGIN: origin }, stdio: ["ignore", "inherit", "inherit"],
+    });
+    for (let i = 0; i < 60; i++) {
+      if (app.exitCode !== null) throw new Error("Benchmark server exited");
+      try {
+        const response = await fetch(origin + "/api/v1/cats?limit=1", { signal: AbortSignal.timeout(1_000) });
+        await response.body?.cancel();
+        if (response.ok) break;
+      } catch { /* allow startup */ }
+      if (i === 59) throw new Error("Benchmark server unavailable");
+      await wait(500);
+    }
+    for (const target of targets) await benchmark(target);
+    if (process.argv.includes("--browser")) await browserTimings();
+  } finally {
+    try {
+      if (app?.pid && app.exitCode === null && app.signalCode === null) {
+        const stopped = once(app, "exit");
+        app.kill();
+        await stopped;
+      }
+      if (created) await admin`drop database ${admin(database)}`;
+    } finally { await admin.end(); }
+  }
+}
+
+void main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : "Benchmark failed");
+  process.exitCode = 1;
+});
