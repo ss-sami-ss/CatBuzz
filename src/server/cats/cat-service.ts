@@ -10,7 +10,9 @@ import { decodeCursor, encodeCursor } from "../http/cursor";
 
 const publicDate = sql`(${cats.lastSeenAt} at time zone 'UTC')::date`;
 const publicDay = sql<string>`to_char(${publicDate}, 'YYYY-MM-DD')`;
-export const publicFilter = and(eq(cats.custody, "street"), eq(cats.lifecycle, "active"), isNotNull(cats.lastSeenAt), isNotNull(cats.publicCellId), isNull(cats.archivedAt));
+// The public state is fixed, so prepared queries can use the partial public indexes.
+export const publicFilter = and(sql`${cats.custody} = 'street' and ${cats.lifecycle} = 'active'`,
+  isNotNull(cats.lastSeenAt), isNotNull(cats.publicCellId), isNull(cats.archivedAt));
 const fields = {
   id: cats.id,
   name: cats.currentName,
