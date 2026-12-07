@@ -55,7 +55,7 @@ async function archiveFixture({ kind, key, width, cacheControl }) {
   assert.equal(source.CacheControl, cacheControl);
   files.push(key);
   await writeFile(join(archive, key), bytes);
-  return { kind, key, hash: digest(bytes), contentType: source.ContentType, cacheControl: source.CacheControl };
+  return { kind, key, hash: digest(bytes), bytes: bytes.byteLength, contentType: source.ContentType, cacheControl: source.CacheControl };
 }
 
 async function restoreFixture({ kind, key, hash, contentType, cacheControl }) {
@@ -74,21 +74,29 @@ async function restoreFixture({ kind, key, hash, contentType, cacheControl }) {
   }
 }
 
+let database;
 try {
+  if (process.argv.includes("--with-db")) {
+    const { startDatabaseDrill } = await import("./restore-drill-db.ts");
+    database = await startDatabaseDrill(tag);
+  }
   const entries = [];
   for (const fixture of fixtures) entries.push(await archiveFixture(fixture));
   files.push("manifest.json");
   await writeFile(join(archive, "manifest.json"), JSON.stringify(entries));
+  await database?.archive(entries);
   const started = performance.now();
   const manifest = JSON.parse(await readFile(join(archive, "manifest.json"), "utf8"));
   for (const entry of manifest) await restoreFixture(entry);
+  await database?.restore(manifest);
   console.log(`Restored and verified ${manifest.length} media objects in ${((performance.now() - started) / 1000).toFixed(2)}s.`);
+  if (database) console.log("Verified restored PostgreSQL media references against the same object archive.");
 } finally {
   try {
-    const cleanup = await Promise.allSettled(buckets.map(async ({ Bucket, Key }) => {
+    const cleanup = await Promise.allSettled([...buckets.map(async ({ Bucket, Key }) => {
       await send(new DeleteObjectCommand({ Bucket, Key }));
       await send(new DeleteBucketCommand({ Bucket }));
-    }));
+    }), database?.cleanup()]);
     const failures = cleanup.filter((result) => result.status === "rejected").map((result) => result.reason);
     if (failures.length) throw new AggregateError(failures, "Disposable bucket cleanup failed");
   } finally {
