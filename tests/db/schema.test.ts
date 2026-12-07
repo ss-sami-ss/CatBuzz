@@ -897,6 +897,16 @@ describe("T51 private messages", () => {
     expect((await chat(first).list(new Request(url), context)).status).toBe(404);
     expect((await block(second, false)).status).toBe(200);
     expect((await chat(first).list(new Request(url), context)).status).toBe(200);
+    // A member of a different room cannot use its valid route to retrieve this message.
+    const otherRoom = await chat(second).start(post({ recipientId: other }));
+    expect(otherRoom.status).toBe(201);
+    const { data: { id: otherId } } = await otherRoom.json();
+    const wrongRoom = { params: Promise.resolve({ id: otherId, messageId: image.id }) };
+    expect((await chat(second).image(new Request(url), wrongRoom)).status).toBe(404);
+    await db.update(s.messages).set({ moderation: "hidden" }).where(eq(s.messages.id, image.id));
+    expect((await download(second)).status).toBe(404);
+    const visible = await (await chat(second).list(new Request(url), context)).json();
+    expect(visible.data.map((row: { id: string }) => row.id)).not.toContain(image.id);
     await db.update(s.conversationParticipants).set({ leftAt: new Date() }).where(and(
       eq(s.conversationParticipants.conversationId, id), eq(s.conversationParticipants.userId, second),
     ));
@@ -1201,7 +1211,10 @@ describe("T55 education and environmental hazards", () => {
     const publish = { action: "publish", version: 0, summary: "Sample public hazard summary", cellId: "g0.1:100:100" };
     expect((await handle.reviewHazard(request(reporter, publish), route)).status).toBe(403);
     expect((await handle.reviewHazard(request(reviewer, { ...publish, cellId: "g0.01:100:100" }), route)).status).toBe(422);
-    expect((await handle.reviewHazard(request(reviewer, publish), route)).status).toBe(200);
+    const simultaneous = await Promise.all([
+      handle.reviewHazard(request(reviewer, publish), route), handle.reviewHazard(request(reviewer, publish), route),
+    ]);
+    expect(simultaneous.map(({ status }) => status).sort()).toEqual([200, 409]);
     const published = await handle.hazardQueue(new Request(url + "?status=published", {
       headers: { "x-education-test": reviewer },
     }));

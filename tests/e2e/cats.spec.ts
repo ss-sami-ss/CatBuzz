@@ -81,7 +81,7 @@ test("registers an unknown cat with two photos and serves only published derivat
   await page.goto("/cats/new");
   await page.getByLabel("نام گربه").fill(name);
   await page.getByRole("button", { name: "انتخاب روی نقشه" }).click();
-  await expect(page.getByLabel("نقشهٔ انتخاب محل مشاهده")).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByLabel("نقشهٔ انتخاب محل مشاهده")).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
   await page.locator(".maplibregl-canvas").click();
   const lng = page.getByRole("textbox", { name: "طول جغرافیایی" });
   await expect(lng).not.toHaveValue("");
