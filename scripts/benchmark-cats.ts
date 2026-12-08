@@ -87,6 +87,34 @@ async function profileList(url: string) {
   } finally { await sql.end(); }
 }
 
+async function profilePagination() {
+  const pages: typeof targets = [];
+  for (const { name, query } of [
+    { name: "cats", query: new URLSearchParams({ limit: "20" }) },
+    { name: "medical", query: new URLSearchParams({ limit: "20", needs: "medical" }) },
+  ]) {
+    const path = "/api/v1/cats?";
+    const response = await fetch(origin + path + query, { signal: AbortSignal.timeout(5_000) });
+    if (!response.ok) throw new Error(`Could not fetch first ${name} page`);
+    const first = await response.json() as { data: { id: string; needs: string[] }[]; meta: { nextCursor: string | null } };
+    if (first.data.length !== 20 || !first.meta.nextCursor) throw new Error(`Missing ${name} page or cursor`);
+    pages.push({ name: `${name}-first`, path: path + query, limit: 20 });
+    query.set("cursor", first.meta.nextCursor);
+    const next = await fetch(origin + path + query, { signal: AbortSignal.timeout(5_000) });
+    if (!next.ok) throw new Error(`Could not fetch next ${name} page`);
+    const second = await next.json() as typeof first;
+    const priorIds = new Set(first.data.map(({ id }) => id));
+    if (second.data.length !== 20 || second.data.some(({ id, needs }) =>
+      priorIds.has(id) || (name === "medical" && !needs.includes("medical")))) {
+      throw new Error(`Unexpected ${name} page overlap or filter result`);
+    }
+    pages.push({ name: `${name}-next`, path: path + query, limit: 20 });
+  }
+  for (const [index, order] of [pages, [...pages].reverse()].entries()) {
+    for (const page of order) await benchmark(`${page.name}-${index + 1}`, () => sample(page), 10);
+  }
+}
+
 async function browserTimings() {
   const browser = await chromium.launch();
   const lcp: number[] = [];
@@ -147,9 +175,10 @@ async function main() {
         select 'sample_load_' || i, 'sample_load_' || i, 'active' from generate_series(1, 100) i
       `;
       await fixture`
-        insert into cats (current_name, public_cell_id, public_area_label, last_seen_at, created_by)
+        insert into cats (current_name, public_cell_id, public_area_label, last_seen_at, created_by, needs)
         select 'Sample cat ' || i, 'g0.01:' || (5100 + ((i - 1) % 100)) || ':' || (3500 + ((i - 1) / 100)),
-          'Sample area', now() - i * interval '1 second', u.id
+          'Sample area', now() - i * interval '1 second', u.id,
+          case when i % 10 = 0 then array['medical']::cat_need[] else '{}'::cat_need[] end
         from generate_series(1, 10000) i join users u on u.username = 'sample_load_' || (((i - 1) % 100) + 1)
       `;
       await fixture`analyze cats`;
@@ -191,7 +220,9 @@ async function main() {
       if (i === 59) throw new Error("Benchmark server unavailable");
       await wait(500);
     }
-    if (process.argv.includes("--profile-list")) {
+    if (process.argv.includes("--profile-pagination")) {
+      await profilePagination();
+    } else if (process.argv.includes("--profile-list")) {
       const target = targets[0]!;
       for (const encoding of ["gzip", "identity"] as const) {
         console.log(JSON.stringify({ route: "cats-response", ...await wireSize(target.path, encoding) }));
