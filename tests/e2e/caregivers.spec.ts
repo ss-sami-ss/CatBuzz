@@ -196,7 +196,9 @@ test("confirms a foster transfer to the selected destination", async ({ page }) 
       { id: source, catId: destination, occurredAt: "2026-12-02T08:00:00Z", note: "دستور خصوصی آزمایشی انتقال" },
     ] } });
   });
-  await page.route("**" + path + "/contact", (route) => route.fulfill({ status: 404, json: {} }));
+  await page.route("**" + path + "/contact", (route) => route.fulfill({
+    json: { data: ended ? { address: null, phone: null } : { address: "نشانی آزمایشی انتقال", phone: "+12025550123" } },
+  }));
   await page.route("**" + path + "/end", (route) => {
     expect(route.request().postDataJSON()).toEqual({ version: 2, outcome: "transferred", destinationId: destination });
     ended = true;
@@ -205,14 +207,21 @@ test("confirms a foster transfer to the selected destination", async ({ page }) 
   await page.goto("/caregivers/stays/" + source);
   await expect(page.getByLabel("خانهٔ موقت مقصد")).toHaveValue(destination);
   const instructions = page.getByRole("region", { name: "دستورهای دامپزشک" });
+  const contact = page.getByRole("region", { name: "اطلاعات تماس خصوصی" });
   await expect(instructions.getByText("دستور خصوصی آزمایشی انتقال")).toBeVisible();
+  await expect(contact.getByText("نشانی آزمایشی انتقال")).toBeVisible();
+  await expect(contact.getByText("+12025550123")).toBeVisible();
   try {
     await page.getByRole("button", { name: "تأیید پایان نگهداری" }).click();
     await expect(page.getByRole("status").filter({ hasText: "تأیید پایان ثبت شد." })).toBeVisible();
     await expect(instructions).toHaveCount(0);
+    await expect(contact).toHaveCount(0);
   } finally { releaseEnded(); }
   await expect(page.getByRole("link", { name: "جزئیات خانهٔ موقت مقصد" })).toHaveAttribute("href", "/caregivers/stays/" + destination);
   expect(instructionRequests).toBe(1);
+  await expect(contact.getByText("طرف مقابل هنوز اطلاعات تماسی به اشتراک نگذاشته است.")).toBeVisible();
+  await expect(contact.getByText("نشانی آزمایشی انتقال")).toHaveCount(0);
+  await expect(contact.getByText("+12025550123")).toHaveCount(0);
 });
 
 test("operations queues require an authorized reviewer", async ({ page }) => {

@@ -115,6 +115,7 @@ export function Stay({ id }: { id: string }) {
   if (!state.payload) return state.error ? <p role="alert">{state.error} <Button onClick={() => dispatch({ type: "refresh", notice: "" })}>تلاش دوباره</Button></p>
     : <p role="status">در حال بارگذاری پروندهٔ نگهداری…</p>;
   const { stay, contact, reports } = state.payload;
+  const current = state.loadedRevision === state.revision;
   const handover = stay.role === "caregiver" ? stay.caregiverHandoverAt : stay.requesterHandoverAt;
   const canShare = stay.status === "accepted" || stay.status === "in_care";
   const addressSharer = stay.mode === "home_visit" ? stay.role === "requester" : stay.role === "caregiver";
@@ -149,13 +150,13 @@ export function Stay({ id }: { id: string }) {
         <Button variant="secondary" disabled={state.pending} onClick={() => dispatch({ type: "refresh", notice: "" })}>به‌روزرسانی وضعیت تحویل</Button>
       </div>}
     </section>}
-    {stay.kind === "foster" && stay.status === "in_care" && state.loadedRevision === state.revision &&
+    {stay.kind === "foster" && stay.status === "in_care" && current &&
       <CareInstructions path={path} catIds={stay.catIds} canComplete={stay.role === "caregiver"} />}
     {stay.kind === "foster" && ["in_care", "ended"].includes(stay.status) &&
       <PlacementExpenses key={id} id={id} cats={stay.cats ?? stay.catIds.map((id) => ({ id, name: null }))} />}
     {stay.kind === "permanent" && ["in_care", "ended"].includes(stay.status) &&
       <Followups key={path + ":" + state.revision} path={path} role={stay.role} active={stay.status === "in_care"} />}
-    {contact && <section aria-labelledby="contact-title">
+    {contact && current && <section aria-labelledby="contact-title">
       <h2 id="contact-title">اطلاعات تماس خصوصی</h2>
       {contact.address && <p>{contact.address}</p>}
       {contact.phone && <p><bdi>{contact.phone}</bdi></p>}
