@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { get } from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
 import { chromium, devices } from "@playwright/test";
 import postgres from "postgres";
@@ -36,9 +37,11 @@ async function sample(target: typeof targets[number], headers?: HeadersInit) {
   }
 }
 
-async function benchmark(name: string, run: () => Promise<{ ms: number; error: string | null }>) {
-  const warmup = await run();
-  if (warmup.error) throw new Error(`Warm-up failed for ${name}: ${warmup.error}`);
+async function benchmark(name: string, run: () => Promise<{ ms: number; error: string | null }>, warmupClients = 1) {
+  await Promise.all(Array.from({ length: warmupClients }, async () => {
+    const warmup = await run();
+    if (warmup.error) throw new Error(`Warm-up failed for ${name}: ${warmup.error}`);
+  }));
   const started = performance.now();
   const results = (await Promise.all(Array.from({ length: clients }, async () => {
     const batch = [];
@@ -52,6 +55,21 @@ async function benchmark(name: string, run: () => Promise<{ ms: number; error: s
     p95Ms: percentile(successful, 0.95),
     elapsedMs: Math.round(performance.now() - started) }));
   if (errors) process.exitCode = 1;
+}
+
+async function wireSize(path: string, encoding: "gzip" | "identity") {
+  return new Promise<{ requestedEncoding: string; encoding: string; bodyBytes: number }>((resolve, reject) => {
+    const request = get(origin + path, { headers: { "accept-encoding": encoding }, signal: AbortSignal.timeout(5_000) }, (response) => {
+      let bodyBytes = 0;
+      response.on("data", (chunk: Buffer) => { bodyBytes += chunk.byteLength; });
+      response.once("error", reject);
+      response.once("end", () => {
+        if (response.statusCode !== 200) { reject(new Error(`Wire sample failed: ${response.statusCode}`)); return; }
+        resolve({ requestedEncoding: encoding, encoding: response.headers["content-encoding"] ?? "identity", bodyBytes });
+      });
+    });
+    request.once("error", reject);
+  });
 }
 
 async function profileList(url: string) {
@@ -160,14 +178,16 @@ async function main() {
       if (i === 59) throw new Error("Benchmark server unavailable");
       await wait(500);
     }
-    for (const target of targets) await benchmark(target.name, () => sample(target));
     if (process.argv.includes("--profile-list")) {
-      const response = await fetch(origin + targets[0]!.path, { signal: AbortSignal.timeout(5_000) });
-      console.log(JSON.stringify({ route: "cats-response", encoding: response.headers.get("content-encoding") ?? "identity",
-        decodedBytes: (await response.arrayBuffer()).byteLength }));
-      await benchmark("cats-http-identity", () => sample(targets[0]!, { "accept-encoding": "identity" }));
+      const target = targets[0]!;
+      for (const encoding of ["gzip", "identity"] as const) {
+        console.log(JSON.stringify({ route: "cats-response", ...await wireSize(target.path, encoding) }));
+      }
+      for (const [round, encoding] of (["gzip", "identity", "identity", "gzip"] as const).entries()) {
+        await benchmark(`cats-http-${encoding}-${round + 1}`, () => sample(target, { "accept-encoding": encoding }), 10);
+      }
       await profileList(url);
-    }
+    } else for (const target of targets) await benchmark(target.name, () => sample(target));
     if (process.argv.includes("--browser")) await browserTimings();
   } finally {
     try {
