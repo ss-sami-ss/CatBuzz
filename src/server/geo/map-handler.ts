@@ -49,17 +49,18 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
         floor(${maxLat}::numeric / size - 0.5)::int
       ) y
     ), candidates as (
-      select 'g' || h.size || ':' || h.x || ':' || v.y as cell_id,
-        'g' || greatest(h.size, ${clusterSize}::numeric) || ':' || h.cluster_x || ':' || v.cluster_y as cluster_id
+      select 'g' || h.size || ':' || h.x || ':' || v.y as cell_id
+        ${details ? sql`` : sql`, greatest(h.size, ${clusterSize}::numeric) as cluster_size, h.cluster_x, v.cluster_y`}
       from horizontal h join vertical v using (size)
     ), grouped as (
-      select ${details ? sql`candidate.cell_id` : sql`candidate.cluster_id`} as cell_id, count(*)::integer as count
+      select ${details ? sql`candidate.cell_id` : sql`'g' || candidate.cluster_size || ':' || candidate.cluster_x || ':' || candidate.cluster_y`} as cell_id,
+        count(*)::integer as count
         ${details ? sql`, min(cat.id::text)::uuid as cat_id` : sql``}
       from candidates candidate
       join cats cat on cat.public_cell_id = candidate.cell_id
       where cat.custody = 'street' and cat.lifecycle = 'active' and cat.last_seen_at is not null and cat.archived_at is null
         ${needsFilter}
-      group by 1
+      group by ${details ? sql`candidate.cell_id` : sql`candidate.cluster_size, candidate.cluster_x, candidate.cluster_y`}
       order by 1
       limit ${MAP_ITEM_LIMIT}
     )
