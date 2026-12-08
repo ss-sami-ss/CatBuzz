@@ -175,10 +175,16 @@ test("confirms a foster transfer to the selected destination", async ({ page }) 
   const path = "/api/v1/placements/" + source;
   let ended = false;
   let instructionRequests = 0;
+  let endRequests = 0;
+  let failedRead = false;
   let releaseEnded!: () => void;
   const delayedDetails = new Promise<void>((resolve) => { releaseEnded = resolve; });
   await page.route("**" + path, async (route) => {
-    if (ended) await delayedDetails;
+    if (ended && !failedRead) {
+      await delayedDetails;
+      failedRead = true;
+      return route.fulfill({ status: 503, json: { error: { message: "دریافت وضعیت تازه ممکن نشد." } } });
+    }
     return route.fulfill({ json: { data: {
     kind: "foster", status: ended ? "ended" : "in_care", version: ended ? 3 : 2, role: "requester", catIds: [],
     fromDate: "2026-12-01", toDate: "2026-12-07", endOutcome: ended ? "transferred" : null,
@@ -200,6 +206,7 @@ test("confirms a foster transfer to the selected destination", async ({ page }) 
     json: { data: ended ? { address: null, phone: null } : { address: "نشانی آزمایشی انتقال", phone: "+12025550123" } },
   }));
   await page.route("**" + path + "/end", (route) => {
+    endRequests++;
     expect(route.request().postDataJSON()).toEqual({ version: 2, outcome: "transferred", destinationId: destination });
     ended = true;
     return route.fulfill({ json: { data: { status: "ended" } } });
@@ -217,7 +224,12 @@ test("confirms a foster transfer to the selected destination", async ({ page }) 
     await expect(instructions).toHaveCount(0);
     await expect(contact).toHaveCount(0);
   } finally { releaseEnded(); }
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("دریافت وضعیت تازه ممکن نشد.");
+  await expect(instructions).toHaveCount(0);
+  await expect(contact).toHaveCount(0);
+  await page.getByRole("button", { name: "تلاش دوباره برای دریافت پرونده" }).press("Enter");
   await expect(page.getByRole("link", { name: "جزئیات خانهٔ موقت مقصد" })).toHaveAttribute("href", "/caregivers/stays/" + destination);
+  expect(endRequests).toBe(1);
   expect(instructionRequests).toBe(1);
   await expect(contact.getByText("طرف مقابل هنوز اطلاعات تماسی به اشتراک نگذاشته است.")).toBeVisible();
   await expect(contact.getByText("نشانی آزمایشی انتقال")).toHaveCount(0);
