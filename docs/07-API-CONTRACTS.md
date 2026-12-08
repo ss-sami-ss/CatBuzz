@@ -117,7 +117,8 @@ cursor پایدار، limit پیش‌فرض 20 و سقف 100؛ ترتیب دار
 | POST /appointments/holds | vetId و slotId؛ expiry و جلوگیری از تداخل |
 | POST /appointments/{id}/checkout | hold معتبر؛ مبلغ از سرور |
 | POST /appointments/{id}/cancel | policy لغو و outcome مالی |
-| GET/POST /adoption-listings | فهرست عمومی آگهی باز برای گربهٔ خیابانی قابل نمایش؛ ثبت آگهی با اختیار ثبت‌کنندهٔ پرونده |
+| GET/POST /adoption-listings | GET حداکثر ۵۰ آگهی باز برای گربهٔ خیابانی قابل نمایش، همراه نام عمومی گربه (`catName`)، برمی‌گرداند. ثبت آگهی با اختیار ثبت‌کنندهٔ پرونده است. |
+| GET/PUT /me/adoption-readiness | خواندن و تنظیم `permanent` و `foster` برای حساب فعال خود کاربر. دو مقدار false آمادگی فعال را پاک می‌کنند. این داده در فهرست عمومی منتشر نمی‌شود. |
 | GET /adoption-listings/{id}/applications | یادداشت خصوصی فقط برای ثبت‌کنندهٔ آگهی و متقاضی همان درخواست |
 | GET /adoption-applications/reviews | صف خصوصی درخواست‌های باز آگهی‌های حساب فعلی؛ متن درخواست فقط برای ثبت‌کنندهٔ آگهی |
 | POST /adoption-applications/{id}/decision | تصمیم نسخه‌دار ثبت‌کننده؛ پذیرش با ادعای باز، در حال بررسی یا تأییدشده ممنوع |

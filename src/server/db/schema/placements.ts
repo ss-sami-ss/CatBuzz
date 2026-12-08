@@ -21,6 +21,12 @@ import {
 import { users } from "./identity";
 import { media } from "./media";
 
+export const adoptionReadiness = pgTable("adoption_readiness", {
+  userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  permanent: boolean().notNull(),
+  foster: boolean().notNull(),
+});
+
 export const adoptionListings = pgTable("adoption_listings", {
   id: id(),
   catId: uuid()

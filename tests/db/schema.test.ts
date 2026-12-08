@@ -1676,6 +1676,25 @@ describe("T31 non-cash support and mother-child records", () => {
 });
 
 describe("T28 adoption and claims", () => {
+  it("persists and clears readiness independently for each active account", async () => {
+    const first = await newUser("sample_readiness_first");
+    const second = await newUser("sample_readiness_second");
+    const handlers = (userId: string, status: "active" | "suspended" = "active") =>
+      createAdoptionHandlers(() => db, async () => ({ userId, sessionId: userId, status }));
+    const url = "http://localhost/api/v1/me/adoption-readiness";
+    const read = () => new Request(url);
+    const save = (permanent: boolean, foster: boolean) => new Request(url, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ permanent, foster }),
+    });
+    expect(await (await handlers(first).readiness(read())).json()).toMatchObject({ data: { permanent: false, foster: false } });
+    expect((await handlers(first).saveReadiness(save(true, false))).status).toBe(200);
+    expect(await (await handlers(first).readiness(read())).json()).toMatchObject({ data: { permanent: true, foster: false } });
+    expect(await (await handlers(second).readiness(read())).json()).toMatchObject({ data: { permanent: false, foster: false } });
+    expect((await handlers(first, "suspended").saveReadiness(save(false, true))).status).toBe(403);
+    expect((await handlers(first).saveReadiness(save(false, false))).status).toBe(200);
+    expect(await (await handlers(first).readiness(read())).json()).toMatchObject({ data: { permanent: false, foster: false } });
+  });
+
   it("keeps application and claim details private and blocks acceptance with an open ownership claim", async () => {
     const caretaker = await newUser("sample_adoption_creator");
     const applicant = await newUser("sample_adoption_applicant");

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { IsoDateTime, Uuid } from "./common";
 
+export const AdoptionReadinessInput = z.strictObject({ permanent: z.boolean(), foster: z.boolean() });
+
 export const AdoptionInput = z.strictObject({
   catId: Uuid, kind: z.enum(["permanent", "foster"]), description: z.string().trim().max(600).optional(),
 });

@@ -6,9 +6,37 @@ test("guest can open the caregiver directory from the home page", async ({ page 
   await page.goto("/");
   await page.getByRole("link", { name: "نگهداری موقت", exact: true }).click();
   await expect(page.getByRole("heading", { name: "نگهداری موقت گربه" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "گربه‌های نیازمند سرپرست" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "اعلام آمادگی برای سرپرستی" })).toBeVisible();
   await expect(page.getByRole("form", { name: "جست‌وجوی نگهدارنده" })).toBeVisible();
   await expect(page.getByRole("link", { name: "وارد حساب کاربری شوید" })).toBeVisible({ timeout: 15000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("shows adoption listings and lets a user save and clear readiness", async ({ page }) => {
+  const catId = "00000000-0000-4000-8000-000000000011";
+  let readiness = { permanent: false, foster: false };
+  await page.route("**/api/v1/adoption-listings", (route) => route.fulfill({ json: { data: [{
+    id: catId, catId, catName: "گربهٔ آزمایشی", kind: "permanent", description: "آگهی آزمایشی",
+  }] } }));
+  await page.route("**/api/v1/me/adoption-readiness", (route) => {
+    if (route.request().method() === "PUT") readiness = route.request().postDataJSON();
+    return route.fulfill({ json: { data: readiness } });
+  });
+  await page.goto("/caregivers");
+  const listing = page.getByRole("link", { name: "پرونده و درخواست سرپرستی گربهٔ آزمایشی" });
+  await expect(listing).toHaveAttribute("href", `/cats/${catId}#adoption-title`);
+  const form = page.getByRole("form", { name: "اعلام آمادگی برای سرپرستی" });
+  const permanent = form.getByRole("checkbox", { name: "سرپرستی دائم" });
+  await permanent.check();
+  await form.getByRole("button", { name: "ذخیرهٔ آمادگی" }).click();
+  await expect(form.getByRole("status")).toHaveText("آمادگی شما به‌روزرسانی شد.");
+  await page.reload();
+  await expect(permanent).toBeChecked();
+  await permanent.uncheck();
+  await form.getByRole("button", { name: "ذخیرهٔ آمادگی" }).click();
+  await expect(form.getByRole("status")).toHaveText("آمادگی شما به‌روزرسانی شد.");
+  expect(readiness).toEqual({ permanent: false, foster: false });
 });
 
 test("searches the caregiver map with active filters and paginates public cells", async ({ page }) => {

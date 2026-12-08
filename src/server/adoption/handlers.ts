@@ -1,10 +1,10 @@
 import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { Uuid } from "@/shared/contracts/common";
-import { AdoptionApplicationInput, AdoptionDecision, AdoptionInput, AdoptionPlacementInput, ClaimInput, LostFoundInput, OwnershipDecision } from "@/shared/contracts/adoption";
+import { AdoptionApplicationInput, AdoptionDecision, AdoptionInput, AdoptionPlacementInput, AdoptionReadinessInput, ClaimInput, LostFoundInput, OwnershipDecision } from "@/shared/contracts/adoption";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
-import { adoptionApplications, adoptionListings, auditLogs, cats, lostFoundReports, media, ownershipClaims, placementCats, placements } from "../db/schema";
+import { adoptionApplications, adoptionListings, adoptionReadiness, auditLogs, cats, lostFoundReports, media, ownershipClaims, placementCats, placements } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { getMediaStorage } from "../media/storage";
 import { ok, parseJson, withApi } from "../http/respond";
@@ -19,7 +19,7 @@ const applicationPlacement = sql<string | null>`(select p.id from placements p w
   order by p.created_at desc, p.id desc limit 1)`;
 
 export function listOpenAdoptions(db: Db, catId?: string) {
-  return db.select(listingFields).from(adoptionListings).innerJoin(cats, eq(cats.id, adoptionListings.catId))
+  return db.select({ ...listingFields, catName: cats.currentName }).from(adoptionListings).innerJoin(cats, eq(cats.id, adoptionListings.catId))
     .where(and(publicCat, eq(adoptionListings.status, "open"), catId ? eq(adoptionListings.catId, catId) : undefined))
     .orderBy(desc(adoptionListings.createdAt), desc(adoptionListings.id)).limit(50);
 }
@@ -104,6 +104,19 @@ export function createAdoptionHandlers(db: () => Db, session: (request: Request)
       return ok(ctx, { id: result.id }, { status: result.created ? 201 : 200 });
     }),
     list: withApi(async (_request, ctx) => ok(ctx, await listOpenAdoptions(db()))),
+    readiness: withApi(async (request, ctx) => {
+      const userId = await active(request);
+      const [saved] = await db().select({ permanent: adoptionReadiness.permanent, foster: adoptionReadiness.foster })
+        .from(adoptionReadiness).where(eq(adoptionReadiness.userId, userId));
+      return ok(ctx, saved ?? { permanent: false, foster: false });
+    }),
+    saveReadiness: withApi(async (request, ctx) => {
+      const userId = await active(request);
+      const input = await parseJson(request, AdoptionReadinessInput);
+      await db().insert(adoptionReadiness).values({ userId, ...input })
+        .onConflictDoUpdate({ target: adoptionReadiness.userId, set: input });
+      return ok(ctx, input);
+    }),
     create: withApi(async (request, ctx) => {
       const actor = await active(request);
       const input = await parseJson(request, AdoptionInput);

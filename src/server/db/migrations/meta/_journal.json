@@ -148,6 +148,13 @@
       "when": 1796717733514,
       "tag": "0020_yielding_rafael_vega",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796745919777,
+      "tag": "0021_adoption_readiness",
+      "breakpoints": true
     }
   ]
 }
