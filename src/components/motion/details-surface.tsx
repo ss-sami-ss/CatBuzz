@@ -15,6 +15,7 @@ type DetailsSurfaceProps = {
   title: string;
   description?: string;
   closeLabel?: string;
+  centered?: boolean;
   children: ReactNode;
 };
 
@@ -24,7 +25,7 @@ type DetailsSurfaceProps = {
  */
 export function DetailsSurface(props: DetailsSurfaceProps) {
   const isDesktop = useMediaQuery(DESKTOP_QUERY);
-  return isDesktop ? <DesktopDialog {...props} /> : <MobileSheet {...props} />;
+  return isDesktop || props.centered ? <DesktopDialog {...props} /> : <MobileSheet {...props} />;
 }
 
 function MobileSheet({ open, onOpenChange, title, description, closeLabel = "بستن", children }: DetailsSurfaceProps) {

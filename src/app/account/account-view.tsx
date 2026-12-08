@@ -20,7 +20,9 @@ const capabilities: Record<Capability, string> = {
 };
 const capabilityOptions = Object.entries(capabilities) as [Capability, string][];
 
-export function AccountView({ purpose = "sign_in" }: { purpose?: "sign_in" | "sign_up" }) {
+export function AccountView({ purpose = "sign_in", localDemo = false, inDialog = false, onSessionChange }: {
+  purpose?: "sign_in" | "sign_up"; localDemo?: boolean; inDialog?: boolean; onSessionChange?: () => void;
+}) {
   const [{ screen, busy, error, notice }, dispatch] = useReducer(reduceAccount, initialModel);
   const inFlight = useRef(false);
 
@@ -73,7 +75,7 @@ export function AccountView({ purpose = "sign_in" }: { purpose?: "sign_in" | "si
             dispatch({ type: "show", screen: { kind: "code", challenge, email } });
           });
         }}>
-          <h2>ورود و ثبت‌نام</h2>
+          {!inDialog && <h2>ورود و ثبت‌نام</h2>}
           <TextField label="ایمیل" name="email" type="email" autoComplete="email" dir="ltr" required error={fieldError("contact.value")} />
           <label className={styles.choice}>
             نوع درخواست
@@ -85,11 +87,29 @@ export function AccountView({ purpose = "sign_in" }: { purpose?: "sign_in" | "si
           <Button type="submit" disabled={busy}>{busy ? "در حال ارسال…" : "دریافت کد"}</Button>
         </form>
       )}
+      {localDemo && purpose === "sign_in" && screen.kind === "email" && (
+        <details className={styles.panel}>
+          <summary>ورود با حساب آزمایشی محلی</summary>
+          <form aria-label="ورود آزمایشی" className={styles.stack} onSubmit={(event) => {
+            const data = formData(event);
+            void run(async () => {
+              await accountApi.localSignIn(String(data.get("username")), String(data.get("password")));
+              onSessionChange?.();
+              await load();
+            });
+          }}>
+            <TextField label="نام کاربری" name="username" dir="ltr" autoComplete="username" maxLength={30} required />
+            <TextField label="رمز عبور" name="password" type="password" dir="ltr" autoComplete="current-password" maxLength={128} required />
+            <Button type="submit" disabled={busy}>ورود آزمایشی</Button>
+          </form>
+        </details>
+      )}
       {screen.kind === "code" && (
         <form className={styles.panel} aria-busy={busy} onSubmit={(event) => {
           const data = formData(event);
           void run(async () => {
             await accountApi.verify(screen.challenge.challengeId, String(data.get("code")));
+            onSessionChange?.();
             try {
               await load();
             } catch (cause) {
@@ -120,6 +140,7 @@ export function AccountView({ purpose = "sign_in" }: { purpose?: "sign_in" | "si
             <Link href="/education">آموزش</Link>
             <Link href="/clinics">کلینیک‌ها</Link>
             <Link href="/account/activity">سابقهٔ فعالیت</Link>
+            {localDemo && screen.account.me.username === "ali" && <Link href="/operations">پنل عملیات</Link>}
             {screen.account.capabilities.length > 0 && <Link href="/missions">مأموریت‌های داوطلبی</Link>}
             {(screen.account.caregiver || screen.account.capabilities.includes("foster")) && <Link href="/caregivers#own-stays-title">مدیریت نگهداری و واگذاری</Link>}
             {screen.account.credentials.some((credential) => credential.status === "verified" && credential.profession === "veterinarian") &&
@@ -167,6 +188,7 @@ export function AccountView({ purpose = "sign_in" }: { purpose?: "sign_in" | "si
           </form>
           <Button variant="secondary" disabled={busy} onClick={() => void run(async () => {
             await accountApi.logout();
+            onSessionChange?.();
             dispatch({ type: "show", screen: { kind: "email" }, notice: "از حساب خارج شدید." });
           })}>خروج از حساب</Button>
         </>

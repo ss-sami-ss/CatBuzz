@@ -3,20 +3,21 @@ import { cookies } from "next/headers";
 import { resolveSession } from "@/server/auth/auth-service";
 import { SESSION_COOKIE } from "@/server/auth/session-cookie";
 import { getDb } from "@/server/db/client";
+import { localDemoConfig } from "@/server/auth/local-demo";
 import { WeatherControl } from "./home/weather-control";
-import { LandingSurface } from "./home/landing-surface";
+import { LandingAuthButton, LandingSurface } from "./home/landing-surface";
 import styles from "./home/landing.module.css";
 
 export default async function HomePage() {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const session = token ? await resolveSession({ db: getDb(), now: () => new Date() }, token) : null;
-  return <LandingSurface className={styles.site}>
+  return <LandingSurface className={styles.site} localDemo={Boolean(localDemoConfig())}>
     <header className={styles.header}>
       <Link href="/" className={styles.brand} dir="ltr"><span aria-hidden="true">✦</span> CatBuzz</Link>
       <nav aria-label="ورود و ثبت‌نام" className={styles.headerActions}>
-        {session ? <Link href="/account" className={styles.button}>فضای کار من</Link> : <>
-          <Link href="/account?mode=sign_in" className={styles.quiet}>ورود</Link>
-          <Link href="/account?mode=sign_up" className={styles.button}>ثبت‌نام</Link>
+        {session ? <Link href="/account" data-account-link className={styles.button}>فضای کار من</Link> : <>
+          <LandingAuthButton purpose="sign_in" className={styles.quiet}>ورود</LandingAuthButton>
+          <LandingAuthButton purpose="sign_up" className={styles.button}>ثبت‌نام</LandingAuthButton>
         </>}
         <WeatherControl />
       </nav>
@@ -26,7 +27,8 @@ export default async function HomePage() {
         <div className={styles.heroCopy}>
           <h1>با هم مراقب<br />گربه‌های محله‌ایم.</h1>
           <p>CatBuzz به همسایه‌ها، داوطلبان، سرپرستان و دامپزشکان کمک می‌کند مراقبت از گربه‌ها را هماهنگ کنند.</p>
-          <Link href={session ? "/account" : "/account?mode=sign_up"} className={styles.button}>{session ? "رفتن به حساب کاربری" : "عضویت در CatBuzz"}</Link>
+          {session ? <Link href="/account" className={styles.button}>رفتن به حساب کاربری</Link> :
+            <LandingAuthButton purpose="sign_up" className={styles.button}>عضویت در CatBuzz</LandingAuthButton>}
         </div>
         <figure className={styles.figure} aria-label="نقشهٔ نمایشی همکاری برای غذارسانی و سرپرستی">
           <div className={styles.map} aria-hidden="true">
@@ -52,9 +54,8 @@ export default async function HomePage() {
         <div className={styles.footerIdentity}>
           <Link href="/" className={styles.brand} dir="ltr"><span aria-hidden="true">✦</span> CatBuzz</Link>
           <p>جایی برای همکاری همسایه‌ها در مراقبت از گربه‌های محله.</p>
-          <Link href={session ? "/account" : "/account?mode=sign_up"} className={styles.footerAction}>
-            {session ? "فضای کار من" : "عضویت در CatBuzz"} <span aria-hidden="true">↖</span>
-          </Link>
+          {session ? <Link href="/account" className={styles.footerAction}>فضای کار من <span aria-hidden="true">↖</span></Link> :
+            <LandingAuthButton purpose="sign_up" className={styles.footerAction}>عضویت در CatBuzz <span aria-hidden="true">↖</span></LandingAuthButton>}
         </div>
         <nav aria-label="پیوندهای پایانی" className={styles.footerLinks}>
           <Link href="/contact"><span><strong>تماس با ما</strong><small>ارسال پیام برای تیم CatBuzz</small></span><span aria-hidden="true">↖</span></Link>

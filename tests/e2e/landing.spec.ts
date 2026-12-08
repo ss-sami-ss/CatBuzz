@@ -10,7 +10,7 @@ test("landing keeps discovery out of the public home and offers weather and foot
   await expect(page.getByRole("link", { name: "مأموریت‌ها", exact: true })).toHaveCount(0);
   const header = page.getByRole("banner");
   const brand = await header.getByRole("link", { name: "CatBuzz" }).boundingBox();
-  const signIn = await header.getByRole("link", { name: "ورود", exact: true }).boundingBox();
+  const signIn = await header.getByRole("button", { name: "ورود", exact: true }).boundingBox();
   expect(brand!.x).toBeLessThan(signIn!.x);
   await page.getByLabel("تنظیم محل هواشناسی").click();
   await page.getByLabel("انتخاب شهر").selectOption({ label: "تهران" });

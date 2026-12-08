@@ -71,6 +71,9 @@ export const accountApi = {
   verify(challengeId: string, code: string) {
     return request<MeDto>("/auth/verify", "POST", { challengeId, code });
   },
+  localSignIn(username: string, password: string) {
+    return request<MeDto>("/auth/local-demo", "POST", { username, password });
+  },
   updateProfile(profile: { version: number; username: string; firstName: string; lastName: string }) {
     return request<MeDto>("/me", "PATCH", profile);
   },

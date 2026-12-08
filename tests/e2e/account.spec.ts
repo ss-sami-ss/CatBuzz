@@ -3,11 +3,15 @@ import { expect, test } from "@playwright/test";
 
 test("مسیر حساب از صفحهٔ اصلی برای کاربر مهمان در دسترس است", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "ورود", exact: true }).click();
-  await expect(page).toHaveURL(/\/account\?mode=sign_in$/);
+  await page.getByRole("button", { name: "ورود", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("dialog", { name: "ورود به CatBuzz" })).toBeVisible();
   await expect(page.getByRole("status")).toHaveText("برای دسترسی به حساب وارد شوید.");
   await expect(page.getByLabel("ایمیل")).toBeVisible();
   await expect(page.getByRole("button", { name: "دریافت کد", exact: true })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "ورود", exact: true })).toBeFocused();
 });
 test("حساب جدید با کد ایمیل فعال می‌شود و تغییرات حساب باقی می‌ماند", async ({ page, request }) => {
   test.skip(!process.env.CATBUZZ_TEST_MAILPIT, "Requires the local CatBuzz database, Redis and Mailpit.");
@@ -16,8 +20,9 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   const email = `account-${suffix}@example.test`;
 
   await page.goto("/");
-  await page.getByRole("link", { name: "ثبت‌نام", exact: true }).click();
-  await expect(page).toHaveURL(/\/account\?mode=sign_up$/);
+  await page.getByRole("button", { name: "ثبت‌نام", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("dialog", { name: "عضویت در CatBuzz" })).toBeVisible();
   await expect(page.getByRole("status")).toHaveText("برای دسترسی به حساب وارد شوید.");
   await page.getByLabel("ایمیل").fill(email);
   await expect(page.getByLabel("نوع درخواست")).toHaveValue("sign_up");
@@ -48,6 +53,10 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await page.getByRole("button", { name: "ذخیرهٔ توانمندی‌ها" }).click();
   await expect(page.getByRole("status")).toHaveText("توانمندی‌ها ذخیره شد.");
 
+  await expect(page).toHaveURL(/\/$/);
+  await page.getByRole("button", { name: "بستن", exact: true }).click();
+  await page.getByRole("banner").getByRole("link", { name: "فضای کار من", exact: true }).click();
+  await expect(page).toHaveURL(/\/account$/);
   await page.reload();
   await expect(page.getByLabel("نام کاربری عمومی")).toHaveValue(`test_${suffix}`);
   await expect(feeding).toBeChecked();

@@ -100,14 +100,18 @@ export async function verifyChallenge(deps: AuthDeps, input: z.output<typeof Aut
   if (!consumed) throw new ApiError("VALIDATION_FAILED", { message: EXPIRED_MESSAGE, fieldErrors: { code: [EXPIRED_MESSAGE] } });
 
   const userId = await findOrCreateUserByEmail(deps.db, attempt.contactValue);
+  return createUserSession(deps.db, userId, now, meta.userAgent);
+}
+
+export async function createUserSession(db: Db, userId: string, now: Date, userAgent: string | null) {
   const token = generateSessionToken();
-  await deps.db.insert(sessions).values({
+  await db.insert(sessions).values({
     userId,
     tokenHash: hashToken(token),
-    userAgent: meta.userAgent?.slice(0, 300) ?? null,
+    userAgent: userAgent?.slice(0, 300) ?? null,
     expiresAt: new Date(now.getTime() + SESSION_TTL_DAYS * 86_400_000),
   });
-  const me = await loadMe(deps.db, userId);
+  const me = await loadMe(db, userId);
   return { token, me: me! };
 }
 

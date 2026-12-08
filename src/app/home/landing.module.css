@@ -74,6 +74,10 @@
 }
 .footerAction {
   display: inline-flex;
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: inherit;
   padding: .55rem .9rem;
   color: #16372b;
   background: #e4efb5;
@@ -88,7 +92,7 @@
 }
 .footerLinks strong, .footerLinks small { display: block; }
 .footerLinks small { color: #d8ede1; line-height: 1.65; }
-.footer a:focus-visible { outline: 2px solid #e4efb5; outline-offset: 4px; }
+.footer :is(a, button):focus-visible { outline: 2px solid #e4efb5; outline-offset: 4px; }
 .site [data-reactive] { position: relative; isolation: isolate; }
 .site [data-reactive]::before {
   content: "";
