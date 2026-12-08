@@ -13,17 +13,13 @@ const publicDay = sql<string>`to_char(${publicDate}, 'YYYY-MM-DD')`;
 // The public state is fixed, so prepared queries can use the partial public indexes.
 export const publicFilter = and(sql`${cats.custody} = 'street' and ${cats.lifecycle} = 'active'`,
   isNotNull(cats.lastSeenAt), isNotNull(cats.publicCellId), isNull(cats.archivedAt));
-const fields = {
+const summaryFields = {
   id: cats.id,
   name: cats.currentName,
   needs: cats.needs,
   day: publicDay,
   cellId: cats.publicCellId,
   areaLabel: cats.publicAreaLabel,
-  sex: cats.sex,
-  ageEstimate: cats.ageEstimate,
-  markings: cats.markings,
-  version: cats.version,
   hasCaretaker: sql<boolean>`exists (
     select 1 from colony_memberships membership
     join colony_caretakers caretaker on caretaker.colony_id = membership.colony_id
@@ -61,7 +57,7 @@ export async function listCats(db: ReadDb, query: z.output<typeof CatListQuery>,
     throw new ApiError("INVALID_CURSOR");
   }
   const needs = [...new Set(query.needs)];
-  const rows = await db.select(fields).from(cats).where(and(
+  const rows = await db.select(summaryFields).from(cats).where(and(
     publicFilter,
     position && sql`(${publicDate}, ${cats.id}) < (${position.sortKey}::date, ${position.id}::uuid)`,
     needs.length ? sql`${cats.needs} && array[${sql.join(needs.map((need) => sql`${need}`), sql`, `)}]::cat_need[]` : undefined,
@@ -83,7 +79,9 @@ export async function getPublicCanonicalCatId(db: ReadDb, id: string) {
 }
 
 export async function getCat(db: ReadDb, id: string) {
-  const [row] = await db.select(fields).from(cats).where(and(publicFilter, eq(cats.id, id)));
+  const [row] = await db.select({
+    ...summaryFields, sex: cats.sex, ageEstimate: cats.ageEstimate, markings: cats.markings, version: cats.version,
+  }).from(cats).where(and(publicFilter, eq(cats.id, id)));
   if (!row) throw new ApiError("NOT_FOUND");
   const photos = await db.select({ id: media.id }).from(catMedia).innerJoin(media, eq(media.id, catMedia.mediaId))
     .where(and(eq(catMedia.catId, id), eq(media.status, "ready"), eq(media.visibility, "public"),

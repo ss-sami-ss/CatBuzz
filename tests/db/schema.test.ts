@@ -294,6 +294,30 @@ describe("public map (Q02)", () => {
   });
 });
 
+describe("public cat care summaries", () => {
+  it("reports a caretaker only while a verified membership and active caretaker apply", async () => {
+    const caretaker = await newUser("sample_list_caretaker");
+    const [colony] = await db.insert(s.colonies).values({ name: "Sample colony", createdBy: caretaker }).returning({ id: s.colonies.id });
+    const [cat] = await db.insert(s.cats).values({ createdBy: caretaker, publicCellId: "g0.01:120:120",
+      lastSeenAt: new Date("2099-11-01T12:00:00Z"), currentName: "Sample cat with caretaker" }).returning({ id: s.cats.id });
+    await db.insert(s.colonyCaretakers).values({ colonyId: colony!.id, userId: caretaker });
+    const [membership] = await db.insert(s.colonyMemberships).values({
+      colonyId: colony!.id, catId: cat!.id, createdBy: caretaker, status: "verified", validFrom: new Date("2020-01-01T00:00:00Z"),
+    }).returning({ id: s.colonyMemberships.id });
+    const handlers = createCatHandlers({ db: () => db, now: () => new Date(), secret: () => "sample-care-cursor",
+      session: async () => ({ userId: caretaker, sessionId: caretaker, status: "active" }) });
+    const list = async () => (await (await handlers.list(new Request("http://localhost/api/v1/cats?limit=100"))).json()).data
+      .find((item: { id: string }) => item.id === cat!.id);
+    expect(await list()).toMatchObject({ careStatus: "has_caretaker" });
+    await db.update(s.users).set({ status: "suspended" }).where(eq(s.users.id, caretaker));
+    expect(await list()).toMatchObject({ careStatus: "unknown" });
+    await db.update(s.users).set({ status: "active" }).where(eq(s.users.id, caretaker));
+    await db.update(s.colonyMemberships).set({ validTo: new Date("2020-02-01T00:00:00Z") })
+      .where(eq(s.colonyMemberships.id, membership!.id));
+    expect(await list()).toMatchObject({ careStatus: "unknown" });
+  });
+});
+
 describe("cat and colony lifecycle", () => {
   const now = new Date("2026-11-19T12:00:00Z");
   const handle = createCatHandlers({

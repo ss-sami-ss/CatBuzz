@@ -159,6 +159,7 @@ export const colonyMemberships = pgTable(
   (t) => [
     check("colony_membership_range", sql`${t.validTo} IS NULL OR ${t.validTo} > ${t.validFrom}`),
     uniqueIndex("colony_memberships_open_key").on(t.colonyId, t.catId).where(sql`${t.validTo} IS NULL`),
+    index("colony_memberships_verified_cat_idx").on(t.catId).where(sql`${t.status} = 'verified'`),
   ],
 );
 

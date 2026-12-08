@@ -1,0 +1,1 @@
+CREATE INDEX "colony_memberships_verified_cat_idx" ON "colony_memberships" USING btree ("cat_id") WHERE "colony_memberships"."status" = 'verified';

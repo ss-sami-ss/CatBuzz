@@ -153,6 +153,19 @@ async function main() {
         from generate_series(1, 10000) i join users u on u.username = 'sample_load_' || (((i - 1) % 100) + 1)
       `;
       await fixture`analyze cats`;
+      if (process.argv.includes("--with-care")) {
+        await fixture`insert into colonies (name, created_by) select 'Sample colony', id from users`;
+        await fixture`insert into colony_caretakers (colony_id, user_id) select id, created_by from colonies`;
+        await fixture`
+          insert into colony_memberships (colony_id, cat_id, valid_from, status, created_by)
+          select colony.id, cat.id, now() - interval '1 day', 'verified', cat.created_by
+          from cats cat join colonies colony on colony.created_by = cat.created_by
+        `;
+        await fixture`analyze colony_memberships`;
+        const [care] = await fixture`select count(*)::int as memberships from colony_memberships`;
+        if (care?.memberships !== 10000) throw new Error("Unexpected membership fixture count");
+        console.log(JSON.stringify(care));
+      }
       const [counts] = await fixture`select (select count(*)::int from cats) cats, (select count(*)::int from users) users`;
       if (counts?.cats !== 10000 || counts.users !== 100) throw new Error("Unexpected fixture counts");
       console.log(JSON.stringify(counts));
