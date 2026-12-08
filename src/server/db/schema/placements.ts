@@ -25,7 +25,15 @@ export const adoptionReadiness = pgTable("adoption_readiness", {
   userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
   permanent: boolean().notNull(),
   foster: boolean().notNull(),
-});
+  fromDate: date(),
+  toDate: date(),
+}, (t) => [
+  check("adoption_readiness_date_range", sql`
+    (${t.fromDate} is null and ${t.toDate} is null)
+    or (${t.foster} and not ${t.permanent} and ${t.fromDate} is not null
+      and ${t.toDate} is not null and ${t.fromDate} <= ${t.toDate})
+  `),
+]);
 
 export const adoptionListings = pgTable("adoption_listings", {
   id: id(),

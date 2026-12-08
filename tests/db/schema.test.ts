@@ -1683,14 +1683,20 @@ describe("T28 adoption and claims", () => {
       createAdoptionHandlers(() => db, async () => ({ userId, sessionId: userId, status }));
     const url = "http://localhost/api/v1/me/adoption-readiness";
     const read = () => new Request(url);
-    const save = (permanent: boolean, foster: boolean) => new Request(url, {
-      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ permanent, foster }),
+    const save = (permanent: boolean, foster: boolean, fromDate: string | null = null, toDate: string | null = null) => new Request(url, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ permanent, foster, fromDate, toDate }),
     });
     expect(await (await handlers(first).readiness(read())).json()).toMatchObject({ data: { permanent: false, foster: false } });
     expect((await handlers(first).saveReadiness(save(true, false))).status).toBe(200);
     expect(await (await handlers(first).readiness(read())).json()).toMatchObject({ data: { permanent: true, foster: false } });
     expect(await (await handlers(second).readiness(read())).json()).toMatchObject({ data: { permanent: false, foster: false } });
     expect((await handlers(first, "suspended").saveReadiness(save(false, true))).status).toBe(403);
+    expect((await handlers(first).saveReadiness(save(false, true))).status).toBe(422);
+    expect((await handlers(first).saveReadiness(save(false, true, "2026-12-12", "2026-12-09"))).status).toBe(422);
+    expect((await handlers(first).saveReadiness(save(false, true, "2026-12-09", "2026-12-12"))).status).toBe(200);
+    expect(await (await handlers(first).readiness(read())).json()).toMatchObject({
+      data: { permanent: false, foster: true, fromDate: "2026-12-09", toDate: "2026-12-12" },
+    });
     expect((await handlers(first).saveReadiness(save(false, false))).status).toBe(200);
     expect(await (await handlers(first).readiness(read())).json()).toMatchObject({ data: { permanent: false, foster: false } });
   });

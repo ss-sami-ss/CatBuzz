@@ -155,6 +155,13 @@
       "when": 1796745919777,
       "tag": "0021_adoption_readiness",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796746773823,
+      "tag": "0022_adoption_readiness_dates",
+      "breakpoints": true
     }
   ]
 }

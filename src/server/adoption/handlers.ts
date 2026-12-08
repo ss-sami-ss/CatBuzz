@@ -106,9 +106,10 @@ export function createAdoptionHandlers(db: () => Db, session: (request: Request)
     list: withApi(async (_request, ctx) => ok(ctx, await listOpenAdoptions(db()))),
     readiness: withApi(async (request, ctx) => {
       const userId = await active(request);
-      const [saved] = await db().select({ permanent: adoptionReadiness.permanent, foster: adoptionReadiness.foster })
+      const [saved] = await db().select({ permanent: adoptionReadiness.permanent, foster: adoptionReadiness.foster,
+        fromDate: adoptionReadiness.fromDate, toDate: adoptionReadiness.toDate })
         .from(adoptionReadiness).where(eq(adoptionReadiness.userId, userId));
-      return ok(ctx, saved ?? { permanent: false, foster: false });
+      return ok(ctx, saved ?? { permanent: false, foster: false, fromDate: null, toDate: null });
     }),
     saveReadiness: withApi(async (request, ctx) => {
       const userId = await active(request);

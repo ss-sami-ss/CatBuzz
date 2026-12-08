@@ -15,7 +15,7 @@ test("guest can open the caregiver directory from the home page", async ({ page 
 
 test("shows adoption listings and lets a user save and clear readiness", async ({ page }) => {
   const catId = "00000000-0000-4000-8000-000000000011";
-  let readiness = { permanent: false, foster: false };
+  let readiness = { permanent: false, foster: false, fromDate: null, toDate: null };
   await page.route("**/api/v1/adoption-listings", (route) => route.fulfill({ json: { data: [{
     id: catId, catId, catName: "گربهٔ آزمایشی", kind: "permanent", description: "آگهی آزمایشی",
   }] } }));
@@ -27,16 +27,25 @@ test("shows adoption listings and lets a user save and clear readiness", async (
   const listing = page.getByRole("link", { name: "پرونده و درخواست سرپرستی گربهٔ آزمایشی" });
   await expect(listing).toHaveAttribute("href", `/cats/${catId}#adoption-title`);
   const form = page.getByRole("form", { name: "اعلام آمادگی برای سرپرستی" });
-  const permanent = form.getByRole("checkbox", { name: "سرپرستی دائم" });
-  await permanent.check();
+  const kind = form.getByRole("combobox", { name: "نوع نگهداری" });
+  await kind.selectOption("permanent");
+  await expect(form.getByLabel("از تاریخ")).toHaveCount(0);
+  await kind.selectOption("foster");
+  await form.getByLabel("از تاریخ").fill("2026-12-15");
+  await form.getByLabel("تا تاریخ").fill("2026-12-14");
   await form.getByRole("button", { name: "ذخیرهٔ آمادگی" }).click();
-  await expect(form.getByRole("status")).toHaveText("آمادگی شما به‌روزرسانی شد.");
+  await expect(form.getByRole("alert")).toContainText("تاریخ پایان");
+  await form.getByLabel("تا تاریخ").fill("2026-12-20");
+  await form.getByRole("button", { name: "ذخیرهٔ آمادگی" }).click();
+  await expect(form.getByRole("status")).toHaveText("آمادگی شما ذخیره شد.");
   await page.reload();
-  await expect(permanent).toBeChecked();
-  await permanent.uncheck();
-  await form.getByRole("button", { name: "ذخیرهٔ آمادگی" }).click();
-  await expect(form.getByRole("status")).toHaveText("آمادگی شما به‌روزرسانی شد.");
-  expect(readiness).toEqual({ permanent: false, foster: false });
+  await expect(kind).toHaveValue("foster");
+  await expect(form.getByLabel("از تاریخ")).toHaveValue("2026-12-15");
+  await expect(form.getByLabel("تا تاریخ")).toHaveValue("2026-12-20");
+  expect(await form.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await form.getByRole("button", { name: "لغو آمادگی" }).click();
+  await expect(form.getByRole("status")).toHaveText("آمادگی شما لغو شد.");
+  expect(readiness).toEqual({ permanent: false, foster: false, fromDate: null, toDate: null });
 });
 
 test("searches the caregiver map with active filters and paginates public cells", async ({ page }) => {
