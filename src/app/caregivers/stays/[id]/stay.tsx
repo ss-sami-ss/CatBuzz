@@ -20,14 +20,16 @@ type StayData = { status: string; version: number; role: "caregiver" | "requeste
   fromDate: string; toDate: string; caregiverHandoverAt: string | null; requesterHandoverAt: string | null };
 type Contact = { address: string | null; phone: string | null };
 type Report = { id: string; reportDate: string; note: string | null; photoUrls: string[]; checklist: Record<string, boolean> };
-type State = { payload: { stay: StayData; contact: Contact | null; reports: Report[] } | null; pending: boolean; notice: string; error: string; gate: number; revision: number };
-type Intent = { type: "ready"; data: NonNullable<State["payload"]> } | { type: "failure"; error: string; gate?: number } |
+type State = { payload: { stay: StayData; contact: Contact | null; reports: Report[] } | null; pending: boolean; notice: string; error: string; gate: number; revision: number; loadedRevision: number };
+type Intent = { type: "ready"; data: NonNullable<State["payload"]>; revision: number } | { type: "failure"; error: string; gate?: number; revision?: number } |
   { type: "pending" } | { type: "refresh"; notice: string };
-const initial: State = { payload: null, pending: false, notice: "", error: "", gate: 0, revision: 0 };
+const initial: State = { payload: null, pending: false, notice: "", error: "", gate: 0, revision: 0, loadedRevision: -1 };
 function reduce(state: State, intent: Intent): State {
   switch (intent.type) {
-    case "ready": return { ...state, payload: intent.data, pending: false };
-    case "failure": return { ...state, pending: false, error: intent.error, gate: intent.gate ?? 0 };
+    case "ready": return intent.revision !== state.revision ? state
+      : { ...state, payload: intent.data, pending: false, loadedRevision: intent.revision, gate: 0 };
+    case "failure": return intent.revision !== undefined && intent.revision !== state.revision ? state
+      : { ...state, pending: false, error: intent.error, gate: intent.gate ?? 0 };
     case "pending": return { ...state, pending: true, error: "", notice: "" };
     case "refresh": return { ...state, pending: true, error: "", notice: intent.notice, revision: state.revision + 1 };
   }
@@ -84,6 +86,7 @@ const checks = [["food", "غذا"], ["water", "آب"], ["litter", "دستشوی�
 export function Stay({ id }: { id: string }) {
   const [state, dispatch] = useReducer(reduce, initial);
   const path = "placements/" + id;
+  const revision = state.revision;
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
@@ -92,12 +95,12 @@ export function Stay({ id }: { id: string }) {
         if (error instanceof Failure && error.status === 404) return null;
         throw error;
       })]).then(([stay, reports, contact]) => {
-      if (!controller.signal.aborted) dispatch({ type: "ready", data: { stay, reports, contact } });
+      if (!controller.signal.aborted) dispatch({ type: "ready", data: { stay, reports, contact }, revision });
     }, (error: unknown) => {
-      if (!controller.signal.aborted) dispatch({ type: "failure", error: message(error), gate: error instanceof Failure ? error.status : 0 });
+      if (!controller.signal.aborted) dispatch({ type: "failure", error: message(error), gate: error instanceof Failure ? error.status : 0, revision });
     });
     return () => controller.abort();
-  }, [path, state.revision]);
+  }, [path, revision]);
 
   async function act(run: () => Promise<unknown>, notice: string) {
     dispatch({ type: "pending" });
@@ -146,8 +149,8 @@ export function Stay({ id }: { id: string }) {
         <Button variant="secondary" disabled={state.pending} onClick={() => dispatch({ type: "refresh", notice: "" })}>به‌روزرسانی وضعیت تحویل</Button>
       </div>}
     </section>}
-    {stay.kind === "foster" && stay.status === "in_care" &&
-      <CareInstructions key={path + ":" + state.revision} path={path} catIds={stay.catIds} canComplete={stay.role === "caregiver"} />}
+    {stay.kind === "foster" && stay.status === "in_care" && state.loadedRevision === state.revision &&
+      <CareInstructions path={path} catIds={stay.catIds} canComplete={stay.role === "caregiver"} />}
     {stay.kind === "foster" && ["in_care", "ended"].includes(stay.status) &&
       <PlacementExpenses key={id} id={id} cats={stay.cats ?? stay.catIds.map((id) => ({ id, name: null }))} />}
     {stay.kind === "permanent" && ["in_care", "ended"].includes(stay.status) &&

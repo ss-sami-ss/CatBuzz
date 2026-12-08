@@ -174,16 +174,28 @@ test("confirms a foster transfer to the selected destination", async ({ page }) 
   const destination = "00000000-0000-4000-8000-000000000031";
   const path = "/api/v1/placements/" + source;
   let ended = false;
-  await page.route("**" + path, (route) => route.fulfill({ json: { data: {
+  let instructionRequests = 0;
+  let releaseEnded!: () => void;
+  const delayedDetails = new Promise<void>((resolve) => { releaseEnded = resolve; });
+  await page.route("**" + path, async (route) => {
+    if (ended) await delayedDetails;
+    return route.fulfill({ json: { data: {
     kind: "foster", status: ended ? "ended" : "in_care", version: ended ? 3 : 2, role: "requester", catIds: [],
     fromDate: "2026-12-01", toDate: "2026-12-07", endOutcome: ended ? "transferred" : null,
     endConfirmations: { mine: null, other: "transferred", otherDestination: destination },
     transferDestinations: [{ id: destination, fromDate: "2026-12-07", toDate: "2026-12-10" }],
     transferPlacementId: ended ? destination : null,
-  } } }));
-  for (const endpoint of ["reports", "care-instructions", "expenses"]) {
+    } } });
+  });
+  for (const endpoint of ["reports", "expenses", "medication"]) {
     await page.route("**" + path + "/" + endpoint, (route) => route.fulfill({ json: { data: [] } }));
   }
+  await page.route("**" + path + "/care-instructions", (route) => {
+    instructionRequests++;
+    return route.fulfill({ json: { data: [
+      { id: source, catId: destination, occurredAt: "2026-12-02T08:00:00Z", note: "دستور خصوصی آزمایشی انتقال" },
+    ] } });
+  });
   await page.route("**" + path + "/contact", (route) => route.fulfill({ status: 404, json: {} }));
   await page.route("**" + path + "/end", (route) => {
     expect(route.request().postDataJSON()).toEqual({ version: 2, outcome: "transferred", destinationId: destination });
@@ -192,8 +204,15 @@ test("confirms a foster transfer to the selected destination", async ({ page }) 
   });
   await page.goto("/caregivers/stays/" + source);
   await expect(page.getByLabel("خانهٔ موقت مقصد")).toHaveValue(destination);
-  await page.getByRole("button", { name: "تأیید پایان نگهداری" }).click();
+  const instructions = page.getByRole("region", { name: "دستورهای دامپزشک" });
+  await expect(instructions.getByText("دستور خصوصی آزمایشی انتقال")).toBeVisible();
+  try {
+    await page.getByRole("button", { name: "تأیید پایان نگهداری" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "تأیید پایان ثبت شد." })).toBeVisible();
+    await expect(instructions).toHaveCount(0);
+  } finally { releaseEnded(); }
   await expect(page.getByRole("link", { name: "جزئیات خانهٔ موقت مقصد" })).toHaveAttribute("href", "/caregivers/stays/" + destination);
+  expect(instructionRequests).toBe(1);
 });
 
 test("operations queues require an authorized reviewer", async ({ page }) => {
