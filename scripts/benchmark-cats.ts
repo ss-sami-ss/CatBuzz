@@ -72,10 +72,10 @@ async function wireSize(path: string, encoding: "gzip" | "identity") {
   });
 }
 
-async function profileList(url: string) {
-  const { db, sql } = createDb(url);
+async function profileList(url: string, poolSize = 10, label = "cats-direct") {
+  const { db, sql } = createDb(url, { max: poolSize });
   try {
-    await benchmark("cats-direct", async () => {
+    await benchmark(label, async () => {
       const started = performance.now();
       try {
         const page = await listCats(db, { limit: 20, needs: [] }, "catbuzz-load-profile");
@@ -83,7 +83,7 @@ async function profileList(url: string) {
       } catch {
         return { ms: performance.now() - started, error: "list service failed" };
       }
-    });
+    }, poolSize);
   } finally { await sql.end(); }
 }
 
@@ -206,6 +206,13 @@ async function main() {
       `;
       console.log(JSON.stringify({ listPlanUsesDayIndex: plan.some((row) => row["QUERY PLAN"].includes("cats_public_day_page_idx")) }));
     } finally { await fixture.end(); }
+
+    if (process.argv.includes("--profile-pool")) {
+      for (const [round, size] of [10, 16, 24, 24, 16, 10].entries()) {
+        await profileList(url, size, `cats-direct-pool-${size}-${round + 1}`);
+      }
+      return;
+    }
 
     app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", "3126", "-H", "127.0.0.1"], {
       windowsHide: true, env: { ...process.env, DATABASE_URL: url, APP_ORIGIN: origin }, stdio: ["ignore", "inherit", "inherit"],
