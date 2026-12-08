@@ -20,6 +20,7 @@ const summaryFields = {
   day: publicDay,
   cellId: cats.publicCellId,
   areaLabel: cats.publicAreaLabel,
+  // OFFSET 0 keeps PostgreSQL from hashing all verified memberships for a short page.
   hasCaretaker: sql<boolean>`exists (
     select 1 from colony_memberships membership
     join colony_caretakers caretaker on caretaker.colony_id = membership.colony_id
@@ -30,6 +31,7 @@ const summaryFields = {
       and membership.valid_from <= now()
       and (membership.valid_to is null or membership.valid_to > now())
       and account.status = 'active'
+    offset 0
   )`,
 };
 type PublicRow = { id: string; name: string | null; needs: PublicCatSummary["needs"]; day: string; cellId: string | null; areaLabel: string | null; hasCaretaker: boolean };
@@ -57,11 +59,12 @@ export async function listCats(db: ReadDb, query: z.output<typeof CatListQuery>,
     throw new ApiError("INVALID_CURSOR");
   }
   const needs = [...new Set(query.needs)];
+  // Match the public pagination index's ordering for the non-null primary key.
   const rows = await db.select(summaryFields).from(cats).where(and(
     publicFilter,
     position && sql`(${publicDate}, ${cats.id}) < (${position.sortKey}::date, ${position.id}::uuid)`,
     needs.length ? sql`${cats.needs} && array[${sql.join(needs.map((need) => sql`${need}`), sql`, `)}]::cat_need[]` : undefined,
-  )).orderBy(desc(publicDate), desc(cats.id)).limit(query.limit + 1);
+  )).orderBy(desc(publicDate), sql`${cats.id} desc nulls last`).limit(query.limit + 1);
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   return {

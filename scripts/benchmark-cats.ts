@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { get } from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
 import { chromium, devices } from "@playwright/test";
+import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { listCats } from "../src/server/cats/cat-service";
 import { createDb } from "../src/server/db/client";
@@ -205,7 +206,28 @@ async function main() {
         order by (last_seen_at at time zone 'UTC')::date desc, id desc limit 21
       `;
       console.log(JSON.stringify({ listPlanUsesDayIndex: plan.some((row) => row["QUERY PLAN"].includes("cats_public_day_page_idx")) }));
+      if (process.argv.includes("--explain-list")) {
+        const statements: { query: string; params: unknown[] }[] = [];
+        const db = drizzle(fixture, {
+          casing: "snake_case",
+          logger: { logQuery: (query, params) => statements.push({ query, params }) },
+        });
+        const first = await listCats(db, { limit: 20, needs: [] }, "catbuzz-load-profile");
+        if (!first.nextCursor) throw new Error("Missing cursor in list plan fixture");
+        await listCats(db, { limit: 20, needs: [], cursor: first.nextCursor }, "catbuzz-load-profile");
+        await listCats(db, { limit: 20, needs: ["medical"] }, "catbuzz-load-profile");
+        for (const [index, { query, params }] of statements.entries()) {
+          const rows = await fixture.unsafe<{ "QUERY PLAN": string }[]>(
+            "explain (analyze, buffers) " + query,
+            params as postgres.ParameterOrJSON<never>[],
+          );
+          console.log(["First page", "Next page", "Medical filter"][index]);
+          console.log(rows.map((row) => row["QUERY PLAN"]).join("\n"));
+        }
+      }
     } finally { await fixture.end(); }
+
+    if (process.argv.includes("--explain-list")) return;
 
     if (process.argv.includes("--profile-pool")) {
       for (const [round, size] of [10, 16, 24, 24, 16, 10].entries()) {
