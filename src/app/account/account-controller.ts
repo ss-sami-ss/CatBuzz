@@ -1,8 +1,9 @@
-import type { Capability, MeDto } from "@/shared/contracts/users";
+import type { Capability, CredentialStatusDto, MeDto } from "@/shared/contracts/users";
+import type { z } from "zod";
 import type { ErrorEnvelope } from "@/shared/contracts/errors";
 
 type Failure = ErrorEnvelope["error"];
-type Account = { me: MeDto; capabilities: Capability[] };
+type Account = { me: MeDto; capabilities: Capability[]; credentials: z.infer<typeof CredentialStatusDto>[]; caregiver: boolean };
 type Challenge = { challengeId: string; expiresAt: string };
 type Screen =
   | { kind: "loading" }
@@ -55,11 +56,14 @@ async function request<T>(path: string, method = "GET", body?: object): Promise<
 
 export const accountApi = {
   async load(): Promise<Account> {
-    const [me, { capabilities }] = await Promise.all([
-      request<MeDto>("/me"),
+    const me = await request<MeDto>("/me");
+    const [{ capabilities }, credentials, readiness, profile] = await Promise.all([
       request<{ capabilities: Capability[] }>("/me/capabilities"),
+      request<Account["credentials"]>("/me/credentials"),
+      me.status === "active" ? request<{ permanent: boolean; foster: boolean }>("/me/adoption-readiness") : null,
+      me.status === "active" ? request<object | null>("/me/caregiver-profile") : null,
     ]);
-    return { me, capabilities };
+    return { me, capabilities, credentials, caregiver: Boolean(profile || readiness?.permanent || readiness?.foster) };
   },
   challenge(email: string, purpose: "sign_in" | "sign_up") {
     return request<Challenge>("/auth/challenges", "POST", { contact: { kind: "email", value: email }, purpose });

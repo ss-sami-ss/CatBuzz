@@ -3,8 +3,8 @@ import { expect, test } from "@playwright/test";
 
 test("مسیر حساب از صفحهٔ اصلی برای کاربر مهمان در دسترس است", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "حساب کاربری" }).click();
-  await expect(page).toHaveURL(/\/account$/);
+  await page.getByRole("link", { name: "ورود", exact: true }).click();
+  await expect(page).toHaveURL(/\/account\?mode=sign_in$/);
   await expect(page.getByRole("status")).toHaveText("برای دسترسی به حساب وارد شوید.");
   await expect(page.getByLabel("ایمیل")).toBeVisible();
   await expect(page.getByRole("button", { name: "دریافت کد", exact: true })).toBeEnabled();
@@ -16,11 +16,11 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   const email = `account-${suffix}@example.test`;
 
   await page.goto("/");
-  await page.getByRole("link", { name: "حساب کاربری" }).click();
-  await expect(page).toHaveURL(/\/account$/);
+  await page.getByRole("link", { name: "ثبت‌نام", exact: true }).click();
+  await expect(page).toHaveURL(/\/account\?mode=sign_up$/);
   await expect(page.getByRole("status")).toHaveText("برای دسترسی به حساب وارد شوید.");
   await page.getByLabel("ایمیل").fill(email);
-  await page.getByLabel("نوع درخواست").selectOption("sign_up");
+  await expect(page.getByLabel("نوع درخواست")).toHaveValue("sign_up");
   await page.getByRole("button", { name: "دریافت کد", exact: true }).click();
   await expect(page.getByRole("heading", { name: "تأیید ایمیل" })).toBeVisible();
 

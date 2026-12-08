@@ -21,9 +21,8 @@ async function signUp(page: Page, request: APIRequestContext, mailpit: string) {
   expect((await page.request.post("/api/v1/auth/verify", { data: { challengeId: challenge.challengeId, code } })).status()).toBe(200);
 }
 
-test("groups directory is accessible from the home navigation", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("link", { name: "گروه‌ها", exact: true }).click();
+test("groups directory is accessible", async ({ page }) => {
+  await page.goto("/groups");
   await expect(page.getByRole("heading", { name: "گروه‌ها" })).toBeVisible();
   await expect(page.getByLabel("محدودهٔ گروه")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

@@ -138,7 +138,7 @@ async function browserTimings() {
             }
           }).observe({ type: "event", durationThreshold: 16, buffered: true } as PerformanceObserverInit);
         });
-        await page.goto(origin, { waitUntil: "load" });
+        await page.goto(origin + "/discover", { waitUntil: "load" });
         await page.waitForFunction(() => Boolean((window as unknown as { catbuzzTiming: { lcp: number } }).catbuzzTiming.lcp));
         await page.getByRole("button", { name: "فقط فهرست", exact: true }).click();
         await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));

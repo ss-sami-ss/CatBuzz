@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useReducer, useRef, type FormEvent } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { TextField } from "@/components/ui/text-field";
@@ -19,7 +20,7 @@ const capabilities: Record<Capability, string> = {
 };
 const capabilityOptions = Object.entries(capabilities) as [Capability, string][];
 
-export function AccountView() {
+export function AccountView({ purpose = "sign_in" }: { purpose?: "sign_in" | "sign_up" }) {
   const [{ screen, busy, error, notice }, dispatch] = useReducer(reduceAccount, initialModel);
   const inFlight = useRef(false);
 
@@ -76,7 +77,7 @@ export function AccountView() {
           <TextField label="ایمیل" name="email" type="email" autoComplete="email" dir="ltr" required error={fieldError("contact.value")} />
           <label className={styles.choice}>
             نوع درخواست
-            <select name="purpose" defaultValue="sign_in">
+            <select name="purpose" defaultValue={purpose}>
               <option value="sign_in">ورود به حساب</option>
               <option value="sign_up">ساخت حساب</option>
             </select>
@@ -107,6 +108,23 @@ export function AccountView() {
       )}
       {screen.kind === "account" && (
         <>
+          {screen.account.me.status === "active" && <nav className={styles.workspace} aria-label="فضای کار شما">
+            <Link href="/discover">نقشه و پرونده‌ها</Link>
+            <Link href="/caregivers#adoption-readiness-title">سرپرستی</Link>
+            <Link href="/veterinary">درخواست دامپزشکی</Link>
+            <Link href="/counseling">درخواست مشاوره</Link>
+            <Link href="/calendar">تقویم</Link>
+            <Link href="/messages">پیام‌ها</Link>
+            <Link href="/community">جامعه</Link>
+            <Link href="/groups">گروه‌ها</Link>
+            <Link href="/education">آموزش</Link>
+            <Link href="/clinics">کلینیک‌ها</Link>
+            <Link href="/account/activity">سابقهٔ فعالیت</Link>
+            {screen.account.capabilities.length > 0 && <Link href="/missions">مأموریت‌های داوطلبی</Link>}
+            {(screen.account.caregiver || screen.account.capabilities.includes("foster")) && <Link href="/caregivers#own-stays-title">مدیریت نگهداری و واگذاری</Link>}
+            {screen.account.credentials.some((credential) => credential.status === "verified" && credential.profession === "veterinarian") &&
+              <Link href="/veterinary#veterinary-queue">فضای کار دامپزشک</Link>}
+          </nav>}
           <form className={styles.panel} key={screen.account.me.version} aria-busy={busy} onSubmit={(event) => {
             const data = formData(event);
             void run(async () => {

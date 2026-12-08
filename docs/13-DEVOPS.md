@@ -132,3 +132,7 @@ if ($LASTEXITCODE -eq 0) { $env:CATBUZZ_TEST_VIDEO = $fixture }
 با برنامه و worker محلی فعال و `CATBUZZ_TEST_BASE_URL` و `CATBUZZ_TEST_MAILPIT` تنظیم‌شده، سناریوی واقعی پردازش و پخش را با `npm run test:e2e -- cats.spec.ts -g "publishes and plays"` اجرا کنید.
 
 اگر `CATBUZZ_TEST_VIDEO` را پیش از اجرای `scripts/verify-pilot.ps1` تنظیم کنید، فرمان پذیرش خودش worker ویدئو را برای هر سه پروژهٔ مرورگر اجرا و در پایان متوقف می‌کند. مسیر ابزارها را با `CATBUZZ_FFMPEG` و `CATBUZZ_FFPROBE` تنظیم کنید. ذخیره‌ساز باید محلی باشد.
+
+### فرم تماس CatBuzz
+
+`POST /api/v1/contact` پیام و ایمیل پاسخ را پس از اعتبارسنجی، بررسی Origin و محدودیت نرخ در PostgreSQL به‌صورت خصوصی ثبت می‌کند. فرم از طریق این مسیر ایمیل ارسال نمی‌کند. تا تعیین نشانی واقعی، صفحهٔ تماس نشانی نمونهٔ `support@catbuzz.example` را نشان می‌دهد. `CATBUZZ_CONTACT_EMAIL` در زمان ساخت نشانی نمایشی و پیوند ایمیل را تنظیم می‌کند.

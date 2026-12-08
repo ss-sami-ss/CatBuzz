@@ -3,6 +3,13 @@ import { check, index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle
 import { createdAt, id, privatePoint, tstz, updatedAt, version } from "./_shared";
 import { capability, credentialStatus, groupScope, groupVisibility, memberRole, membershipStatus, profession, userStatus } from "./enums";
 
+export const contactMessages = pgTable("contact_messages", {
+  id: id(),
+  email: text().notNull(),
+  message: text().notNull(),
+  createdAt: createdAt(),
+});
+
 /** Public identity only; real name and contact live in user_private (R01). */
 export const users = pgTable(
   "users",

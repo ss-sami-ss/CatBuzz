@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 test.use({ launchOptions: { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
 test("home filters fixtures and offers an accessible list", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/discover");
   await expect(page.getByText("این صفحه با داده و موقعیت‌های آزمایشی نمایش داده می‌شود.")).toBeVisible();
   await page.getByRole("button", { name: "فقط فهرست", exact: true }).click();
   await expect(page.getByRole("region", { name: "نقشهٔ گربه‌ها" })).toHaveCount(0);
@@ -23,7 +23,7 @@ test("home filters fixtures and offers an accessible list", async ({ page }) => 
 });
 
 test("map and list share selection and use the visible bounds", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/discover");
   const map = page.getByRole("region", { name: "نقشهٔ گربه‌ها" });
   const results = page.getByRole("region", { name: "گربه‌های نمونه" });
   const marker = map.getByRole("button", { name: "برفی، فوری", exact: true });
@@ -51,7 +51,7 @@ test("the list stays usable when WebGL is unavailable", async ({ page }) => {
       },
     });
   });
-  await page.goto("/");
+  await page.goto("/discover");
   await expect(page.getByRole("region", { name: "نقشهٔ گربه‌ها" }).getByRole("alert")).toHaveText("نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید.", { timeout: 18000 });
   await expect(page.getByRole("region", { name: "گربه‌های نمونه" }).getByRole("button")).toHaveCount(3);
 });
@@ -83,7 +83,7 @@ test("live map handles denied location and keeps the most recent manual area", a
     }
   });
   try {
-    await page.goto("/");
+    await page.goto("/discover");
     await page.getByRole("button", { name: "نمایش گربه‌های ثبت‌شده" }).click();
     await expect.poll(() => requests).toBe(1);
     const map = page.getByRole("region", { name: "نقشهٔ گربه‌ها" });

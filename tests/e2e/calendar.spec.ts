@@ -20,9 +20,8 @@ async function signUp(page: Page, request: APIRequestContext, mailpit: string) {
   expect((await page.request.post("/api/v1/auth/verify", { data: { challengeId: challenge.challengeId, code } })).status()).toBe(200);
 }
 
-test("calendar sign-in gate is accessible from home", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("link", { name: "تقویم", exact: true }).click();
+test("calendar requires sign-in", async ({ page }) => {
+  await page.goto("/calendar");
   await expect(page.getByRole("heading", { name: "تقویم و اعلان‌ها" })).toBeVisible();
   await expect(page.getByRole("link", { name: "وارد حساب کاربری شوید" })).toBeVisible();
 });

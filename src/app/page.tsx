@@ -1,39 +1,54 @@
 import Link from "next/link";
-import { HomeExplorer } from "./home/home-explorer";
-import styles from "./home/home.module.css";
+import { cookies } from "next/headers";
+import { resolveSession } from "@/server/auth/auth-service";
+import { SESSION_COOKIE } from "@/server/auth/session-cookie";
+import { getDb } from "@/server/db/client";
+import { WeatherControl } from "./home/weather-control";
+import styles from "./home/landing.module.css";
 
-export default function HomePage() {
-  return (
-    <main className={styles.page}>
-      <a href="#discover" className={styles.skip}>رفتن به جست‌وجو</a>
-      <header className={styles.header}>
-        <Link href="/" className={styles.brand} dir="ltr"><span aria-hidden="true">✦</span>CatBuzz</Link>
-        <nav aria-label="ناوبری اصلی" className={styles.nav}>
-          <Link href="/cats">پروندهٔ گربه‌ها</Link>
-          <Link href="/clinics">کلینیک‌ها</Link><Link href="/veterinary">دامپزشکی</Link><Link href="/missions">مأموریت‌ها</Link><Link href="/community">جامعه</Link>
-          <Link href="/groups">گروه‌ها</Link><Link href="/calendar">تقویم</Link><Link href="/caregivers">نگهداری موقت</Link><Link href="/counseling">مشاوره</Link><Link href="/account">حساب کاربری</Link>
-        </nav>
-      </header>
-      <section className={styles.hero} aria-labelledby="hero-title">
+export default async function HomePage() {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  const session = token ? await resolveSession({ db: getDb(), now: () => new Date() }, token) : null;
+  return <div className={styles.site}>
+    <header className={styles.header}>
+      <Link href="/" className={styles.brand} dir="ltr"><span aria-hidden="true">✦</span> CatBuzz</Link>
+      <nav aria-label="ورود و ثبت‌نام" className={styles.headerActions}>
+        {session ? <Link href="/account" className={styles.button}>فضای کار من</Link> : <>
+          <Link href="/account?mode=sign_in" className={styles.quiet}>ورود</Link>
+          <Link href="/account?mode=sign_up" className={styles.button}>ثبت‌نام</Link>
+        </>}
+        <WeatherControl />
+      </nav>
+    </header>
+    <main className={styles.content}>
+      <section className={styles.hero}>
         <div className={styles.heroCopy}>
-          <h1 id="hero-title">حواس‌مان به گربه‌های محله هست.</h1>
-          <p>گربه‌ای دیده‌اید؟ مشاهده را ثبت کنید یا پرونده‌های محله را ورق بزنید.</p>
-          <div className={styles.actions}>
-            <Link href="/cats/new" className={styles.primaryLink}>ثبت گربه <span aria-hidden="true">＋</span></Link>
-            <a href="#discover" className={styles.secondaryLink}>دیدن نقشه <span aria-hidden="true">↓</span></a>
+          <h1>با هم مراقب<br />گربه‌های محله‌ایم.</h1>
+          <p>CatBuzz به همسایه‌ها، داوطلبان، سرپرستان و دامپزشکان کمک می‌کند مراقبت از گربه‌ها را هماهنگ کنند.</p>
+          <Link href={session ? "/account" : "/account?mode=sign_up"} className={styles.button}>{session ? "رفتن به حساب کاربری" : "عضویت در CatBuzz"}</Link>
+        </div>
+        <figure className={styles.figure} aria-label="نقشهٔ نمایشی همکاری برای غذارسانی و سرپرستی">
+          <div className={styles.map} aria-hidden="true">
+            <span className={styles.river} />
+            <span className={styles.park} />
+            <span className={`${styles.pin} ${styles.pinOne}`}>🐱</span>
+            <span className={`${styles.pin} ${styles.pinTwo}`}>😺</span>
+            <span className={`${styles.pin} ${styles.pinThree}`}>🐈</span>
+            <span className={`${styles.courier} ${styles.food}`}>🥣</span>
+            <span className={`${styles.courier} ${styles.house}`}>⌂</span>
           </div>
-        </div>
-        <div className={styles.illustration} aria-hidden="true">
-          <span className={styles.orbit} />
-          <span className={styles.sparkOne}>✦</span><span className={styles.sparkTwo}>✧</span>
-          <span className={styles.catFace}>
-            <span className={styles.earOne} /><span className={styles.earTwo} />
-            <span className={styles.catMask}><span className={styles.catEyes} /><span className={styles.catNose} /></span>
-          </span>
-          <span className={styles.planet} />
-        </div>
+          <figcaption>نقشهٔ نمایشی</figcaption>
+        </figure>
       </section>
-      <HomeExplorer />
+      <section className={styles.features} aria-label="امکانات CatBuzz">
+        <article><span aria-hidden="true">⌖</span><h2>مشاهده و گزارش</h2><p>مشاهده‌ای از محله ثبت کنید و وقتی گربه‌ای کمک می‌خواهد، موضوع را به داوطلب‌ها اطلاع دهید.</p></article>
+        <article><span aria-hidden="true">⌂</span><h2>خانهٔ امن</h2><p>برای نگهداری موقت یا سرپرستی دائمی اعلام آمادگی کنید و درخواست‌های خود را دنبال کنید.</p></article>
+        <article><span aria-hidden="true">✚</span><h2>پیگیری دامپزشکی</h2><p>درخواست بررسی دامپزشکی ثبت کنید و از مسیر حساب خود، پیشنهادها و نتیجه را ببینید.</p></article>
+      </section>
     </main>
-  );
+    <footer className={styles.footer}>
+      <Link href="/" className={styles.brand} dir="ltr"><span aria-hidden="true">✦</span> CatBuzz</Link>
+      <nav aria-label="پیوندهای پایانی"><Link href="/contact">تماس با ما</Link><Link href="/about">دربارهٔ ما</Link></nav>
+    </footer>
+  </div>;
 }

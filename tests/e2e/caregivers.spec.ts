@@ -2,9 +2,8 @@
 
 test.use({ launchOptions: { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
-test("guest can open the caregiver directory from the home page", async ({ page }) => {
-  await page.goto("/");
-  await page.getByRole("link", { name: "نگهداری موقت", exact: true }).click();
+test("guest can open the caregiver directory", async ({ page }) => {
+  await page.goto("/caregivers");
   await expect(page.getByRole("heading", { name: "نگهداری موقت گربه" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "گربه‌های نیازمند سرپرست" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "اعلام آمادگی برای سرپرستی" })).toBeVisible();

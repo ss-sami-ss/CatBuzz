@@ -2,16 +2,13 @@ import Link from "next/link";
 import { AccountView } from "./account-view";
 import styles from "./account.module.css";
 
-export default function AccountPage() {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ mode?: string }> }) {
+  const { mode } = await searchParams;
   return (
     <main className={styles.page}>
       <Link href="/">CatBuzz</Link>
       <h1>حساب کاربری</h1>
-      <nav aria-label="حساب کاربری">
-        <Link href="/account/activity">سابقهٔ فعالیت</Link>
-        {" · "}<Link href="/operations">پنل عملیات</Link>
-      </nav>
-      <AccountView />
+      <AccountView purpose={mode === "sign_up" ? "sign_up" : "sign_in"} />
     </main>
   );
 }
