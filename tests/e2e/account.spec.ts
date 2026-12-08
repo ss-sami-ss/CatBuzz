@@ -18,15 +18,30 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   const mailpit = process.env.CATBUZZ_TEST_MAILPIT;
   const suffix = randomUUID().replaceAll("-", "").slice(0, 16);
   const email = `account-${suffix}@example.test`;
+  const username = `test_${suffix}`;
+  const password = `Sample-${suffix}`;
 
   await page.goto("/");
   await page.getByRole("button", { name: "ثبت‌نام", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("dialog", { name: "عضویت در CatBuzz" })).toBeVisible();
   await expect(page.getByRole("status")).toHaveText("برای دسترسی به حساب وارد شوید.");
-  await page.getByLabel("ایمیل").fill(email);
-  await expect(page.getByLabel("نوع درخواست")).toHaveValue("sign_up");
-  await page.getByRole("button", { name: "دریافت کد", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("نوع درخواست")).toHaveCount(0);
+  await dialog.getByRole("textbox", { name: /^نام\s*\*?$/ }).fill("نام آزمایشی");
+  await dialog.getByLabel("نام خانوادگی").fill("حساب آزمایشی");
+  await dialog.getByLabel("نام کاربری").fill(username);
+  await dialog.locator('input[name="password"]').fill(password);
+  await dialog.getByLabel("تکرار رمز عبور").fill("different-password");
+  await dialog.getByLabel("ایمیل یا شمارهٔ تلفن").fill(email);
+  await dialog.getByRole("button", { name: "دریافت کد تأیید", exact: true }).click();
+  await expect(dialog.getByText("رمز عبور و تکرار آن یکسان نیستند.", { exact: true })).toBeVisible();
+  await dialog.getByLabel("تکرار رمز عبور").fill(password);
+  await dialog.getByLabel("ایمیل یا شمارهٔ تلفن").fill("09120000000");
+  await dialog.getByRole("button", { name: "دریافت کد تأیید", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("ارسال پیامک فعال نیست");
+  await dialog.getByLabel("ایمیل یا شمارهٔ تلفن").fill(email);
+  await dialog.getByRole("button", { name: "دریافت کد تأیید", exact: true }).click();
   await expect(page.getByRole("heading", { name: "تأیید ایمیل" })).toBeVisible();
 
   let code: string | undefined;
@@ -40,9 +55,9 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
 
   await page.getByLabel("کد شش‌رقمی").fill(code!);
   await page.getByRole("button", { name: "تأیید کد", exact: true }).click();
-  await page.getByRole("textbox", { name: /^نام\s*\*?$/ }).fill("نام آزمایشی");
-  await page.getByLabel("نام خانوادگی").fill("حساب آزمایشی");
-  await page.getByLabel("نام کاربری عمومی").fill(`test_${suffix}`);
+  await expect(page.getByRole("textbox", { name: /^نام\s*\*?$/ })).toHaveValue("نام آزمایشی");
+  await expect(page.getByLabel("نام خانوادگی")).toHaveValue("حساب آزمایشی");
+  await expect(page.getByLabel("نام کاربری عمومی")).toHaveValue(username);
   await page.getByRole("button", { name: "ذخیرهٔ مشخصات" }).click();
   await expect(page.getByRole("status")).toHaveText("مشخصات ذخیره شد.");
 
@@ -65,4 +80,10 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await page.getByRole("button", { name: "خروج از حساب" }).click();
   await expect(page.getByRole("heading", { name: "ورود و ثبت‌نام" })).toBeVisible();
   expect((await page.request.get("/api/v1/me")).status()).toBe(401);
+  await page.getByText("ورود با نام کاربری و رمز عبور", { exact: true }).click();
+  const passwordForm = page.getByRole("form", { name: "ورود با رمز عبور" });
+  await passwordForm.getByLabel("نام کاربری").fill(username);
+  await passwordForm.getByLabel("رمز عبور").fill(password);
+  await passwordForm.getByRole("button", { name: "ورود با رمز عبور" }).click();
+  await expect(page.getByLabel("نام کاربری عمومی")).toHaveValue(username);
 });

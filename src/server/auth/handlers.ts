@@ -1,4 +1,4 @@
-import { AuthChallengeRequest, AuthVerifyRequest } from "@/shared/contracts/auth";
+import { AuthChallengeRequest, AuthVerifyRequest, PasswordSignInInput } from "@/shared/contracts/auth";
 import { Uuid } from "@/shared/contracts/common";
 import { CredentialReviewRequest, PutCapabilitiesRequest, UpdateMeRequest } from "@/shared/contracts/users";
 import { getCapabilities, setCapabilities, updateMe } from "../account/account-service";
@@ -11,7 +11,7 @@ import { serverEnv } from "../env";
 import { ApiError } from "../http/api-error";
 import { noContent, ok, parseJson, withApi } from "../http/respond";
 import { getRedis } from "../redis";
-import { createChallenge, loadMe, resolveSession, revokeSessions, verifyChallenge, type AuthDeps, type SessionUser } from "./auth-service";
+import { createChallenge, loadMe, resolveSession, revokeSessions, signInWithPassword, verifyChallenge, type AuthDeps, type SessionUser } from "./auth-service";
 import { listOwnCredentials } from "./access-policy";
 import { reviewCredential } from "./credential-review";
 import { clearedSessionCookie, clientIp, readSessionToken, sessionCookie } from "./session-cookie";
@@ -48,6 +48,17 @@ export function createAuthHandlers(deps: AuthHandlerDeps) {
     verify: withApi(async (request, ctx) => {
       const input = await parseJson(request, AuthVerifyRequest);
       const { token, me } = await verifyChallenge(deps, input, { ip: clientIp(request), userAgent: request.headers.get("user-agent") });
+      const response = ok(ctx, me);
+      response.headers.append("Set-Cookie", sessionCookie(token, deps.secureCookies));
+      return response;
+    }),
+
+    passwordSignIn: withApi(async (request, ctx) => {
+      if (request.headers.get("origin") !== process.env.APP_ORIGIN) throw new ApiError("FORBIDDEN");
+      const input = await parseJson(request, PasswordSignInInput);
+      const { token, me } = await signInWithPassword(deps, input.username, input.password, {
+        ip: clientIp(request), userAgent: request.headers.get("user-agent"),
+      });
       const response = ok(ctx, me);
       response.headers.append("Set-Cookie", sessionCookie(token, deps.secureCookies));
       return response;

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { check, index, integer, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, id, tstz } from "./_shared";
 import { users } from "./identity";
 
@@ -17,6 +17,7 @@ export const authChallenges = pgTable(
     contactKind: text().notNull().default("email"),
     contactValue: text().notNull(),
     codeHash: text().notNull(),
+    registration: jsonb().$type<{ firstName: string; lastName: string; username: string; passwordHash: string }>(),
     attempts: integer().notNull().default(0),
     maxAttempts: integer().notNull().default(5),
     expiresAt: tstz().notNull(),

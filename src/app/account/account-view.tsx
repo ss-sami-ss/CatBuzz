@@ -65,27 +65,64 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
       {screen.kind === "retry" && (
         <Button disabled={busy} onClick={() => void run(load, { kind: "retry" })}>تلاش دوباره</Button>
       )}
-      {screen.kind === "email" && (
+      {screen.kind === "email" && purpose === "sign_up" && (
+        <form className={styles.panel} aria-busy={busy} onSubmit={(event) => {
+          const data = formData(event);
+          const value = (name: string) => String(data.get(name) ?? "");
+          const contact = value("contact").trim();
+          void run(async () => {
+            const challenge = await accountApi.register(contact, {
+              firstName: value("firstName"), lastName: value("lastName"), username: value("username"),
+              password: value("password"), passwordConfirmation: value("passwordConfirmation"),
+            });
+            dispatch({ type: "show", screen: { kind: "code", challenge, email: contact } });
+          });
+        }}>
+          {!inDialog && <h2>عضویت در CatBuzz</h2>}
+          <div className={styles.fieldPair}>
+            <TextField label="نام" name="firstName" autoComplete="given-name" maxLength={60} required error={fieldError("registration.firstName")} />
+            <TextField label="نام خانوادگی" name="lastName" autoComplete="family-name" maxLength={60} required error={fieldError("registration.lastName")} />
+          </div>
+          <TextField label="نام کاربری" name="username" autoComplete="username" dir="ltr" minLength={3} maxLength={30} required error={fieldError("registration.username")} />
+          <div className={styles.fieldPair}>
+            <TextField label="رمز عبور" name="password" type="password" autoComplete="new-password" dir="ltr" minLength={8} maxLength={128} required error={fieldError("registration.password")} />
+            <TextField label="تکرار رمز عبور" name="passwordConfirmation" type="password" autoComplete="new-password" dir="ltr" maxLength={128} required error={fieldError("registration.passwordConfirmation")} />
+          </div>
+          <TextField label="ایمیل یا شمارهٔ تلفن" name="contact" dir="ltr" autoCapitalize="none" required error={fieldError("contact.value")}
+            description="برای دریافت کد فعال‌سازی فعلاً از ایمیل استفاده کنید. ارسال پیامک هنوز فعال نشده است." />
+          <Button type="submit" disabled={busy}>{busy ? "در حال ارسال…" : "دریافت کد تأیید"}</Button>
+        </form>
+      )}
+      {screen.kind === "email" && purpose === "sign_in" && (
         <form className={styles.panel} aria-busy={busy} onSubmit={(event) => {
           const data = formData(event);
           const email = String(data.get("email")).trim();
-          const purpose = data.get("purpose") === "sign_up" ? "sign_up" : "sign_in";
           void run(async () => {
-            const challenge = await accountApi.challenge(email, purpose);
+            const challenge = await accountApi.challenge(email, "sign_in");
             dispatch({ type: "show", screen: { kind: "code", challenge, email } });
           });
         }}>
           {!inDialog && <h2>ورود و ثبت‌نام</h2>}
           <TextField label="ایمیل" name="email" type="email" autoComplete="email" dir="ltr" required error={fieldError("contact.value")} />
-          <label className={styles.choice}>
-            نوع درخواست
-            <select name="purpose" defaultValue={purpose}>
-              <option value="sign_in">ورود به حساب</option>
-              <option value="sign_up">ساخت حساب</option>
-            </select>
-          </label>
           <Button type="submit" disabled={busy}>{busy ? "در حال ارسال…" : "دریافت کد"}</Button>
         </form>
+      )}
+      {purpose === "sign_in" && screen.kind === "email" && (
+        <details className={styles.panel}>
+          <summary>ورود با نام کاربری و رمز عبور</summary>
+          <form className={styles.stack} aria-label="ورود با رمز عبور" onSubmit={(event) => {
+            const data = formData(event);
+            void run(async () => {
+              await accountApi.passwordSignIn(String(data.get("username")), String(data.get("password")));
+              onSessionChange?.();
+              await load();
+            });
+          }}>
+            <TextField label="نام کاربری" name="username" dir="ltr" autoComplete="username" maxLength={30} required />
+            <TextField label="رمز عبور" name="password" type="password" dir="ltr" autoComplete="current-password" maxLength={128} required />
+            <Button type="submit" disabled={busy}>ورود با رمز عبور</Button>
+          </form>
+        </details>
       )}
       {localDemo && purpose === "sign_in" && screen.kind === "email" && (
         <details className={styles.panel}>
@@ -103,6 +140,10 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
             <Button type="submit" disabled={busy}>ورود آزمایشی</Button>
           </form>
         </details>
+      )}
+      {!inDialog && screen.kind === "email" && (
+        purpose === "sign_up" ? <Link href="/account">ورود به حساب</Link>
+          : <Link href="/account?mode=sign_up">ساخت حساب</Link>
       )}
       {screen.kind === "code" && (
         <form className={styles.panel} aria-busy={busy} onSubmit={(event) => {

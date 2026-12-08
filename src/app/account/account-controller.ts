@@ -1,6 +1,7 @@
 import type { Capability, CredentialStatusDto, MeDto } from "@/shared/contracts/users";
 import type { z } from "zod";
 import type { ErrorEnvelope } from "@/shared/contracts/errors";
+import type { RegistrationInput } from "@/shared/contracts/auth";
 
 type Failure = ErrorEnvelope["error"];
 type Account = { me: MeDto; capabilities: Capability[]; credentials: z.infer<typeof CredentialStatusDto>[]; caregiver: boolean };
@@ -67,6 +68,14 @@ export const accountApi = {
   },
   challenge(email: string, purpose: "sign_in" | "sign_up") {
     return request<Challenge>("/auth/challenges", "POST", { contact: { kind: "email", value: email }, purpose });
+  },
+  register(contact: string, registration: z.input<typeof RegistrationInput>) {
+    return request<Challenge>("/auth/challenges", "POST", {
+      contact: { kind: contact.includes("@") ? "email" : "phone", value: contact }, purpose: "sign_up", registration,
+    });
+  },
+  passwordSignIn(username: string, password: string) {
+    return request<MeDto>("/auth/password", "POST", { username, password });
   },
   verify(challengeId: string, code: string) {
     return request<MeDto>("/auth/verify", "POST", { challengeId, code });

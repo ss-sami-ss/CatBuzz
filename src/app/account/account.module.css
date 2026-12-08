@@ -16,6 +16,12 @@
   gap: 1rem;
 }
 
+.fieldPair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .75rem;
+}
+
 .workspace {
   display: flex;
   flex-wrap: wrap;

@@ -9,6 +9,7 @@ import { activationEmail, EmailNotConfiguredError, type EmailSender } from "../e
 import { ApiError } from "../http/api-error";
 import { enforceRate, type RateRule } from "../rate-limit";
 import { codeMatches, generateCode, generateSessionToken, hashCode, hashToken, subjectHash } from "./tokens";
+import { hashPassword, passwordMatches } from "./passwords";
 
 export type AuthDeps = {
   db: Db;
@@ -35,6 +36,9 @@ const EXPIRED_MESSAGE = "این کد دیگر معتبر نیست. کد تازه
  * so the endpoint cannot be used to discover users (Q01).
  */
 export async function createChallenge(deps: AuthDeps, input: z.output<typeof AuthChallengeRequest>, ip: string) {
+  if (input.contact.kind === "phone") {
+    throw new ApiError("SERVICE_UNAVAILABLE", { message: "ارسال پیامک فعال نیست. برای دریافت کد، نشانی ایمیل وارد کنید." });
+  }
   const contact = input.contact.value;
   await enforceRate(deps.redis, RATE.challengePerIp, ip);
   await enforceRate(deps.redis, RATE.challengePerContact, subjectHash(contact));
@@ -42,11 +46,16 @@ export async function createChallenge(deps: AuthDeps, input: z.output<typeof Aut
   const code = generateCode();
   const expiresAt = new Date(deps.now().getTime() + CHALLENGE_TTL_MIN * 60_000);
   const challengeId = crypto.randomUUID();
+  const registration = input.registration && {
+    firstName: input.registration.firstName, lastName: input.registration.lastName,
+    username: input.registration.username, passwordHash: await hashPassword(input.registration.password),
+  };
   await deps.db.insert(authChallenges).values({
     id: challengeId,
     purpose: input.purpose,
     contactValue: contact,
     codeHash: hashCode(deps.secret, challengeId, code),
+    registration,
     maxAttempts: CHALLENGE_MAX_ATTEMPTS,
     expiresAt,
   });
@@ -55,7 +64,7 @@ export async function createChallenge(deps: AuthDeps, input: z.output<typeof Aut
     await deps.email.send({ to: contact, ...activationEmail(code, input.purpose, CHALLENGE_TTL_MIN) });
   } catch (error) {
     // Undeliverable code: the challenge must not be usable, and the user is told the truth.
-    await deps.db.update(authChallenges).set({ consumedAt: deps.now() }).where(eq(authChallenges.id, challengeId));
+    await deps.db.update(authChallenges).set({ consumedAt: deps.now(), registration: null }).where(eq(authChallenges.id, challengeId));
     if (error instanceof EmailNotConfiguredError) {
       throw new ApiError("SERVICE_UNAVAILABLE", { message: "ارسال ایمیل هنوز راه‌اندازی نشده است." });
     }
@@ -82,7 +91,8 @@ export async function verifyChallenge(deps: AuthDeps, input: z.output<typeof Aut
         lt(authChallenges.attempts, authChallenges.maxAttempts),
       ),
     )
-    .returning({ codeHash: authChallenges.codeHash, contactValue: authChallenges.contactValue, attempts: authChallenges.attempts, maxAttempts: authChallenges.maxAttempts });
+    .returning({ codeHash: authChallenges.codeHash, contactValue: authChallenges.contactValue, purpose: authChallenges.purpose, registration: authChallenges.registration,
+      attempts: authChallenges.attempts, maxAttempts: authChallenges.maxAttempts });
 
   if (!attempt) throw new ApiError("VALIDATION_FAILED", { message: EXPIRED_MESSAGE, fieldErrors: { code: [EXPIRED_MESSAGE] } });
 
@@ -94,13 +104,42 @@ export async function verifyChallenge(deps: AuthDeps, input: z.output<typeof Aut
 
   const [consumed] = await deps.db
     .update(authChallenges)
-    .set({ consumedAt: now })
+    .set({ consumedAt: now, registration: null })
     .where(and(eq(authChallenges.id, input.challengeId), isNull(authChallenges.consumedAt)))
     .returning({ id: authChallenges.id });
   if (!consumed) throw new ApiError("VALIDATION_FAILED", { message: EXPIRED_MESSAGE, fieldErrors: { code: [EXPIRED_MESSAGE] } });
 
-  const userId = await findOrCreateUserByEmail(deps.db, attempt.contactValue);
+  const userId = attempt.registration ? await registerAccount(deps.db, attempt.contactValue, attempt.registration)
+    : await findOrCreateUserByEmail(deps.db, attempt.contactValue, attempt.purpose === "sign_up");
   return createUserSession(deps.db, userId, now, meta.userAgent);
+}
+
+async function registerAccount(db: Db, email: string, registration: NonNullable<typeof authChallenges.$inferSelect.registration>) {
+  const conflict = () => new ApiError("CONFLICT", { message: "این ایمیل یا نام کاربری قبلاً ثبت شده است." });
+  return db.transaction(async (tx) => {
+    const { username, ...profile } = registration;
+    const [user] = await tx.insert(users).values({ username, normalizedUsername: username.toLowerCase(), status: "active" })
+      .onConflictDoNothing({ target: users.normalizedUsername }).returning({ id: users.id });
+    if (!user) throw conflict();
+    const [saved] = await tx.insert(userPrivate).values({ userId: user.id, verifiedEmail: email, ...profile })
+      .onConflictDoNothing().returning({ id: userPrivate.userId });
+    if (!saved) throw conflict();
+    return user.id;
+  });
+}
+
+export async function signInWithPassword(deps: Pick<AuthDeps, "db" | "redis" | "now">, username: string, password: string,
+  meta: { ip: string; userAgent: string | null }) {
+  const normalized = username.toLowerCase();
+  await enforceRate(deps.redis, { name: "password-ip", limit: 25, windowSec: 900 }, meta.ip);
+  await enforceRate(deps.redis, { name: "password-user", limit: 10, windowSec: 900 }, subjectHash(normalized));
+  const [account] = await deps.db.select({ id: users.id, passwordHash: userPrivate.passwordHash }).from(users)
+    .innerJoin(userPrivate, eq(users.id, userPrivate.userId))
+    .where(and(eq(users.normalizedUsername, normalized), eq(users.status, "active")));
+  if (!await passwordMatches(password, account?.passwordHash ?? null) || !account) {
+    throw new ApiError("FORBIDDEN", { message: "نام کاربری یا رمز عبور درست نیست." });
+  }
+  return createUserSession(deps.db, account.id, deps.now(), meta.userAgent);
 }
 
 export async function createUserSession(db: Db, userId: string, now: Date, userAgent: string | null) {
@@ -115,7 +154,7 @@ export async function createUserSession(db: Db, userId: string, now: Date, userA
   return { token, me: me! };
 }
 
-async function findOrCreateUserByEmail(db: Db, email: string): Promise<string> {
+async function findOrCreateUserByEmail(db: Db, email: string, allowCreate: boolean): Promise<string> {
   const existing = await db
     .select({ userId: userPrivate.userId })
     .from(userPrivate)
@@ -124,6 +163,7 @@ async function findOrCreateUserByEmail(db: Db, email: string): Promise<string> {
     await db.update(users).set({ status: "active" }).where(and(eq(users.id, existing[0].userId), eq(users.status, "pending_activation")));
     return existing[0].userId;
   }
+  if (!allowCreate) throw new ApiError("NOT_FOUND", { message: "برای این ایمیل حسابی پیدا نشد. ابتدا عضو CatBuzz شوید." });
   try {
     return await db.transaction(async (tx) => {
       const [user] = await tx.insert(users).values({ status: "active" }).returning({ id: users.id });
