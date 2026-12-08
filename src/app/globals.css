@@ -14,7 +14,12 @@ html {
 
 body {
   margin: 0;
+  min-block-size: 100vh;
   background-color: var(--color-background);
+  background-image:
+    radial-gradient(ellipse 38rem 28rem at 100% 0%, #deebe2, transparent 75%),
+    radial-gradient(ellipse 32rem 24rem at 0% 12rem, #f3ebd4, transparent 75%);
+  background-repeat: no-repeat;
   color: var(--color-text);
   font-family: var(--font-sans);
   line-height: 1.6;

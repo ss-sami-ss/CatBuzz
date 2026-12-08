@@ -46,3 +46,30 @@ test("account tools follow verified credentials and caregiver profile", async ({
   await expect(workspace.getByRole("link", { name: "مدیریت نگهداری و واگذاری" })).toBeVisible();
   await expect(workspace.getByRole("link", { name: "فضای کار دامپزشک" })).toHaveCount(0);
 });
+
+test("landing cards respond to hover or touch and respect reduced motion", async ({ page }, testInfo) => {
+  const mobile = testInfo.project.name.startsWith("mobile");
+  await page.emulateMedia({ reducedMotion: mobile ? "reduce" : "no-preference" });
+  await page.goto("/");
+  const tile = page.locator("main article").first();
+  const opacity = () => tile.evaluate((el) => Number(getComputedStyle(el, "::before").opacity));
+  if (mobile) {
+    await tile.scrollIntoViewIfNeeded();
+    const box = await tile.boundingBox();
+    if (!box) throw new Error("Missing landing card");
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart", touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
+    });
+    await expect.poll(opacity).toBeGreaterThan(.7);
+    await expect(tile).toHaveCSS("transform", "none");
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else {
+    await tile.hover();
+    await expect.poll(opacity).toBeGreaterThan(.9);
+    await page.mouse.move(0, 0);
+  }
+  await expect.poll(opacity).toBe(0);
+  await page.goto("/about");
+  await expect(page.locator("body")).toHaveCSS("background-image", /radial-gradient/);
+});
