@@ -31,7 +31,7 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
     with sizes(size) as (
       values ${sql.join(PUBLIC_CELL_SIZES.map((size) => sql`(${size}::numeric)`), sql`, `)}
     ), horizontal as materialized (
-      select size, x,
+      select size, 'g' || size || ':' || x || ':' as cell_prefix,
         case when size >= ${clusterSize}::numeric then x
           else floor((x + 0.5) * size / ${clusterSize}::numeric)::int end as cluster_x
       from sizes
@@ -40,7 +40,7 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
         floor(${maxLng}::numeric / size - 0.5)::int
       ) x
     ), vertical as materialized (
-      select size, y,
+      select size, y::text as cell_suffix,
         case when size >= ${clusterSize}::numeric then y
           else floor((y + 0.5) * size / ${clusterSize}::numeric)::int end as cluster_y
       from sizes
@@ -49,7 +49,7 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
         floor(${maxLat}::numeric / size - 0.5)::int
       ) y
     ), candidates as (
-      select 'g' || h.size || ':' || h.x || ':' || v.y as cell_id
+      select h.cell_prefix || v.cell_suffix as cell_id
         ${details ? sql`` : sql`, greatest(h.size, ${clusterSize}::numeric) as cluster_size, h.cluster_x, v.cluster_y`}
       from horizontal h join vertical v using (size)
     ), grouped as (
