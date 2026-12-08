@@ -4,6 +4,8 @@ import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
 import { chromium, devices } from "@playwright/test";
 import postgres from "postgres";
+import { listCats } from "../src/server/cats/cat-service";
+import { createDb } from "../src/server/db/client";
 import { runMigrations } from "../src/server/db/migrate";
 
 const clients = 100;
@@ -21,10 +23,10 @@ function percentile(values: number[], fraction: number) {
   return ordered.length ? Math.round(ordered[Math.ceil(ordered.length * fraction) - 1]!) : null;
 }
 
-async function sample(target: typeof targets[number]) {
+async function sample(target: typeof targets[number], headers?: HeadersInit) {
   const started = performance.now();
   try {
-    const response = await fetch(origin + target.path, { signal: AbortSignal.timeout(15_000) });
+    const response = await fetch(origin + target.path, { headers, signal: AbortSignal.timeout(15_000) });
     if (!response.ok) return { ms: performance.now() - started, error: String(response.status) };
     const { data } = await response.json();
     return { ms: performance.now() - started,
@@ -34,22 +36,37 @@ async function sample(target: typeof targets[number]) {
   }
 }
 
-async function benchmark(target: typeof targets[number]) {
-  const warmup = await sample(target);
-  if (warmup.error) throw new Error(`Warm-up failed for ${target.name}: ${warmup.error}`);
+async function benchmark(name: string, run: () => Promise<{ ms: number; error: string | null }>) {
+  const warmup = await run();
+  if (warmup.error) throw new Error(`Warm-up failed for ${name}: ${warmup.error}`);
   const started = performance.now();
   const results = (await Promise.all(Array.from({ length: clients }, async () => {
     const batch = [];
-    for (let i = 0; i < rounds; i++) batch.push(await sample(target));
+    for (let i = 0; i < rounds; i++) batch.push(await run());
     return batch;
   }))).flat();
   const successful = results.filter((row) => !row.error).map((row) => row.ms);
   const errors = results.length - successful.length;
-  console.log(JSON.stringify({ route: target.name, requests: results.length, errors,
+  console.log(JSON.stringify({ route: name, requests: results.length, errors,
     errorPercent: 100 * errors / results.length, p50Ms: percentile(successful, 0.5),
     p95Ms: percentile(successful, 0.95),
     elapsedMs: Math.round(performance.now() - started) }));
   if (errors) process.exitCode = 1;
+}
+
+async function profileList(url: string) {
+  const { db, sql } = createDb(url);
+  try {
+    await benchmark("cats-direct", async () => {
+      const started = performance.now();
+      try {
+        const page = await listCats(db, { limit: 20, needs: [] }, "catbuzz-load-profile");
+        return { ms: performance.now() - started, error: page.items.length === 20 && page.nextCursor ? null : "unexpected payload" };
+      } catch {
+        return { ms: performance.now() - started, error: "list service failed" };
+      }
+    });
+  } finally { await sql.end(); }
 }
 
 async function browserTimings() {
@@ -143,7 +160,14 @@ async function main() {
       if (i === 59) throw new Error("Benchmark server unavailable");
       await wait(500);
     }
-    for (const target of targets) await benchmark(target);
+    for (const target of targets) await benchmark(target.name, () => sample(target));
+    if (process.argv.includes("--profile-list")) {
+      const response = await fetch(origin + targets[0]!.path, { signal: AbortSignal.timeout(5_000) });
+      console.log(JSON.stringify({ route: "cats-response", encoding: response.headers.get("content-encoding") ?? "identity",
+        decodedBytes: (await response.arrayBuffer()).byteLength }));
+      await benchmark("cats-http-identity", () => sample(targets[0]!, { "accept-encoding": "identity" }));
+      await profileList(url);
+    }
     if (process.argv.includes("--browser")) await browserTimings();
   } finally {
     try {
