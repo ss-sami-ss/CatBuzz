@@ -1800,23 +1800,50 @@ describe("T28 caregiver requests and capacity", () => {
       { placementId: source!.id, catId: cat!.id, period: "[2026-12-01,2026-12-07)" },
       { placementId: destination!.id, catId: cat!.id, period: "[2026-12-07,2026-12-10)" },
     ]);
-    const care = (userId: string) => createPlacementCareHandlers(() => db,
-      async () => ({ userId, sessionId: userId, status: "active" }), () => now);
+    const care = (userId: string, at = now) => createPlacementCareHandlers(() => db,
+      async () => ({ userId, sessionId: userId, status: "active" }), () => at);
     const url = "http://localhost/placements";
     const context = { params: Promise.resolve({ id: source!.id }) };
     const end = (actor: string, version: number, destinationId?: string) => care(actor).end(new Request(url, {
       method: "POST", body: JSON.stringify({ version, outcome: "transferred", destinationId }),
     }), context);
     const detail = async (actor: string) => (await care(actor).detail(new Request(url), context)).json();
+    await db.insert(s.healthRecords).values({
+      catId: cat!.id, authorId: requester, source: "vet", category: "care_instruction",
+      occurredAt: now, details: { note: "Synthetic instruction for transfer access test" }, visibility: "private",
+    });
+    const destinationContext = { params: Promise.resolve({ id: destination!.id }) };
+    const readInstructions = (actor: string, target = context) => care(actor).instructions(new Request(url), target);
+    const initialInstructions = await readInstructions(former);
+    expect((await initialInstructions.json()).data).toEqual([
+      expect.objectContaining({ note: "Synthetic instruction for transfer access test" }),
+    ]);
+    expect((await readInstructions(next)).status).toBe(404);
+    expect((await readInstructions(next, destinationContext)).status).toBe(404);
     expect((await detail(former)).data.transferDestinations).toEqual([{ id: destination!.id, fromDate: "2026-12-07", toDate: "2026-12-10" }]);
     expect((await end(former, 0)).status).toBe(422);
     expect((await end(former, 0, source!.id)).status).toBe(409);
     expect((await end(next, 0, destination!.id)).status).toBe(404);
     expect((await (await end(former, 0, destination!.id)).json()).data.status).toBe("in_care");
+    expect((await readInstructions(former)).status).toBe(200);
     expect((await (await end(requester, 1, destination!.id)).json()).data.status).toBe("ended");
+    expect((await readInstructions(former)).status).toBe(404);
+    expect((await readInstructions(next, destinationContext)).status).toBe(404);
     expect((await detail(requester)).data.transferPlacementId).toBe(destination!.id);
     expect((await detail(former)).data.transferPlacementId).toBeNull();
     expect((await db.select().from(s.placements).where(eq(s.placements.id, destination!.id)))[0]?.status).toBe("accepted");
+    const nextDay = new Date("2026-12-07T10:00:00Z");
+    const handover = (actor: string, version: number) => care(actor, nextDay).handover(new Request(url, {
+      method: "POST", body: JSON.stringify({ version }),
+    }), destinationContext);
+    expect((await handover(next, 0)).status).toBe(200);
+    expect((await care(next, nextDay).instructions(new Request(url), destinationContext)).status).toBe(404);
+    const activated = await handover(requester, 1);
+    expect((await activated.json()).data.status).toBe("in_care");
+    const transferred = await care(next, nextDay).instructions(new Request(url), destinationContext);
+    expect((await transferred.json()).data).toEqual([
+      expect.objectContaining({ note: "Synthetic instruction for transfer access test" }),
+    ]);
   });
 
   it("lists reviewed caregiver content without private fields and serializes the final available place", async () => {
