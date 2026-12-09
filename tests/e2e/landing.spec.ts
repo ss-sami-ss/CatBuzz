@@ -71,3 +71,48 @@ test("landing cards respond to hover or touch and respect reduced motion", async
   await page.goto("/about");
   await expect(page.locator("body")).toHaveCSS("background-image", /radial-gradient/);
 });
+
+test("the hero map supports feeding, pointer pursuit and dragging a shelter", async ({ page }, testInfo) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const map = page.getByRole("figure", { name: "نقشهٔ تعاملی مراقبت از گربه‌ها" });
+  const food = map.getByRole("button", { name: "نزدیک کردن غذا به گربه" });
+  const house = map.getByRole("button", { name: "نزدیک کردن خانه به گربه" });
+  await expect(page.getByText("نقشهٔ نمایشی", { exact: true })).toHaveCount(0);
+  await food.focus();
+  await page.keyboard.press("Enter");
+  await expect(map.locator('[data-state="food"]')).toHaveCount(1);
+  await map.getByRole("button", { name: "شروع دوبارهٔ نقشه" }).click();
+  const cat = map.locator('[data-cat="1"]');
+  const before = (await cat.boundingBox())!;
+  if (!testInfo.project.name.startsWith("mobile")) {
+    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+    await expect.poll(async () => (await cat.boundingBox())!.x).not.toBe(before.x);
+  }
+  const target = (await cat.boundingBox())!;
+  const start = (await house.boundingBox())!;
+  if (testInfo.project.name.startsWith("mobile")) {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: start.x + start.width / 2, y: start.y + start.height / 2 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: target.x + target.width / 2, y: target.y + target.height / 2 }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else {
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 6 });
+    await page.mouse.up();
+  }
+  await expect(map.locator('[data-state="house"]')).toHaveCount(1);
+});
+
+test("internal pages have centered content and section breadcrumbs", async ({ page }) => {
+  await page.goto("/caregivers");
+  await expect(page.getByRole("navigation", { name: "مسیر بخش" })).toContainText("سرپرستی و نگهداری");
+  const content = page.getByRole("main");
+  await expect(content.getByRole("link", { name: "CatBuzz", exact: true })).toHaveCount(0);
+  await expect(content.getByRole("heading", { level: 1 })).toHaveCSS("text-align", "center");
+  await page.goto("/cats/new");
+  const breadcrumb = page.getByRole("navigation", { name: "مسیر بخش" });
+  await expect(breadcrumb.getByRole("link", { name: "پروندهٔ گربه‌ها" })).toHaveAttribute("href", "/cats");
+  await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("ثبت گربه");
+});

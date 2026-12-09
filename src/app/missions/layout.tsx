@@ -11,7 +11,7 @@ export default async function MissionLayout({ children }: { children: ReactNode 
   const session = token ? await resolveSession({ db: getDb(), now: () => new Date() }, token) : null;
   const reviewer = session?.status === "active" && serverEnv().TRIAGE_REVIEWER_IDS.has(session.userId);
   return <main className={styles.page}>
-    <nav className={styles.nav} aria-label="مأموریت‌ها"><Link href="/">CatBuzz</Link><Link href="/missions">مأموریت‌ها</Link><Link href="/missions/reports">گزارش‌های کمک</Link><Link href="/cats">پروندهٔ گربه‌ها</Link>{reviewer && <Link href="/missions/review">صف رسیدگی</Link>}</nav>
+    <nav className={styles.nav} aria-label="مأموریت‌ها"><Link href="/missions">مأموریت‌ها</Link><Link href="/missions/reports">گزارش‌های کمک</Link><Link href="/cats">پروندهٔ گربه‌ها</Link>{reviewer && <Link href="/missions/review">صف رسیدگی</Link>}</nav>
     {children}
   </main>;
 }

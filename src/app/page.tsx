@@ -1,4 +1,5 @@
 import { LandingAuthButton } from "./home/landing-surface";
+import { InteractiveMap } from "./home/interactive-map";
 import styles from "./home/landing.module.css";
 
 export default function HomePage() {
@@ -9,18 +10,7 @@ export default function HomePage() {
           <p>CatBuzz به همسایه‌ها، داوطلبان، سرپرستان و دامپزشکان کمک می‌کند مراقبت از گربه‌ها را هماهنگ کنند.</p>
           <LandingAuthButton purpose="sign_up" className={styles.button} accountLabel="رفتن به حساب کاربری">عضویت در CatBuzz</LandingAuthButton>
         </div>
-        <figure className={styles.figure} aria-label="نقشهٔ نمایشی همکاری برای غذارسانی و سرپرستی">
-          <div className={styles.map} aria-hidden="true">
-            <span className={styles.river} />
-            <span className={styles.park} />
-            <span className={`${styles.pin} ${styles.pinOne}`}>🐱</span>
-            <span className={`${styles.pin} ${styles.pinTwo}`}>😺</span>
-            <span className={`${styles.pin} ${styles.pinThree}`}>🐈</span>
-            <span className={`${styles.courier} ${styles.food}`}>🥣</span>
-            <span className={`${styles.courier} ${styles.house}`}>⌂</span>
-          </div>
-          <figcaption>نقشهٔ نمایشی</figcaption>
-        </figure>
+        <InteractiveMap />
       </section>
       <section className={styles.features} aria-label="امکانات CatBuzz">
         <article data-reactive><span aria-hidden="true">⌖</span><h2>مشاهده و گزارش</h2><p>مشاهده‌ای از محله ثبت کنید و وقتی گربه‌ای کمک می‌خواهد، موضوع را به داوطلب‌ها اطلاع دهید.</p></article>

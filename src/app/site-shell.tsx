@@ -10,6 +10,7 @@ import { adoptionReadiness, caregiverProfiles, userPrivate, users } from "@/serv
 import { WeatherControl } from "./home/weather-control";
 import { ProfileMenu } from "./home/profile-menu";
 import { MobileWorkspaceMenu } from "./home/mobile-workspace-menu";
+import { PageFrame } from "./home/page-frame";
 import { FooterDialogs } from "./home/footer-dialogs";
 import { WorkspaceLinks } from "./account/workspace-links";
 import { LandingAuthButton, LandingSurface } from "./home/landing-surface";
@@ -39,6 +40,9 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
     reviewer,
   };
   return <LandingSurface className={styles.site} authenticated={Boolean(session)}>
+    <div aria-hidden="true" className={styles.siteMotifs}>
+      <span /><span /><span /><span /><span /><span /><span /><span />
+    </div>
     <header className={styles.header}>
       <Link href="/" className={styles.brand} dir="ltr"><span aria-hidden="true">✦</span> CatBuzz</Link>
       <nav aria-label={session ? "حساب و هواشناسی" : "ورود و ثبت‌نام"} className={styles.headerActions}>
@@ -53,7 +57,7 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
     {userId && <div className={styles.workspaceBar}>
       <WorkspaceLinks className={styles.workspaceLinks} {...roles} />
     </div>}
-    <div className={styles.siteBody}>{children}</div>
+    <PageFrame>{children}</PageFrame>
     <footer className={styles.footer}>
       <div className={styles.footerPanel} data-reactive>
         <div className={styles.footerIdentity}>

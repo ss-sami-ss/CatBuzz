@@ -22,7 +22,7 @@ export default async function VeterinaryPage() {
     }
   }
   return <main className={styles.page}>
-    <nav className={styles.nav} aria-label="دامپزشکی"><Link href="/">CatBuzz</Link><Link href="/clinics">کلینیک‌ها</Link></nav>
+    <nav className={styles.nav} aria-label="دامپزشکی"><Link href="/clinics">کلینیک‌ها</Link></nav>
     <h1>درخواست دامپزشکی</h1>
     {active ? <VeterinaryView canOffer={canOffer} />
       : <p><Link href="/account">برای ثبت یا پیگیری درخواست وارد حساب فعال شوید</Link></p>}
