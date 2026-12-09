@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import type { z } from "zod";
 import type { AuthChallengeRequest, AuthVerifyRequest } from "@/shared/contracts/auth";
@@ -10,6 +10,8 @@ import { ApiError } from "../http/api-error";
 import { enforceRate, type RateRule } from "../rate-limit";
 import { codeMatches, generateCode, generateSessionToken, hashCode, hashToken, subjectHash } from "./tokens";
 import { hashPassword, passwordMatches } from "./passwords";
+import { localDemoPasswordMatches } from "./local-demo";
+import { toAsciiDigits } from "@/shared/validation/digits";
 
 export type AuthDeps = {
   db: Db;
@@ -128,16 +130,26 @@ async function registerAccount(db: Db, email: string, registration: NonNullable<
   });
 }
 
-export async function signInWithPassword(deps: Pick<AuthDeps, "db" | "redis" | "now">, username: string, password: string,
+export async function signInWithPassword(deps: Pick<AuthDeps, "db" | "redis" | "now">, identifier: string, password: string,
   meta: { ip: string; userAgent: string | null }) {
-  const normalized = username.toLowerCase();
+  const normalized = toAsciiDigits(identifier).toLowerCase();
   await enforceRate(deps.redis, { name: "password-ip", limit: 25, windowSec: 900 }, meta.ip);
   await enforceRate(deps.redis, { name: "password-user", limit: 10, windowSec: 900 }, subjectHash(normalized));
-  const [account] = await deps.db.select({ id: users.id, passwordHash: userPrivate.passwordHash }).from(users)
-    .innerJoin(userPrivate, eq(users.id, userPrivate.userId))
-    .where(and(eq(users.normalizedUsername, normalized), eq(users.status, "active")));
-  if (!await passwordMatches(password, account?.passwordHash ?? null) || !account) {
-    throw new ApiError("FORBIDDEN", { message: "نام کاربری یا رمز عبور درست نیست." });
+  const contact = normalized.includes("@") ? sql`lower(${userPrivate.verifiedEmail}) = ${normalized}`
+    : eq(users.normalizedUsername, normalized);
+  const accounts = deps.db.select({ id: users.id, passwordHash: userPrivate.passwordHash }).from(users)
+    .innerJoin(userPrivate, eq(users.id, userPrivate.userId));
+  const [named] = await accounts.where(and(contact, eq(users.status, "active"))).limit(1);
+  const phone = normalized.replace(/[\s()-]/g, "");
+  const iranMobile = /^(?:\+98|0098|98|0)?(9\d{9})$/.exec(phone)?.[1];
+  const variants = iranMobile ? [phone, "0" + iranMobile, "+98" + iranMobile, "0098" + iranMobile, "98" + iranMobile, iranMobile] : [phone];
+  const matched = !named && /^\+?\d{8,15}$/.test(phone)
+    ? await accounts.where(and(inArray(userPrivate.verifiedPhone, variants), eq(users.status, "active"))).limit(2)
+    : [];
+  const account = named ?? (matched.length === 1 ? matched[0] : undefined);
+  const valid = await passwordMatches(password, account?.passwordHash ?? null);
+  if (!account || (!valid && !await localDemoPasswordMatches(account.id, password))) {
+    throw new ApiError("FORBIDDEN", { message: "شناسهٔ ورود یا رمز عبور درست نیست." });
   }
   return createUserSession(deps.db, account.id, deps.now(), meta.userAgent);
 }

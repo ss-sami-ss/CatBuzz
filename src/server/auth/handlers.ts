@@ -56,7 +56,7 @@ export function createAuthHandlers(deps: AuthHandlerDeps) {
     passwordSignIn: withApi(async (request, ctx) => {
       if (request.headers.get("origin") !== process.env.APP_ORIGIN) throw new ApiError("FORBIDDEN");
       const input = await parseJson(request, PasswordSignInInput);
-      const { token, me } = await signInWithPassword(deps, input.username, input.password, {
+      const { token, me } = await signInWithPassword(deps, input.identifier, input.password, {
         ip: clientIp(request), userAgent: request.headers.get("user-agent"),
       });
       const response = ok(ctx, me);

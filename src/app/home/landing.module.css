@@ -13,6 +13,65 @@
 .header { direction: ltr; display: flex; justify-content: space-between; align-items: center; gap: .75rem; min-block-size: 5rem; }
 .headerActions { direction: rtl; display: flex; flex-wrap: wrap; align-items: center; gap: clamp(.4rem, 2vw, 1rem); }
 .headerActions { position: relative; justify-content: flex-start; }
+.workspaceBar { max-inline-size: 76rem; margin: 0 auto .8rem; padding-inline: clamp(1rem, 4vw, 3rem); }
+.workspaceLinks {
+  display: flex;
+  gap: .45rem;
+  overflow-x: auto;
+  padding: .45rem;
+  border: 1px solid #96b7a9;
+  border-radius: .95rem;
+  background: #f6fbf7e8;
+  scrollbar-width: thin;
+}
+.workspaceLinks a, .profileTrigger, .profilePopup :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  min-block-size: 44px;
+  padding: .45rem .75rem;
+  border-radius: .65rem;
+  color: #15312b;
+  text-decoration: none;
+  font: inherit;
+}
+.workspaceLinks a { flex: 0 0 auto; white-space: nowrap; }
+.workspaceLinks a:is(:hover, :focus-visible), .profilePopup :is(a, button):hover { background: #dceee1; }
+.profileTrigger { border: 1px solid #78918a; background: #f8fbf8; cursor: pointer; }
+.profilePhoto {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  color: #17483a;
+  background: #dfeecf;
+  object-fit: cover;
+  font-weight: 700;
+}
+.profilePositioner { z-index: 45; }
+.profilePopup {
+  display: grid;
+  gap: .35rem;
+  inline-size: min(15rem, calc(100vw - 24px));
+  padding: .7rem;
+  border: 1px solid #96b7a9;
+  border-radius: 1rem;
+  color: #15312b;
+  background: #fbfdf9;
+  box-shadow: 0 15px 30px #143b3533;
+  transition: opacity var(--duration-fast) var(--ease-out);
+}
+.profilePopup[data-starting-style], .profilePopup[data-ending-style] { opacity: 0; }
+.profilePopup button { border: 0; background: transparent; cursor: pointer; }
+.profileHeading {
+  display: flex;
+  gap: .55rem;
+  align-items: center;
+  padding: .3rem .35rem .6rem;
+  border-block-end: 1px solid #c8d8cf;
+  font-weight: 700;
+}
+.profileHeading h2, .profilePopup p { margin: 0; font-size: 1rem; }
 .brand { display: inline-flex; align-items: center; gap: .45rem; color: #15312b; font-size: clamp(1rem, 3vw, 1.45rem); font-weight: 800; text-decoration: none; white-space: nowrap; }
 .brand span { display: grid; place-items: center; inline-size: 1.65em; block-size: 1.65em; background: #143d34; color: #e9f292; border-radius: .65em; }
 .button, .quiet { display: inline-flex; align-items: center; justify-content: center; min-block-size: 44px; padding: .45rem .85rem; border-radius: 12px; font: inherit; text-decoration: none; cursor: pointer; }

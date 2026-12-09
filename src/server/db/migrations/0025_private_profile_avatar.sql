@@ -1,0 +1,1 @@
+ALTER TABLE "user_private" ADD COLUMN "avatar_jpeg" text;

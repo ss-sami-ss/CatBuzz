@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { TextField } from "@/components/ui/text-field";
 import type { Capability } from "@/shared/contracts/users";
 import { accountApi, accountFailure, initialModel, reduceAccount } from "./account-controller";
+import { WorkspaceLinks } from "./workspace-links";
 import styles from "./account.module.css";
 
 const capabilities: Record<Capability, string> = {
@@ -94,52 +95,18 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
         </form>
       )}
       {screen.kind === "email" && purpose === "sign_in" && (
-        <form className={styles.panel} aria-busy={busy} onSubmit={(event) => {
+        <form className={styles.panel} aria-label="ورود با رمز عبور" onSubmit={(event) => {
           const data = formData(event);
-          const email = String(data.get("email")).trim();
           void run(async () => {
-            const challenge = await accountApi.challenge(email, "sign_in");
-            dispatch({ type: "show", screen: { kind: "code", challenge, email } });
+            await accountApi.passwordSignIn(String(data.get("identifier")), String(data.get("password")));
+            onSessionChange?.();
+            await load();
           });
         }}>
-          {!inDialog && <h2>ورود و ثبت‌نام</h2>}
-          <TextField label="ایمیل" name="email" type="email" autoComplete="email" dir="ltr" required error={fieldError("contact.value")} />
-          <Button type="submit" disabled={busy}>{busy ? "در حال ارسال…" : "دریافت کد"}</Button>
+          <TextField label="نام کاربری، ایمیل یا شمارهٔ تلفن" name="identifier" dir="ltr" autoComplete="username" maxLength={254} required />
+          <TextField label="رمز عبور" name="password" type="password" dir="ltr" autoComplete="current-password" maxLength={128} required />
+          <Button type="submit" disabled={busy}>ورود با رمز عبور</Button>
         </form>
-      )}
-      {purpose === "sign_in" && screen.kind === "email" && (
-        <details className={styles.panel}>
-          <summary>ورود با نام کاربری و رمز عبور</summary>
-          <form className={styles.stack} aria-label="ورود با رمز عبور" onSubmit={(event) => {
-            const data = formData(event);
-            void run(async () => {
-              await accountApi.passwordSignIn(String(data.get("username")), String(data.get("password")));
-              onSessionChange?.();
-              await load();
-            });
-          }}>
-            <TextField label="نام کاربری" name="username" dir="ltr" autoComplete="username" maxLength={30} required />
-            <TextField label="رمز عبور" name="password" type="password" dir="ltr" autoComplete="current-password" maxLength={128} required />
-            <Button type="submit" disabled={busy}>ورود با رمز عبور</Button>
-          </form>
-        </details>
-      )}
-      {localDemo && purpose === "sign_in" && screen.kind === "email" && (
-        <details className={styles.panel}>
-          <summary>ورود با حساب آزمایشی محلی</summary>
-          <form aria-label="ورود آزمایشی" className={styles.stack} onSubmit={(event) => {
-            const data = formData(event);
-            void run(async () => {
-              await accountApi.localSignIn(String(data.get("username")), String(data.get("password")));
-              onSessionChange?.();
-              await load();
-            });
-          }}>
-            <TextField label="نام کاربری" name="username" dir="ltr" autoComplete="username" maxLength={30} required />
-            <TextField label="رمز عبور" name="password" type="password" dir="ltr" autoComplete="current-password" maxLength={128} required />
-            <Button type="submit" disabled={busy}>ورود آزمایشی</Button>
-          </form>
-        </details>
       )}
       {!inDialog && screen.kind === "email" && (
         purpose === "sign_up" ? <Link href="/account">ورود به حساب</Link>
@@ -169,25 +136,12 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
       )}
       {screen.kind === "account" && (
         <>
-          {screen.account.me.status === "active" && <nav className={styles.workspace} aria-label="فضای کار شما">
-            <Link href="/discover">نقشه و پرونده‌ها</Link>
-            <Link href="/caregivers#adoption-readiness-title">سرپرستی</Link>
-            <Link href="/veterinary">درخواست دامپزشکی</Link>
-            <Link href="/counseling">درخواست مشاوره</Link>
-            <Link href="/calendar">تقویم</Link>
-            <Link href="/messages">پیام‌ها</Link>
-            <Link href="/community">جامعه</Link>
-            <Link href="/groups">گروه‌ها</Link>
-            <Link href="/education">آموزش</Link>
-            <Link href="/clinics">کلینیک‌ها</Link>
-            <Link href="/account/activity">سابقهٔ فعالیت</Link>
-            {localDemo && screen.account.me.username === "ali" && <Link href="/operations">پنل عملیات</Link>}
-            {screen.account.capabilities.length > 0 && <Link href="/missions">مأموریت‌های داوطلبی</Link>}
-            {(screen.account.caregiver || screen.account.capabilities.includes("foster")) && <Link href="/caregivers#own-stays-title">مدیریت نگهداری و واگذاری</Link>}
-            {screen.account.credentials.some((credential) => credential.status === "verified" && credential.profession === "veterinarian") &&
-              <Link href="/veterinary#veterinary-queue">فضای کار دامپزشک</Link>}
-          </nav>}
-          <form className={styles.panel} key={screen.account.me.version} aria-busy={busy} onSubmit={(event) => {
+          {screen.account.me.status === "active" && <WorkspaceLinks className={styles.workspace}
+            caregiver={screen.account.caregiver || screen.account.capabilities.includes("foster")}
+            volunteer={screen.account.capabilities.length > 0}
+            veterinarian={screen.account.credentials.some((credential) => credential.status === "verified" && credential.profession === "veterinarian")}
+            reviewer={localDemo && screen.account.me.username === "ali"} />}
+          <form id="edit-profile" className={styles.panel} key={screen.account.me.version} aria-busy={busy} onSubmit={(event) => {
             const data = formData(event);
             void run(async () => {
               const me = await accountApi.updateProfile({
@@ -208,6 +162,18 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
               <Button type="submit" disabled={busy}>ذخیرهٔ مشخصات</Button>
               {error?.code === "VERSION_CONFLICT" && <Button variant="secondary" disabled={busy} onClick={() => void run(load)}>دریافت مشخصات تازه</Button>}
             </div>
+          </form>
+          <form className={styles.panel} onSubmit={(event) => {
+            const file = formData(event).get("avatar");
+            if (!(file instanceof File) || !file.size) return;
+            void run(async () => {
+              await accountApi.uploadAvatar(file);
+              dispatch({ type: "show", screen, notice: "عکس پروفایل ذخیره شد." });
+              onSessionChange?.();
+            });
+          }}>
+            <label className={styles.choice}>عکس پروفایل<input name="avatar" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
+            <Button type="submit" disabled={busy}>ذخیرهٔ عکس</Button>
           </form>
           <form className={styles.panel} aria-busy={busy} key={screen.account.capabilities.join(",")} onSubmit={(event) => {
             const data = formData(event);

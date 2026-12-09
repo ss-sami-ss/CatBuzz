@@ -14,7 +14,7 @@ export const RegistrationInput = z.strictObject({
 });
 
 export const PasswordSignInInput = z.strictObject({
-  username: Username,
+  identifier: z.string().trim().min(3).max(254),
   password: z.string().min(1).max(128),
 });
 

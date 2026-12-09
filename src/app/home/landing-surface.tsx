@@ -59,7 +59,10 @@ export function LandingSurface({ children, className, localDemo }: { children: R
     <AuthPopup.Provider value={openAccount}>{children}</AuthPopup.Provider>
     <DetailsSurface centered open={purpose !== null} onOpenChange={(open) => { if (!open) closeAccount(); }}
       title={purpose === "sign_up" ? "عضویت در CatBuzz" : "ورود به CatBuzz"}>
-      {purpose && <AccountView key={purpose} purpose={purpose} localDemo={localDemo} inDialog onSessionChange={() => router.refresh()} />}
+      {purpose && <AccountView key={purpose} purpose={purpose} localDemo={localDemo} inDialog onSessionChange={() => {
+        closeAccount();
+        router.refresh();
+      }} />}
     </DetailsSurface>
   </div>;
 }

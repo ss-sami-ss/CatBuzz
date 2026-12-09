@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 
 const localHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
@@ -14,4 +16,12 @@ export function localDemoConfig() {
   if (app.protocol !== "http:" || !localHosts.has(app.hostname) ||
       !localHosts.has(db.hostname) || db.pathname !== "/catbuzz") return null;
   return { origin: app.origin, userId: userId.data, passwordHash };
+}
+
+export async function localDemoPasswordMatches(userId: string, password: string) {
+  const config = localDemoConfig();
+  if (!config || config.userId !== userId) return false;
+  const [salt, hash] = config.passwordHash.split(":");
+  const given = await promisify(scrypt)(password, salt!, 32) as Buffer;
+  return timingSafeEqual(given, Buffer.from(hash!, "hex"));
 }

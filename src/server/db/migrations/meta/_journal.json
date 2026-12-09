@@ -176,6 +176,13 @@
       "when": 1796750768161,
       "tag": "0024_account_registration",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796752117012,
+      "tag": "0025_private_profile_avatar",
+      "breakpoints": true
     }
   ]
 }

@@ -74,14 +74,11 @@ export const accountApi = {
       contact: { kind: contact.includes("@") ? "email" : "phone", value: contact }, purpose: "sign_up", registration,
     });
   },
-  passwordSignIn(username: string, password: string) {
-    return request<MeDto>("/auth/password", "POST", { username, password });
+  passwordSignIn(identifier: string, password: string) {
+    return request<MeDto>("/auth/password", "POST", { identifier, password });
   },
   verify(challengeId: string, code: string) {
     return request<MeDto>("/auth/verify", "POST", { challengeId, code });
-  },
-  localSignIn(username: string, password: string) {
-    return request<MeDto>("/auth/local-demo", "POST", { username, password });
   },
   updateProfile(profile: { version: number; username: string; firstName: string; lastName: string }) {
     return request<MeDto>("/me", "PATCH", profile);
@@ -91,5 +88,9 @@ export const accountApi = {
   },
   logout() {
     return request<void>("/auth/logout", "POST");
+  },
+  async uploadAvatar(file: File) {
+    const response = await fetch("/api/v1/me/avatar", { method: "PUT", headers: { "Content-Type": file.type }, body: file });
+    if (!response.ok) throw new AccountError((await response.json()).error);
   },
 };

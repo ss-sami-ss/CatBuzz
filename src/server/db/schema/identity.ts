@@ -37,6 +37,7 @@ export const userPrivate = pgTable("user_private", {
   verifiedEmail: text(),
   verifiedPhone: text(),
   passwordHash: text(),
+  avatarJpeg: text(),
   consentVersion: text(),
   updatedAt: updatedAt(),
 }, (t) => [uniqueIndex("user_private_verified_email_key").on(sql`lower(${t.verifiedEmail})`)]);

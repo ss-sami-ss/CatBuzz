@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { requireGroupRole, requireProfessionalCredential } from "@/server/auth/access-policy";
 import { createAuthHandlers } from "@/server/auth/handlers";
 import { createDb } from "@/server/db/client";
-import { auditLogs, authChallenges, groupMemberships, groups, media, professionalCredentials, sessions, users } from "@/server/db/schema";
+import { auditLogs, authChallenges, groupMemberships, groups, media, professionalCredentials, sessions, userPrivate, users } from "@/server/db/schema";
 import type { EmailMessage, EmailSender } from "@/server/email/email-sender";
 import { resetTestDb, TEST_REDIS_URL, TEST_URL } from "./test-env";
 
@@ -60,6 +60,24 @@ beforeEach(async () => {
 afterAll(async () => {
   await client.end();
   redis.disconnect();
+});
+
+it("accepts username, email and a verified phone for password sign-in", async () => {
+  const password = "Sample-password-2026";
+  const created = await post(auth.challenge, { purpose: "sign_up", contact: { kind: "email", value: "unified@example.test" },
+    registration: { firstName: "Sample", lastName: "User", username: "unified_sample", password, passwordConfirmation: password } });
+  expect(created.status).toBe(201);
+  const { data } = await created.json();
+  const verified = await post(auth.verify, { challengeId: data.challengeId, code: lastCode() });
+  expect(verified.status).toBe(200);
+  const { data: user } = await verified.json();
+  await db.update(userPrivate).set({ verifiedPhone: "09120000000" }).where(eq(userPrivate.userId, user.id));
+  for (const identifier of ["unified_sample", "UNIFIED@example.test", "+۹۸۹۱۲۰۰۰۰۰۰۰"]) {
+    const result = await post(auth.passwordSignIn, { identifier, password }, { origin: ORIGIN });
+    expect(result.status).toBe(200);
+    expect((await result.json()).data.id).toBe(user.id);
+  }
+  expect((await post(auth.passwordSignIn, { identifier: "+989120000000", password: "wrong" }, { origin: ORIGIN })).status).toBe(403);
 });
 
 describe("challenge (Q01)", () => {

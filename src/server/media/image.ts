@@ -13,7 +13,7 @@ function invalidImage() {
   return new ApiError("VALIDATION_FAILED", { message: "محتوا، ابعاد یا نوع عکس معتبر نیست." });
 }
 
-export async function sanitizeImage(bytes: Uint8Array, mime: string) {
+export async function sanitizeImage(bytes: Uint8Array, mime: string, maxSide = 2048) {
   const buffer = Buffer.from(bytes);
   const signature = signatures[mime as keyof typeof signatures];
   if (!signature?.(buffer)) throw invalidImage();
@@ -21,7 +21,7 @@ export async function sanitizeImage(bytes: Uint8Array, mime: string) {
     const pipeline = sharp(buffer, { failOn: "warning", limitInputPixels: MAX_PIXELS });
     const metadata = await pipeline.metadata();
     if (!metadata.width || !metadata.height || (metadata.pages ?? 1) !== 1) throw invalidImage();
-    const output = await pipeline.rotate().resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true })
+    const output = await pipeline.rotate().resize({ width: maxSide, height: maxSide, fit: "inside", withoutEnlargement: true })
       .flatten({ background: "#ffffff" }).jpeg({ quality: 85 }).toBuffer();
     if (output.byteLength > MAX_IMAGE_BYTES) throw invalidImage();
     return output;

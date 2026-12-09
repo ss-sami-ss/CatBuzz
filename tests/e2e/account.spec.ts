@@ -7,8 +7,9 @@ test("مسیر حساب از صفحهٔ اصلی برای کاربر مهمان 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("dialog", { name: "ورود به CatBuzz" })).toBeVisible();
   await expect(page.getByRole("status")).toHaveText("برای دسترسی به حساب وارد شوید.");
-  await expect(page.getByLabel("ایمیل")).toBeVisible();
-  await expect(page.getByRole("button", { name: "دریافت کد", exact: true })).toBeEnabled();
+  await expect(page.getByLabel("نام کاربری، ایمیل یا شمارهٔ تلفن")).toBeVisible();
+  await expect(page.getByRole("button", { name: "ورود با رمز عبور", exact: true })).toBeEnabled();
+  await expect(page.getByText("ورود با حساب آزمایشی محلی", { exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "ورود", exact: true })).toBeFocused();
@@ -55,6 +56,13 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
 
   await page.getByLabel("کد شش‌رقمی").fill(code!);
   await page.getByRole("button", { name: "تأیید کد", exact: true }).click();
+  const profileMenu = page.getByRole("button", { name: "منوی پروفایل" });
+  const workspace = page.getByRole("navigation", { name: "فضای کار شما" });
+  await expect(workspace.getByRole("link", { name: "نقشه و پرونده‌ها" })).toBeVisible();
+  await expect(workspace.getByRole("link", { name: "مأموریت‌های داوطلبی" })).toHaveCount(0);
+  await profileMenu.click();
+  await page.getByRole("link", { name: "ویرایش پروفایل" }).click();
+  await expect(page).toHaveURL(/\/account#edit-profile$/);
   await expect(page.getByRole("textbox", { name: /^نام\s*\*?$/ })).toHaveValue("نام آزمایشی");
   await expect(page.getByLabel("نام خانوادگی")).toHaveValue("حساب آزمایشی");
   await expect(page.getByLabel("نام کاربری عمومی")).toHaveValue(username);
@@ -67,23 +75,27 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await page.getByRole("checkbox", { name: "جابه‌جایی" }).check();
   await page.getByRole("button", { name: "ذخیرهٔ توانمندی‌ها" }).click();
   await expect(page.getByRole("status")).toHaveText("توانمندی‌ها ذخیره شد.");
+  const image = await page.screenshot({ clip: { x: 0, y: 0, width: 24, height: 24 } });
+  await page.getByLabel("عکس پروفایل").setInputFiles({ name: "sample.png", mimeType: "image/png", buffer: image });
+  await page.getByRole("button", { name: "ذخیرهٔ عکس" }).click();
+  await expect(page.getByRole("status")).toHaveText("عکس پروفایل ذخیره شد.");
 
-  await expect(page).toHaveURL(/\/$/);
-  await page.getByRole("button", { name: "بستن", exact: true }).click();
-  await page.getByRole("banner").getByRole("link", { name: "فضای کار من", exact: true }).click();
-  await expect(page).toHaveURL(/\/account$/);
   await page.reload();
   await expect(page.getByLabel("نام کاربری عمومی")).toHaveValue(`test_${suffix}`);
   await expect(feeding).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "جابه‌جایی" })).toBeChecked();
 
+  await page.goto("/");
+  await expect(workspace.getByRole("link", { name: "مأموریت‌های داوطلبی" })).toHaveCount(1);
+  await profileMenu.click();
+  await expect(page.getByRole("dialog").locator('img[src^="data:image/jpeg;base64,"]')).toHaveCount(1);
   await page.getByRole("button", { name: "خروج از حساب" }).click();
-  await expect(page.getByRole("heading", { name: "ورود و ثبت‌نام" })).toBeVisible();
+  await expect(profileMenu).toHaveCount(0);
   expect((await page.request.get("/api/v1/me")).status()).toBe(401);
-  await page.getByText("ورود با نام کاربری و رمز عبور", { exact: true }).click();
+  await page.getByRole("button", { name: "ورود", exact: true }).click();
   const passwordForm = page.getByRole("form", { name: "ورود با رمز عبور" });
-  await passwordForm.getByLabel("نام کاربری").fill(username);
+  await passwordForm.getByLabel("نام کاربری، ایمیل یا شمارهٔ تلفن").fill(email);
   await passwordForm.getByLabel("رمز عبور").fill(password);
   await passwordForm.getByRole("button", { name: "ورود با رمز عبور" }).click();
-  await expect(page.getByLabel("نام کاربری عمومی")).toHaveValue(username);
+  await expect(profileMenu).toBeVisible();
 });
