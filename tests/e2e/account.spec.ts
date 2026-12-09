@@ -58,15 +58,30 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await page.getByRole("button", { name: "تأیید کد", exact: true }).click();
   const profileMenu = page.getByRole("button", { name: "منوی پروفایل" });
   const workspace = page.getByRole("navigation", { name: "فضای کار شما" });
-  await expect(workspace).toHaveCSS("scrollbar-width", "none");
+  const mobile = (page.viewportSize()?.width ?? 0) <= 900;
+  const hamburger = page.getByRole("button", { name: "منوی امکانات" });
+  await expect(profileMenu).toBeVisible();
+  if (mobile) {
+    await expect(workspace).toHaveCount(0);
+    expect((await hamburger.boundingBox())!.x).toBeGreaterThan((await profileMenu.boundingBox())!.x);
+  } else {
+    await expect(hamburger).toBeHidden();
+    expect(await workspace.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  }
   await expect(profileMenu).toHaveCSS("height", "48px");
   const header = page.getByRole("banner");
   const weather = header.locator("summary");
   await expect(weather).toHaveCSS("height", "48px");
   await expect(header.getByRole("link", { name: "CatBuzz" })).toHaveCSS("height", "48px");
   await expect(weather).toHaveCSS("width", await profileMenu.evaluate((element) => getComputedStyle(element).width));
+  expect((await weather.boundingBox())!.y).toBeCloseTo((await profileMenu.boundingBox())!.y, 0);
+  if (mobile) await hamburger.click();
   await expect(workspace.getByRole("link", { name: "نقشه و پرونده‌ها" })).toBeVisible();
   await expect(workspace.getByRole("link", { name: "مأموریت‌های داوطلبی" })).toHaveCount(0);
+  if (mobile) {
+    await page.keyboard.press("Escape");
+    await expect(workspace).toHaveCount(0);
+  }
   await profileMenu.click();
   await expect(profileMenu).toContainText(username);
   await page.getByRole("button", { name: "ویرایش پروفایل" }).click();
@@ -98,7 +113,13 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await expect(page.getByRole("checkbox", { name: "جابه‌جایی" })).toBeChecked();
 
   await page.goto("/");
+  if (mobile) await hamburger.click();
   await expect(workspace.getByRole("link", { name: "مأموریت‌های داوطلبی" })).toHaveCount(1);
+  if (mobile) {
+    await workspace.getByRole("link", { name: "تقویم", exact: true }).click();
+    await expect(page).toHaveURL(/\/calendar$/);
+    await expect(workspace).toHaveCount(0);
+  }
   await profileMenu.click();
   await expect(page.getByRole("dialog").locator('img[src^="data:image/jpeg;base64,"]')).toHaveCount(1);
   await page.getByRole("button", { name: "خروج از حساب" }).click();

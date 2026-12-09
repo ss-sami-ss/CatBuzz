@@ -9,6 +9,7 @@ import { getDb } from "@/server/db/client";
 import { adoptionReadiness, caregiverProfiles, userPrivate, users } from "@/server/db/schema";
 import { WeatherControl } from "./home/weather-control";
 import { ProfileMenu } from "./home/profile-menu";
+import { MobileWorkspaceMenu } from "./home/mobile-workspace-menu";
 import { FooterDialogs } from "./home/footer-dialogs";
 import { WorkspaceLinks } from "./account/workspace-links";
 import { LandingAuthButton, LandingSurface } from "./home/landing-surface";
@@ -31,10 +32,17 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
   const reviewer = userId !== null && ["CREDENTIAL_REVIEWER_IDS", "TRIAGE_REVIEWER_IDS", "OWNERSHIP_REVIEWER_IDS",
     "COUNSELING_REVIEWER_IDS", "CAREGIVER_REVIEWER_IDS", "FINANCE_REVIEWER_IDS"].some((key) =>
     process.env[key]?.split(",").some((id) => id.trim().toLowerCase() === userId));
+  const roles = {
+    caregiver: Boolean(care?.profile || care?.permanent || care?.foster || capabilities.some((capability) => capability === "foster")),
+    veterinarian: credentials.some((credential) => credential.profession === "veterinarian" && credential.status === "verified"),
+    volunteer: capabilities.length > 0,
+    reviewer,
+  };
   return <LandingSurface className={styles.site} authenticated={Boolean(session)}>
     <header className={styles.header}>
       <Link href="/" className={styles.brand} dir="ltr"><span aria-hidden="true">✦</span> CatBuzz</Link>
       <nav aria-label={session ? "حساب و هواشناسی" : "ورود و ثبت‌نام"} className={styles.headerActions}>
+        {userId && <MobileWorkspaceMenu roles={roles} />}
         {session ? <ProfileMenu name={name} username={identity?.username ?? null} avatar={identity?.avatar ?? null} /> : <>
           <LandingAuthButton purpose="sign_in" className={styles.quiet}>ورود</LandingAuthButton>
           <LandingAuthButton purpose="sign_up" className={styles.button}>ثبت‌نام</LandingAuthButton>
@@ -43,10 +51,7 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
       </nav>
     </header>
     {userId && <div className={styles.workspaceBar}>
-      <WorkspaceLinks className={styles.workspaceLinks}
-        caregiver={Boolean(care?.profile || care?.permanent || care?.foster || capabilities.some((capability) => capability === "foster"))}
-        veterinarian={credentials.some((credential) => credential.profession === "veterinarian" && credential.status === "verified")}
-        volunteer={capabilities.length > 0} reviewer={reviewer} />
+      <WorkspaceLinks className={styles.workspaceLinks} {...roles} />
     </div>}
     <div className={styles.siteBody}>{children}</div>
     <footer className={styles.footer}>

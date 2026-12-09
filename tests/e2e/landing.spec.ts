@@ -31,11 +31,11 @@ test("shared site chrome and all footer sections stay available on internal page
   await page.goto("/account");
   await expect(page.getByRole("banner").getByRole("link", { name: "CatBuzz" })).toBeVisible();
   const footer = page.getByRole("contentinfo");
-  if ((page.viewportSize()?.width ?? 0) > 720) {
-    const logo = await footer.getByRole("link", { name: "CatBuzz" }).boundingBox();
-    const navigation = await footer.getByRole("navigation").boundingBox();
-    expect(logo!.x).toBeLessThan(navigation!.x);
-  }
+  const logo = (await footer.getByRole("link", { name: "CatBuzz" }).boundingBox())!;
+  const menu = (await footer.getByRole("navigation").boundingBox())!;
+  expect(logo.y + logo.height).toBeLessThan(menu.y);
+  expect(logo.x + logo.width / 2).toBeCloseTo(menu.x + menu.width / 2, 0);
+  expect((await footer.getByRole("navigation").evaluate((element) => getComputedStyle(element).gridTemplateColumns)).split(" ")).toHaveLength(2);
   for (const title of ["راهنمای شروع", "سؤالات متداول", "همکاری با CatBuzz"]) {
     await footer.getByRole("button", { name: title }).click();
     await expect(page.getByRole("dialog", { name: title })).toBeVisible();
