@@ -58,6 +58,12 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await page.getByRole("button", { name: "تأیید کد", exact: true }).click();
   const profileMenu = page.getByRole("button", { name: "منوی پروفایل" });
   const workspace = page.getByRole("navigation", { name: "فضای کار شما" });
+  await expect(profileMenu).toHaveCSS("height", "48px");
+  const header = page.getByRole("banner");
+  const weather = header.locator("summary");
+  await expect(weather).toHaveCSS("height", "48px");
+  await expect(header.getByRole("link", { name: "CatBuzz" })).toHaveCSS("height", "48px");
+  await expect(weather).toHaveCSS("width", await profileMenu.evaluate((element) => getComputedStyle(element).width));
   await expect(workspace.getByRole("link", { name: "نقشه و پرونده‌ها" })).toBeVisible();
   await expect(workspace.getByRole("link", { name: "مأموریت‌های داوطلبی" })).toHaveCount(0);
   await profileMenu.click();

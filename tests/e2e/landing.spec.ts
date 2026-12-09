@@ -18,11 +18,13 @@ test("landing keeps discovery out of the public home and offers weather and foot
   await page.getByRole("button", { name: "نمایش هوا", exact: true }).click();
   await expect(page.getByRole("status")).toContainText("تهران، صاف");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByRole("link", { name: "تماس با ما" }).click();
-  await expect(page.getByRole("form", { name: "فرم تماس" })).toBeVisible();
-  await page.goto("/");
-  await page.getByRole("link", { name: "دربارهٔ ما" }).click();
-  await expect(page.getByRole("heading", { name: "دربارهٔ ما" })).toBeVisible();
+  await page.getByRole("button", { name: "تماس با ما" }).click();
+  await expect(page.getByRole("dialog", { name: "تماس با ما" }).getByRole("form", { name: "فرم تماس" })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "دربارهٔ ما" }).click();
+  await expect(page.getByRole("dialog", { name: "دربارهٔ ما" })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test("account tools follow verified credentials and caregiver profile", async ({ page }) => {

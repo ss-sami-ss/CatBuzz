@@ -10,6 +10,7 @@ import { adoptionReadiness, caregiverProfiles, userPrivate, users } from "@/serv
 import { localDemoConfig } from "@/server/auth/local-demo";
 import { WeatherControl } from "./home/weather-control";
 import { ProfileMenu } from "./home/profile-menu";
+import { FooterDialogs } from "./home/footer-dialogs";
 import { WorkspaceLinks } from "./account/workspace-links";
 import { LandingAuthButton, LandingSurface } from "./home/landing-surface";
 import styles from "./home/landing.module.css";
@@ -80,14 +81,9 @@ export default async function HomePage() {
       <div className={styles.footerPanel} data-reactive>
         <div className={styles.footerIdentity}>
           <Link href="/" className={styles.brand} dir="ltr"><span aria-hidden="true">✦</span> CatBuzz</Link>
-          <p>جایی برای همکاری همسایه‌ها در مراقبت از گربه‌های محله.</p>
-          {session ? <Link href="/account#edit-profile" className={styles.footerAction}>حساب کاربری <span aria-hidden="true">↖</span></Link> :
-            <LandingAuthButton purpose="sign_up" className={styles.footerAction}>عضویت در CatBuzz <span aria-hidden="true">↖</span></LandingAuthButton>}
+          <p className={styles.footerMessage}>با هم، محله را برای گربه‌ها امن‌تر می‌کنیم.</p>
         </div>
-        <nav aria-label="پیوندهای پایانی" className={styles.footerLinks}>
-          <Link href="/contact"><span><strong>تماس با ما</strong><small>ارسال پیام برای تیم CatBuzz</small></span><span aria-hidden="true">↖</span></Link>
-          <Link href="/about"><span><strong>دربارهٔ ما</strong><small>آشنایی با فعالیت CatBuzz</small></span><span aria-hidden="true">↖</span></Link>
-        </nav>
+        <FooterDialogs email={process.env.CATBUZZ_CONTACT_EMAIL} />
       </div>
     </footer>
   </LandingSurface>;

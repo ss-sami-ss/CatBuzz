@@ -38,7 +38,7 @@
 .workspaceLinks a { flex: 0 0 auto; white-space: nowrap; }
 .workspaceLinks a:is(:hover, :focus-visible), .profilePopup :is(a, button):hover { background: #dceee1; }
 .profileTrigger { border: 1px solid #78918a; background: #f8fbf8; cursor: pointer; }
-.profileUsername { max-inline-size: min(32vw, 11rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profileUsername { min-inline-size: 0; font-size: 1.08rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profilePhoto {
   display: inline-grid;
   place-items: center;
@@ -75,6 +75,18 @@
 .profileHeading h2, .profilePopup p { margin: 0; font-size: 1rem; }
 .brand { display: inline-flex; align-items: center; gap: .45rem; color: #15312b; font-size: clamp(1rem, 3vw, 1.45rem); font-weight: 800; text-decoration: none; white-space: nowrap; }
 .brand span { display: grid; place-items: center; inline-size: 1.65em; block-size: 1.65em; background: #143d34; color: #e9f292; border-radius: .65em; }
+.header :is(.brand, .profileTrigger, .weather summary) {
+  box-sizing: border-box;
+  block-size: 48px;
+  border: 1px solid #78918a;
+  border-radius: 12px;
+  background: #f8fbf8;
+  padding: 0 .55rem;
+}
+.header :is(.profileTrigger, .weather summary) {
+  inline-size: clamp(5rem, 24vw, 7rem);
+  justify-content: center;
+}
 .button, .quiet { display: inline-flex; align-items: center; justify-content: center; min-block-size: 44px; padding: .45rem .85rem; border-radius: 12px; font: inherit; text-decoration: none; cursor: pointer; }
 .button { background: #17483a; color: white; border: 1px solid transparent; font-weight: 700; }
 .button:hover { background: #10392e; }
@@ -122,8 +134,11 @@
 }
 .footerIdentity .brand { color: #f5fff9; font-size: clamp(1.4rem, 4vw, 2.1rem); }
 .footerIdentity .brand span { background: #e0efaa; color: #18392d; }
-.footerIdentity p { max-inline-size: 29rem; line-height: 1.85; color: #deeee4; margin-block: .8rem 1rem; }
-.footerAction, .footerLinks a {
+.footerIdentity .footerMessage { max-inline-size: 29rem; font-size: clamp(1.35rem, 3vw, 2.15rem); font-weight: 750; line-height: 1.55; color: #f5fff9; margin-block: .85rem 0; }
+.footerLinks button {
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -132,19 +147,9 @@
   border-radius: 1rem;
   text-decoration: none;
 }
-.footerAction {
-  display: inline-flex;
-  border: 0;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: inherit;
-  padding: .55rem .9rem;
-  color: #16372b;
-  background: #e4efb5;
-  font-weight: 750;
-}
+
 .footerLinks { display: grid; gap: .7rem; }
-.footerLinks a {
+.footerLinks button {
   padding: .7rem 1rem;
   border: 1px solid #e4f9e55c;
   color: #f5fff9;
@@ -166,14 +171,14 @@
   transition: opacity var(--duration-fast) var(--ease-out);
 }
 .site [data-reactive]:active::before, .site [data-touched]::before { opacity: .85; transition-duration: 60ms; }
-.button, .quiet, .footerAction, .footerLinks a, .features article, .features article > span {
+.button, .quiet, .footerLinks button, .features article, .features article > span {
   transition:
     transform var(--duration-item) var(--ease-out),
     background-color var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out),
     box-shadow var(--duration-item) var(--ease-out);
 }
-.site :is(.button, .quiet, .footerAction, .footerLinks a):active {
+.site :is(.button, .quiet, .footerLinks button):active {
   transform: scale(var(--press-scale));
   transition-duration: var(--duration-press);
 }
@@ -182,8 +187,7 @@
   .features article:hover { transform: translateY(-4px); border-color: #769e8d; box-shadow: 0 17px 33px #254e4033; }
   .features article:hover > span { transform: rotate(-6deg) scale(1.08); }
   .quiet:hover { background: #e5f1e9; border-color: #4f7b69; }
-  .footerLinks a:hover { transform: translateX(-3px); background: #ecfff42a; border-color: #e4efb5; }
-  .footerAction:hover { background: #f2f9cf; }
+  .footerLinks button:hover { transform: translateX(-3px); background: #ecfff42a; border-color: #e4efb5; }
 }
 .info { max-inline-size: 50rem; padding-block: 2rem 4rem; }
 .info p { line-height: 1.85; }
@@ -219,6 +223,6 @@
   .pin, .courier { animation: none; }
   .food { left: 23%; top: 39%; }
   .house { left: 79%; top: 26%; }
-  .site [data-reactive]::before, .site :is(.button, .quiet, .footerAction, .footerLinks a, .features article, .features article > span) { transition: none; }
-  .site :is(.button, .quiet, .footerAction, .footerLinks a, .features article, .features article > span) { transform: none !important; }
+  .site [data-reactive]::before, .site :is(.button, .quiet, .footerLinks button, .features article, .features article > span) { transition: none; }
+  .site :is(.button, .quiet, .footerLinks button, .features article, .features article > span) { transform: none !important; }
 }
