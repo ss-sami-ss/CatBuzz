@@ -61,8 +61,10 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await expect(workspace.getByRole("link", { name: "نقشه و پرونده‌ها" })).toBeVisible();
   await expect(workspace.getByRole("link", { name: "مأموریت‌های داوطلبی" })).toHaveCount(0);
   await profileMenu.click();
-  await page.getByRole("link", { name: "ویرایش پروفایل" }).click();
-  await expect(page).toHaveURL(/\/account#edit-profile$/);
+  await expect(profileMenu).toContainText(username);
+  await page.getByRole("button", { name: "ویرایش پروفایل" }).click();
+  await expect(page.getByRole("dialog", { name: "ویرایش پروفایل" })).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("textbox", { name: /^نام\s*\*?$/ })).toHaveValue("نام آزمایشی");
   await expect(page.getByLabel("نام خانوادگی")).toHaveValue("حساب آزمایشی");
   await expect(page.getByLabel("نام کاربری عمومی")).toHaveValue(username);
@@ -81,6 +83,8 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await expect(page.getByRole("status")).toHaveText("عکس پروفایل ذخیره شد.");
 
   await page.reload();
+  await profileMenu.click();
+  await page.getByRole("button", { name: "ویرایش پروفایل" }).click();
   await expect(page.getByLabel("نام کاربری عمومی")).toHaveValue(`test_${suffix}`);
   await expect(feeding).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "جابه‌جایی" })).toBeChecked();

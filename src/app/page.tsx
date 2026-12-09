@@ -36,7 +36,7 @@ export default async function HomePage() {
     <header className={styles.header}>
       <Link href="/" className={styles.brand} dir="ltr"><span aria-hidden="true">✦</span> CatBuzz</Link>
       <nav aria-label={session ? "حساب و هواشناسی" : "ورود و ثبت‌نام"} className={styles.headerActions}>
-        {session ? <ProfileMenu name={name} avatar={identity?.avatar ?? null} /> : <>
+        {session ? <ProfileMenu name={name} username={identity?.username ?? null} avatar={identity?.avatar ?? null} /> : <>
           <LandingAuthButton purpose="sign_in" className={styles.quiet}>ورود</LandingAuthButton>
           <LandingAuthButton purpose="sign_up" className={styles.button}>ثبت‌نام</LandingAuthButton>
         </>}

@@ -52,7 +52,10 @@ export function WeatherControl() {
 
   return <details className={styles.weather}>
     <summary className={styles.quiet} aria-label={state.value ? `هواشناسی، ${state.value.description}، ${temperature} درجه` : "تنظیم محل هواشناسی"}>
-      <span aria-hidden="true">{state.value?.icon ?? "⛅"}</span>{temperature !== undefined && <bdi>{temperature}°</bdi>}
+      <span aria-hidden="true" className={styles.weatherIcon} data-condition={state.value?.icon ?? "⛅"}>
+        <span className={styles.weatherDisc} /><span className={styles.weatherCloud} />
+        <span className={styles.weatherPrecipitation} />
+      </span>{temperature !== undefined && <bdi>{temperature}°</bdi>}
     </summary>
     <div className={styles.weatherPanel}>
       <button type="button" className={styles.quiet} disabled={state.busy} onClick={gps}>استفاده از موقعیت من</button>

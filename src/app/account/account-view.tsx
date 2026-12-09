@@ -21,8 +21,8 @@ const capabilities: Record<Capability, string> = {
 };
 const capabilityOptions = Object.entries(capabilities) as [Capability, string][];
 
-export function AccountView({ purpose = "sign_in", localDemo = false, inDialog = false, onSessionChange }: {
-  purpose?: "sign_in" | "sign_up"; localDemo?: boolean; inDialog?: boolean; onSessionChange?: () => void;
+export function AccountView({ purpose = "sign_in", localDemo = false, inDialog = false, profileOnly = false, onSessionChange }: {
+  purpose?: "sign_in" | "sign_up"; localDemo?: boolean; inDialog?: boolean; profileOnly?: boolean; onSessionChange?: () => void;
 }) {
   const [{ screen, busy, error, notice }, dispatch] = useReducer(reduceAccount, initialModel);
   const inFlight = useRef(false);
@@ -136,7 +136,7 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
       )}
       {screen.kind === "account" && (
         <>
-          {screen.account.me.status === "active" && <WorkspaceLinks className={styles.workspace}
+          {!profileOnly && screen.account.me.status === "active" && <WorkspaceLinks className={styles.workspace}
             caregiver={screen.account.caregiver || screen.account.capabilities.includes("foster")}
             volunteer={screen.account.capabilities.length > 0}
             veterinarian={screen.account.credentials.some((credential) => credential.status === "verified" && credential.profession === "veterinarian")}
@@ -151,6 +151,7 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
                 lastName: String(data.get("lastName")),
               });
               dispatch({ type: "show", screen: { kind: "account", account: { ...screen.account, me } }, notice: "مشخصات ذخیره شد." });
+              if (profileOnly) onSessionChange?.();
             });
           }}>
             <h2>مشخصات حساب</h2>
@@ -181,6 +182,7 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
             void run(async () => {
               const { capabilities } = await accountApi.updateCapabilities(selected);
               dispatch({ type: "show", screen: { kind: "account", account: { ...screen.account, capabilities } }, notice: "توانمندی‌ها ذخیره شد." });
+              if (profileOnly) onSessionChange?.();
             });
           }}>
             <h2>توانمندی‌های داوطلبانه</h2>
@@ -193,11 +195,11 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
             </fieldset>
             <Button type="submit" disabled={busy}>ذخیرهٔ توانمندی‌ها</Button>
           </form>
-          <Button variant="secondary" disabled={busy} onClick={() => void run(async () => {
+          {!profileOnly && <Button variant="secondary" disabled={busy} onClick={() => void run(async () => {
             await accountApi.logout();
             onSessionChange?.();
             dispatch({ type: "show", screen: { kind: "email" }, notice: "از حساب خارج شدید." });
-          })}>خروج از حساب</Button>
+          })}>خروج از حساب</Button>}
         </>
       )}
     </div>
