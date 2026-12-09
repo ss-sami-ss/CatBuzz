@@ -50,7 +50,7 @@ export function ProfileMenu({ name, username, avatar }: { name: string; username
       </Popover.Positioner>
     </Popover.Portal>
   </Popover.Root>
-    <DetailsSurface centered open={editing} title="ویرایش پروفایل" onOpenChange={(open) => {
+    <DetailsSurface centered hideScrollbar open={editing} title="ویرایش پروفایل" onOpenChange={(open) => {
       setEditing(open);
       if (!open) requestAnimationFrame(() => trigger.current?.focus());
     }}>

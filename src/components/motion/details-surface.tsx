@@ -16,6 +16,7 @@ type DetailsSurfaceProps = {
   description?: string;
   closeLabel?: string;
   centered?: boolean;
+  hideScrollbar?: boolean;
   children: ReactNode;
 };
 
@@ -69,13 +70,13 @@ function MobileSheet({ open, onOpenChange, title, description, closeLabel = "ب�
   );
 }
 
-function DesktopDialog({ open, onOpenChange, title, description, closeLabel = "بستن", children }: DetailsSurfaceProps) {
+function DesktopDialog({ open, onOpenChange, title, description, closeLabel = "بستن", children, hideScrollbar }: DetailsSurfaceProps) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className={styles.dialogBackdrop} />
         <Dialog.Viewport className={styles.dialogViewport}>
-          <Dialog.Popup className={styles.dialog}>
+          <Dialog.Popup className={styles.dialog} data-hide-scrollbar={hideScrollbar || undefined}>
             <div className={styles.header}>
               <Dialog.Title className={styles.title}>{title}</Dialog.Title>
               <Dialog.Close className={styles.close} aria-label={closeLabel}>

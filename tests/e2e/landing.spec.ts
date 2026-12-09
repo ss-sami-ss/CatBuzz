@@ -27,27 +27,22 @@ test("landing keeps discovery out of the public home and offers weather and foot
   await expect(page).toHaveURL(/\/$/);
 });
 
-test("account tools follow verified credentials and caregiver profile", async ({ page }) => {
-  const endpoints = {
-    "me": { id: "test-user", status: "active", version: 0 },
-    "me/capabilities": { capabilities: ["foster"] },
-    "me/credentials": [{ profession: "veterinarian", status: "verified" }],
-    "me/adoption-readiness": { permanent: false, foster: false },
-    "me/caregiver-profile": null,
-  };
-  for (const [path, data] of Object.entries(endpoints)) {
-    await page.route(`**/api/v1/${path}`, (route) => route.fulfill({ json: { data } }));
-  }
+test("shared site chrome and all footer sections stay available on internal pages", async ({ page }) => {
   await page.goto("/account");
-  const workspace = page.getByRole("navigation", { name: "فضای کار شما" });
-  await expect(workspace.getByRole("link", { name: "فضای کار دامپزشک" })).toHaveAttribute("href", "/veterinary#veterinary-queue");
-  await expect(workspace.getByRole("link", { name: "مدیریت نگهداری و واگذاری" })).toBeVisible();
-  await page.route("**/api/v1/me/credentials", (route) => route.fulfill({
-    json: { data: [{ profession: "veterinarian", status: "pending" }] },
-  }));
-  await page.reload();
-  await expect(workspace.getByRole("link", { name: "مدیریت نگهداری و واگذاری" })).toBeVisible();
-  await expect(workspace.getByRole("link", { name: "فضای کار دامپزشک" })).toHaveCount(0);
+  await expect(page.getByRole("banner").getByRole("link", { name: "CatBuzz" })).toBeVisible();
+  const footer = page.getByRole("contentinfo");
+  if ((page.viewportSize()?.width ?? 0) > 720) {
+    const logo = await footer.getByRole("link", { name: "CatBuzz" }).boundingBox();
+    const navigation = await footer.getByRole("navigation").boundingBox();
+    expect(logo!.x).toBeLessThan(navigation!.x);
+  }
+  for (const title of ["راهنمای شروع", "سؤالات متداول", "همکاری با CatBuzz"]) {
+    await footer.getByRole("button", { name: title }).click();
+    await expect(page.getByRole("dialog", { name: title })).toBeVisible();
+    await expect(page).toHaveURL(/\/account$/);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: title })).toHaveCount(0);
+  }
 });
 
 test("landing cards respond to hover or touch and respect reduced motion", async ({ page }, testInfo) => {

@@ -58,6 +58,7 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await page.getByRole("button", { name: "تأیید کد", exact: true }).click();
   const profileMenu = page.getByRole("button", { name: "منوی پروفایل" });
   const workspace = page.getByRole("navigation", { name: "فضای کار شما" });
+  await expect(workspace).toHaveCSS("scrollbar-width", "none");
   await expect(profileMenu).toHaveCSS("height", "48px");
   const header = page.getByRole("banner");
   const weather = header.locator("summary");
@@ -70,6 +71,7 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await expect(profileMenu).toContainText(username);
   await page.getByRole("button", { name: "ویرایش پروفایل" }).click();
   await expect(page.getByRole("dialog", { name: "ویرایش پروفایل" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "ویرایش پروفایل" })).toHaveCSS("scrollbar-width", "none");
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("textbox", { name: /^نام\s*\*?$/ })).toHaveValue("نام آزمایشی");
   await expect(page.getByLabel("نام خانوادگی")).toHaveValue("حساب آزمایشی");

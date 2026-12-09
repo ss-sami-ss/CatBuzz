@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { AppProviders } from "@/components/layout/app-providers";
+import { SiteShell } from "./site-shell";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -19,7 +20,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="fa" dir="rtl">
       <body>
-        <AppProviders>{children}</AppProviders>
+        <AppProviders><SiteShell>{children}</SiteShell></AppProviders>
       </body>
     </html>
   );

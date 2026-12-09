@@ -154,6 +154,8 @@
   transition-duration: var(--duration-modal-out);
 }
 
+.dialog[data-hide-scrollbar] { scrollbar-width: none; }
+
 .dialogBody {
   margin-top: var(--space-4);
 }

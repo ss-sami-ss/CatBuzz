@@ -7,7 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { TextField } from "@/components/ui/text-field";
 import type { Capability } from "@/shared/contracts/users";
 import { accountApi, accountFailure, initialModel, reduceAccount } from "./account-controller";
-import { WorkspaceLinks } from "./workspace-links";
+import { useRouter } from "next/navigation";
 import styles from "./account.module.css";
 
 const capabilities: Record<Capability, string> = {
@@ -21,9 +21,11 @@ const capabilities: Record<Capability, string> = {
 };
 const capabilityOptions = Object.entries(capabilities) as [Capability, string][];
 
-export function AccountView({ purpose = "sign_in", localDemo = false, inDialog = false, profileOnly = false, onSessionChange }: {
-  purpose?: "sign_in" | "sign_up"; localDemo?: boolean; inDialog?: boolean; profileOnly?: boolean; onSessionChange?: () => void;
+export function AccountView({ purpose = "sign_in", inDialog = false, profileOnly = false, onSessionChange }: {
+  purpose?: "sign_in" | "sign_up"; inDialog?: boolean; profileOnly?: boolean; onSessionChange?: () => void;
 }) {
+  const router = useRouter();
+  const refreshSite = onSessionChange ?? (() => router.refresh());
   const [{ screen, busy, error, notice }, dispatch] = useReducer(reduceAccount, initialModel);
   const inFlight = useRef(false);
 
@@ -99,7 +101,7 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
           const data = formData(event);
           void run(async () => {
             await accountApi.passwordSignIn(String(data.get("identifier")), String(data.get("password")));
-            onSessionChange?.();
+            refreshSite();
             await load();
           });
         }}>
@@ -117,7 +119,7 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
           const data = formData(event);
           void run(async () => {
             await accountApi.verify(screen.challenge.challengeId, String(data.get("code")));
-            onSessionChange?.();
+            refreshSite();
             try {
               await load();
             } catch (cause) {
@@ -136,11 +138,6 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
       )}
       {screen.kind === "account" && (
         <>
-          {!profileOnly && screen.account.me.status === "active" && <WorkspaceLinks className={styles.workspace}
-            caregiver={screen.account.caregiver || screen.account.capabilities.includes("foster")}
-            volunteer={screen.account.capabilities.length > 0}
-            veterinarian={screen.account.credentials.some((credential) => credential.status === "verified" && credential.profession === "veterinarian")}
-            reviewer={localDemo && screen.account.me.username === "ali"} />}
           <form id="edit-profile" className={styles.panel} key={screen.account.me.version} aria-busy={busy} onSubmit={(event) => {
             const data = formData(event);
             void run(async () => {
@@ -151,7 +148,7 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
                 lastName: String(data.get("lastName")),
               });
               dispatch({ type: "show", screen: { kind: "account", account: { ...screen.account, me } }, notice: "مشخصات ذخیره شد." });
-              if (profileOnly) onSessionChange?.();
+              refreshSite();
             });
           }}>
             <h2>مشخصات حساب</h2>
@@ -170,7 +167,7 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
             void run(async () => {
               await accountApi.uploadAvatar(file);
               dispatch({ type: "show", screen, notice: "عکس پروفایل ذخیره شد." });
-              onSessionChange?.();
+              refreshSite();
             });
           }}>
             <label className={styles.choice}>عکس پروفایل<input name="avatar" type="file" accept="image/jpeg,image/png,image/webp" required /></label>
@@ -182,7 +179,7 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
             void run(async () => {
               const { capabilities } = await accountApi.updateCapabilities(selected);
               dispatch({ type: "show", screen: { kind: "account", account: { ...screen.account, capabilities } }, notice: "توانمندی‌ها ذخیره شد." });
-              if (profileOnly) onSessionChange?.();
+              refreshSite();
             });
           }}>
             <h2>توانمندی‌های داوطلبانه</h2>
@@ -197,7 +194,7 @@ export function AccountView({ purpose = "sign_in", localDemo = false, inDialog =
           </form>
           {!profileOnly && <Button variant="secondary" disabled={busy} onClick={() => void run(async () => {
             await accountApi.logout();
-            onSessionChange?.();
+            refreshSite();
             dispatch({ type: "show", screen: { kind: "email" }, notice: "از حساب خارج شدید." });
           })}>خروج از حساب</Button>}
         </>

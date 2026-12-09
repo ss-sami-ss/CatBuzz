@@ -2,14 +2,20 @@
 
 import { createContext, useContext, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { DetailsSurface } from "@/components/motion/details-surface";
 import { AccountView } from "../account/account-view";
 
 type Purpose = "sign_in" | "sign_up";
-const AuthPopup = createContext<(purpose: Purpose, trigger: HTMLButtonElement) => void>(() => {});
+const AuthPopup = createContext<{ authenticated: boolean; open: (purpose: Purpose, trigger: HTMLButtonElement) => void }>({
+  authenticated: false, open: () => {},
+});
 
-export function LandingAuthButton({ purpose, className, children }: { purpose: Purpose; className?: string; children: ReactNode }) {
-  const open = useContext(AuthPopup);
+export function LandingAuthButton({ purpose, className, children, accountLabel }: {
+  purpose: Purpose; className?: string; children: ReactNode; accountLabel?: string;
+}) {
+  const { open, authenticated } = useContext(AuthPopup);
+  if (authenticated && accountLabel) return <Link href="/account" className={className}>{accountLabel}</Link>;
   return <button type="button" className={className} aria-haspopup="dialog" data-auth={purpose}
     onClick={(event) => open(purpose, event.currentTarget)}>{children}</button>;
 }
@@ -24,7 +30,9 @@ function pointAtSurface(event: PointerEvent<HTMLDivElement>) {
   return target;
 }
 
-export function LandingSurface({ children, className, localDemo }: { children: ReactNode; className?: string; localDemo: boolean }) {
+export function LandingSurface({ children, className, authenticated }: {
+  children: ReactNode; className?: string; authenticated: boolean;
+}) {
   const touched = useRef<HTMLElement | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const router = useRouter();
@@ -56,10 +64,10 @@ export function LandingSurface({ children, className, localDemo }: { children: R
 
   return <div className={className} onPointerMove={pointAtSurface} onPointerDown={press}
     onPointerUp={release} onPointerCancel={release}>
-    <AuthPopup.Provider value={openAccount}>{children}</AuthPopup.Provider>
+    <AuthPopup.Provider value={{ open: openAccount, authenticated }}>{children}</AuthPopup.Provider>
     <DetailsSurface centered open={purpose !== null} onOpenChange={(open) => { if (!open) closeAccount(); }}
       title={purpose === "sign_up" ? "عضویت در CatBuzz" : "ورود به CatBuzz"}>
-      {purpose && <AccountView key={purpose} purpose={purpose} localDemo={localDemo} inDialog onSessionChange={() => {
+      {purpose && <AccountView key={purpose} purpose={purpose} inDialog onSessionChange={() => {
         closeAccount();
         router.refresh();
       }} />}
