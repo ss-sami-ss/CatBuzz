@@ -5,14 +5,26 @@ import styles from "./landing.module.css";
 
 type Point = { x: number; y: number };
 type Tool = "food" | "house";
-type Cat = Point & { id: number; icon: string; state: "idle" | "food" | "house" };
+type Mood = "happy" | "hungry" | "sad" | "urgent";
+type Cat = Point & { id: number; icon: string; mood: Mood; state: "idle" | Tool };
+const moods = {
+  happy: { icon: "♥", label: "خوشحال" },
+  hungry: { icon: "🐟", label: "گرسنه" },
+  sad: { icon: "💧", label: "ناراحت" },
+  urgent: { icon: "+", label: "اورژانسی" },
+};
 const initialCats: Cat[] = [
-  { id: 1, icon: "🐱", x: 27, y: 24, state: "idle" },
-  { id: 2, icon: "😺", x: 67, y: 29, state: "idle" },
-  { id: 3, icon: "🐈", x: 55, y: 76, state: "idle" },
+  { id: 1, icon: "🐱", mood: "hungry", x: 24, y: 26, state: "idle" },
+  { id: 2, icon: "😺", mood: "happy", x: 66, y: 30, state: "idle" },
+  { id: 3, icon: "🐈", mood: "sad", x: 54, y: 78, state: "idle" },
+  { id: 4, icon: "🐈‍⬛", mood: "urgent", x: 45, y: 37, state: "idle" },
+  { id: 5, icon: "😸", mood: "happy", x: 17, y: 83, state: "idle" },
+  { id: 6, icon: "😿", mood: "sad", x: 81, y: 50, state: "idle" },
 ];
 const initialTools = { food: { x: 27, y: 63 }, house: { x: 84, y: 69 } };
 const labels = { food: "غذا", house: "خانه" };
+const attractionRadius = 19;
+const toolCapacity = 3;
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const bounded = ({ x, y }: Point): Point => ({
   x: Math.min(88, Math.max(12, x)), y: Math.min(84, Math.max(16, y)),
@@ -33,15 +45,26 @@ export function InteractiveMap() {
   }
 
   function attract(tool: Tool, target: Point, fromKeyboard = false) {
-    const closest = cats.filter((cat) => cat.state !== "house")
-      .sort((a, b) => distance(a, target) - distance(b, target))[0];
-    if (!closest || (!fromKeyboard && distance(closest, target) > 25)) return;
+    const nearby = cats
+      .filter((cat) => cat.state !== "house" && (fromKeyboard || distance(cat, target) <= attractionRadius))
+      .sort((a, b) => distance(a, target) - distance(b, target))
+      .slice(0, fromKeyboard ? 1 : toolCapacity);
+    const closest = nearby[0];
+    if (!closest) return;
     const destination = fromKeyboard ? bounded(closest) : target;
     if (fromKeyboard) setTools((previous) => ({ ...previous, [tool]: destination }));
-    setCats((previous) => previous.map((cat) => cat.id === closest.id
-      ? { ...cat, ...(tool === "food" ? bounded({ x: destination.x, y: destination.y + (destination.y < 32 ? 15 : -15) }) : destination), state: tool }
-      : cat));
-    setNotice(tool === "food" ? "یک گربه به غذا رسید." : "یک گربه به خانه رفت.");
+    const mealCenter = Math.min(72, Math.max(28, destination.x));
+    setCats((previous) => previous.map((cat) => {
+      const index = nearby.findIndex(({ id }) => id === cat.id);
+      if (index < 0) return cat;
+      const arrival = tool === "house" ? destination : bounded({
+        x: nearby.length === 1 ? destination.x : mealCenter + 16 * (index - (nearby.length - 1) / 2),
+        y: destination.y + (destination.y < 44 ? 19 : -19),
+      });
+      return { ...cat, ...arrival, state: tool, mood: tool === "food" && cat.mood !== "urgent" ? "happy" : cat.mood };
+    }));
+    const count = nearby.length === 1 ? "یک" : new Intl.NumberFormat("fa").format(nearby.length);
+    setNotice(tool === "food" ? `${count} گربه به غذا رسید.` : `${count} گربه به خانه رفت.`);
   }
 
   function start(event: PointerEvent<HTMLButtonElement>, tool: Tool) {
@@ -94,7 +117,12 @@ export function InteractiveMap() {
       <span className={styles.river} aria-hidden="true" />
       <span className={styles.park} aria-hidden="true" />
       {cats.map((cat) => <span key={cat.id} aria-hidden="true" className={styles.pin}
-        data-cat={cat.id} data-state={cat.state} style={position(cat)}>{cat.icon}</span>)}
+        data-cat={cat.id} data-state={cat.state} style={position(cat)}>
+        {cat.icon}
+        <span key={cat.mood} className={styles.catMood} data-mood={cat.mood} title={moods[cat.mood].label}>
+          {moods[cat.mood].icon}
+        </span>
+      </span>)}
       {(["food", "house"] as const).map((tool) => <button key={tool} type="button" className={styles.courier}
         aria-label={`نزدیک کردن ${labels[tool]} به گربه`} title={`${labels[tool]} را به سمت گربه بکشید`}
         style={position(tools[tool])} data-dragging={dragging === tool || undefined}

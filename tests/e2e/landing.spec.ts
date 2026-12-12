@@ -78,6 +78,10 @@ test("the hero map supports feeding, pointer pursuit and dragging a shelter", as
   const map = page.getByRole("figure", { name: "نقشهٔ تعاملی مراقبت از گربه‌ها" });
   const food = map.getByRole("button", { name: "نزدیک کردن غذا به گربه" });
   const house = map.getByRole("button", { name: "نزدیک کردن خانه به گربه" });
+  await expect(map.locator("[data-cat]")).toHaveCount(6);
+  for (const mood of ["happy", "hungry", "sad", "urgent"]) {
+    await expect(map.locator(`[data-mood="${mood}"]`).first()).toBeVisible();
+  }
   await expect(page.getByText("نقشهٔ نمایشی", { exact: true })).toHaveCount(0);
   await food.focus();
   await page.keyboard.press("Enter");
@@ -102,7 +106,26 @@ test("the hero map supports feeding, pointer pursuit and dragging a shelter", as
     await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 6 });
     await page.mouse.up();
   }
-  await expect(map.locator('[data-state="house"]')).toHaveCount(1);
+  await expect(cat).toHaveAttribute("data-state", "house");
+});
+
+test("both map tools attract nearby groups and leave distant cats alone", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name.startsWith("mobile"), "Mouse dragging is covered on desktop, touch in the map interaction test.");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const map = page.getByRole("figure", { name: "نقشهٔ تعاملی مراقبت از گربه‌ها" });
+  for (const [tool, label] of [["food", "غذا"], ["house", "خانه"]]) {
+    const first = (await map.locator('[data-cat="1"]').boundingBox())!;
+    const second = (await map.locator('[data-cat="4"]').boundingBox())!;
+    const start = (await map.getByRole("button", { name: `نزدیک کردن ${label} به گربه` }).boundingBox())!;
+    await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move((first.x + second.x + first.width) / 2, (first.y + second.y + first.height) / 2);
+    await page.mouse.up();
+    await expect(map.locator(`[data-state="${tool}"]`)).toHaveCount(2);
+    await expect(map.locator('[data-cat="6"]')).toHaveAttribute("data-state", "idle");
+    await map.getByRole("button", { name: "شروع دوبارهٔ نقشه" }).click();
+  }
 });
 
 test("internal pages have centered content and section breadcrumbs", async ({ page }) => {
