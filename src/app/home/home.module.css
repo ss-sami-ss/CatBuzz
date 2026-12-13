@@ -66,9 +66,14 @@
   background: var(--color-surface-muted);
 }
 
+.mapPanel[data-tehran] {
+  --map-height: clamp(24rem, 76svh, 56rem);
+  background: var(--map-land, #e3ebdf);
+}
+
 .map {
   direction: ltr;
-  block-size: clamp(19rem, 55vh, 37rem);
+  block-size: var(--map-height, clamp(19rem, 55vh, 37rem));
   min-inline-size: 0;
 }
 
@@ -159,7 +164,7 @@
 .card:focus-visible, .marker:focus-visible, .searchArea:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 
 @media (min-width: 768px) {
-  .results[data-view="map"] { grid-template-columns: minmax(0, 2fr) minmax(15rem, 1fr); }
+  .results[data-view="map"] { grid-template-columns: minmax(0, 2.5fr) minmax(15rem, 1fr); }
   .results[data-view="list"] { max-inline-size: 46rem; }
 }
 
@@ -326,7 +331,7 @@
 .location p { position: absolute; left: 0; width: min(16rem, 68vw); padding: .55rem; background: white; border-radius: 12px; font-size: .83rem; }
 .myPosition { width: 19px; height: 19px; border-radius: 50%; background: #226ee0; border: 3px solid white; box-shadow: 0 0 0 14px #226ee037; pointer-events: none; }
 .pinInfo {
-  position: absolute; z-index: 5; top: calc(clamp(19rem, 55vh, 37rem) - .75rem);
+  position: absolute; z-index: 5; top: calc(var(--map-height) - .75rem);
   left: 50%; transform: translate(-50%,-100%); width: min(20rem, 92%); max-height: 11rem;
   overflow: auto; overflow-wrap: anywhere; padding: .8rem 1rem; border: 1px solid #acccbd;
   border-radius: 18px; background: #fcfffcfa; box-shadow: 0 6px 22px #0c382f38;

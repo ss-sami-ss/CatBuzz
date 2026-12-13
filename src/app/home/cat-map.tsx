@@ -67,6 +67,7 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
       setWorkerUrl("/map-engine/maplibre-gl-worker.mjs");
       map = new Map({
         container: container.current,
+        ...(tehran ? { attributionControl: false as const } : {}),
         style: tehran ? tehranStyle : homeMapStyle,
         pitch: tehran ? 26 : 0,
         center: savedCamera?.center ?? sampleCenter,

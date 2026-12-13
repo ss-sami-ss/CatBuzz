@@ -1,7 +1,7 @@
 .sky {
   position: absolute;
   inset: 0 0 auto;
-  height: clamp(19rem, 55vh, 37rem);
+  height: var(--map-height);
   overflow: hidden;
   pointer-events: none;
   background: linear-gradient(#89cde84d, transparent 24%);
@@ -49,7 +49,7 @@
 .placeLabels {
   position: absolute;
   inset: 0 0 auto;
-  height: clamp(19rem, 55vh, 37rem);
+  height: var(--map-height);
   overflow: hidden;
   pointer-events: none;
 }
