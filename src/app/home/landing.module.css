@@ -23,7 +23,7 @@
   background: var(--motif-color);
   opacity: .32;
   clip-path: polygon(12% 0, 36% 23%, 64% 23%, 88% 0, 98% 58%, 91% 82%, 76% 97%, 24% 97%, 9% 82%, 2% 58%);
-  animation: motifDrift 8s ease-in-out var(--motif-delay, 0s) infinite;
+  animation: motifDrift 7s cubic-bezier(.37, 0, .63, 1) var(--motif-delay, 0s) infinite;
 }
 .siteMotifs span:nth-child(3n + 2) { clip-path: polygon(36% 7%, 64% 7%, 64% 36%, 93% 36%, 93% 64%, 64% 64%, 64% 93%, 36% 93%, 36% 64%, 7% 64%, 7% 36%, 36% 36%); }
 .siteMotifs span:nth-child(3n) {
@@ -43,7 +43,7 @@
 .siteMotifs span:nth-child(7) { --motif-y: 84%; --motif-color: #dfaa78; }
 .siteMotifs span:nth-child(8) { --motif-y: 87%; --motif-color: #79a4ca; --motif-delay: -1.2s; }
 .siteMotifs span:nth-child(even) { inset-inline: auto calc(var(--gutter) * .15); animation-duration: 10s; }
-@keyframes motifDrift { 0%, 100% { transform: translateY(0) rotate(-12deg); } 50% { transform: translateY(-8px) rotate(-3deg); } }
+@keyframes motifDrift { 0%, 100% { transform: translateY(0) rotate(-12deg); } 50% { transform: translate(2px, -13px) rotate(1deg); } }
 .siteBody { flex: 1; min-inline-size: 0; }
 .breadcrumbs {
   display: flex;

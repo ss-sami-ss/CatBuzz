@@ -307,3 +307,4 @@
   .primaryLink, .secondaryLink, .page .card { transition: none; }
   .primaryLink:active, .secondaryLink:active, .page .card:active { transform: none; }
 }
+.mapPanel[data-tehran] .searchArea { inset-block: calc(clamp(19rem, 55vh, 37rem) - 4rem) auto; }

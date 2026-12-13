@@ -115,3 +115,14 @@ test("live map handles denied location and keeps the most recent manual area", a
     expect(Number(zoomLevels[3])).toBe(Number(zoomLevels[2]) - 1);
   } finally { releaseFirst(); }
 });
+
+test("Tehran overview and veterinary locations", async ({ page }) => {
+  await page.goto("/discover");
+  const list = page.getByRole("combobox", { name: "دامپزشکی‌های تهران" });
+  await expect(list).toBeVisible({ timeout: 18000 });
+  await expect(list.locator("option")).toHaveCount(31);
+  await page.getByRole("button", { name: "نمای تهران" }).click();
+  await list.selectOption({ index: 2 });
+  await expect(page.getByRole("button", { name: "دامپزشکی تهران کلینیک" })).toHaveAttribute("aria-pressed", "true");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});

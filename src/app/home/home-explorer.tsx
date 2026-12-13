@@ -111,7 +111,7 @@ export function HomeExplorer() {
         </div>
       </div>
       <div className={styles.results} data-view={view}>
-        {view === "map" && <CatMap cats={cats} clusters={clusters} selectedId={selectedId} select={select} applyBounds={applyBounds} restoreCamera={restoreCamera} saveCamera={saveCamera} allowLocation={live} />}
+        {view === "map" && <CatMap tehran cats={cats} clusters={clusters} selectedId={selectedId} select={select} applyBounds={applyBounds} restoreCamera={restoreCamera} saveCamera={saveCamera} allowLocation={live} />}
         {live && !current ? <p role="status">در حال دریافت گربه‌های ثبت‌شده…</p>
           : live && current?.items === null ? <div><p role="alert">دریافت اطلاعات نقشه انجام نشد.</p>
             <Button onClick={() => retryMap((value) => value + 1)}>تلاش دوباره</Button></div>

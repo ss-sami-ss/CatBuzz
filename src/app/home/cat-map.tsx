@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Map as LibreMap, Marker as LibreMarker } from "maplibre-gl";
@@ -9,6 +9,9 @@ import type { MapItem } from "./map-data";
 import { homeMapStyle, providerStyle, sampleBounds, sampleCenter } from "./map-style";
 import styles from "./home.module.css";
 
+import { TehranLayer } from "./tehran-layer";
+import { tehranStyle } from "./tehran-style";
+
 type Cluster = Extract<MapItem, { kind: "cluster" }>;
 export type MapCamera = { center: [number, number]; zoom: number; moved: boolean };
 const emptyClusters: Cluster[] = [];
@@ -18,7 +21,8 @@ function readViewport(map: LibreMap): Bounds {
   return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
 }
 
-export function CatMap({ cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, alwaysShowSearch = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+export function CatMap({ tehran = false, cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, alwaysShowSearch = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+  tehran?: boolean;
   cats: Pick<SampleCat, "id" | "center" | "name" | "needs">[];
   clusters?: Cluster[];
   initialBounds?: [[number, number], [number, number]];
@@ -55,12 +59,13 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
       setWorkerUrl("/map-engine/maplibre-gl-worker.mjs");
       map = new Map({
         container: container.current,
-        style: homeMapStyle,
+        style: tehran ? tehranStyle : homeMapStyle,
+        pitch: tehran ? 26 : 0,
         center: savedCamera?.center ?? sampleCenter,
         zoom: savedCamera?.zoom ?? 12,
         bounds: savedCamera ? undefined : initialBounds,
         fitBoundsOptions: { padding: 28, animate: false },
-        minZoom: 10,
+        minZoom: tehran ? 8 : 10,
         maxZoom: 16,
         scrollZoom: false,
         dragRotate: false,
@@ -95,7 +100,7 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
       window.clearTimeout(timeout);
       map?.remove();
     };
-  }, [initialBounds, remember, restoreCamera]);
+  }, [initialBounds, remember, restoreCamera, tehran]);
 
   useEffect(() => {
     if (!engine || error) return;
@@ -169,7 +174,7 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
   }
 
   return (
-    <section aria-label={label} className={styles.mapPanel}>
+    <section aria-label={label} className={styles.mapPanel} data-tehran={tehran || undefined}>
       <div ref={container} className={styles.map} hidden={error} />
       {error ? (
         <p className={styles.mapNotice} role="alert">{fallback}</p>
@@ -177,7 +182,8 @@ export function CatMap({ cats, clusters = emptyClusters, selectedId, select, app
         <p className={styles.mapNotice} role="status">در حال آماده‌سازی نقشه…</p>
       ) : (
         <>
-          {!providerStyle && <span className={styles.mapLabel}>نقشهٔ شماتیک نمونه</span>}
+          {tehran && <TehranLayer {...engine} />}
+          {!tehran && !providerStyle && <span className={styles.mapLabel}>نقشهٔ شماتیک نمونه</span>}
           {(moved || alwaysShowSearch) && <button type="button" className={styles.searchArea} onClick={searchArea}>جست‌وجو در این محدوده</button>}
           {allowLocation && <div>
             <Button variant="secondary" onClick={locate} disabled={location === "loading"}>نمایش محدودهٔ تقریبی من</Button>
