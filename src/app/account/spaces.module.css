@@ -1,0 +1,19 @@
+.group { display:flex; justify-content:center; align-items:center; gap:.5rem; border:0; background:#eff7f1; color:#15312b; border-radius:.65rem; min-height:44px; padding:.45rem .8rem; font:inherit; font-size:.9rem; font-weight:700; cursor:pointer; transition:background-color var(--duration-fast) var(--ease-out); }
+.group:hover {background:#dceee1}
+.group[data-active=true],.group[aria-expanded=true]{background:linear-gradient(140deg,#e0fff4,#bfe8d8);box-shadow:inset 0 0 0 1px #398c706b}
+.group[aria-expanded=true] span {transform:rotate(180deg)}
+.sub {flex-basis:100%; grid-column:1/-1; display:flex; justify-content:center; flex-wrap:wrap; gap:.45rem; padding-top:.5rem; border-top:1px solid #c5ddd3}
+.page { max-width:68rem; margin:auto; padding:clamp(1rem,4vw,3rem); color:#153c33; }
+.page a {color:#126047}
+.grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.85rem;margin-block:1.25rem}
+.tile,.panel { padding:1rem; background:#f4faf5; border:1px solid #b3cfc2; border-radius:1.1rem; text-align:start; overflow-wrap:anywhere; }
+.tile {display:grid;gap:.6rem; font:inherit; color:#184339; cursor:pointer; text-decoration:none; align-content:start; transition:background-color var(--duration-fast) var(--ease-out)}
+.tile:is(:hover,[aria-current],[aria-pressed=true]) {background:#d9f3e5;border-color:#438e73}
+.tile small,.badge {color:#406553;font-size:.87rem}
+.badge {display:table;margin:auto;background:#e2f2df;padding:.4rem .9rem;border-radius:2rem}
+.panel {display:grid;gap:.9rem; margin-block:1rem;}
+.panel label:not(:has(input[type=checkbox])) {display:grid;gap:.3rem}
+.panel input:not([type=checkbox]) {font:inherit; width:100%; min-width:0; padding:.6rem;border:1px solid #91b6a8;border-radius:.7rem;background:white;color:#143a31}
+.panel button,.action {justify-self:start; display:inline-block; padding:.7rem 1.3rem;border-radius:.8rem;background:#154b40;color:white!important;font:inherit;cursor:pointer;border:none;text-decoration:none}
+.panel button:disabled {opacity:.6}
+@media(prefers-reduced-motion:reduce){.group,.tile{transition:none}}

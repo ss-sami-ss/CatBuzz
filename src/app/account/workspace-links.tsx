@@ -2,50 +2,42 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useSyncExternalStore } from "react";
+import { useState } from "react";
+import { spaces, spaceIds, type Space } from "./spaces";
+import styles from "./spaces.module.css";
 
-function subscribeHash(update: () => void) {
-  window.addEventListener("hashchange", update);
-  return () => window.removeEventListener("hashchange", update);
-}
-
-export type WorkspaceRoles = { caregiver: boolean; veterinarian: boolean; volunteer: boolean; reviewer: boolean };
-
-export function WorkspaceLinks({ caregiver, veterinarian, volunteer, reviewer, className, onNavigate }: WorkspaceRoles & {
+export type WorkspaceRoles = { available: readonly Space[]; reviewer: boolean; preview: boolean };
+type Item = [string,string];
+export function WorkspaceLinks({ available, preview, className, onNavigate }: WorkspaceRoles & {
   className?: string; onNavigate?: () => void;
 }) {
-  const links = [
-    ["/discover", "نقشه و پرونده‌ها"],
-    ["/caregivers#adoption-readiness-title", "سرپرستی"],
-    ["/veterinary", "درخواست دامپزشکی"],
-    ...(veterinarian ? [["/veterinary#veterinary-queue", "فضای کار دامپزشک"]] : []),
-    ...(caregiver ? [["/caregivers#own-stays-title", "مدیریت نگهداری و واگذاری"]] : []),
-    ...(volunteer ? [["/missions", "مأموریت‌های داوطلبی"]] : []),
-    ["/calendar", "تقویم"],
-    ["/messages", "پیام‌ها"],
-    ["/community", "جامعه"],
-    ["/groups", "گروه‌ها"],
-    ["/education", "آموزش"],
-    ["/clinics", "کلینیک‌ها"],
-    ["/counseling", "درخواست مشاوره"],
-    ["/account/activity", "سابقهٔ فعالیت"],
-    ...(reviewer ? [["/operations", "پنل عملیات"]] : []),
-  ] as [string, string][];
-  const pathname = usePathname();
-  const hash = useSyncExternalStore(subscribeHash, () => window.location.hash, () => "");
-  const section = pathname.startsWith("/cats/") || pathname === "/cats" ? "/discover" : pathname;
-  const active = links.find(([href]) => href === section + hash)
-    ?? links.find(([href]) => {
-      const [path] = href.split("#");
-      return section === path || section.startsWith(path + "/");
-    });
-  return <nav className={className} aria-label="فضای کار شما">
-    {links.map(([href, label]) => {
-      const current = active?.[0] === href ? "page" : undefined;
-      // Native fragment navigation also emits hashchange on same-page jumps.
-      return href.startsWith(pathname + "#") || (href === pathname && hash)
-        ? <a key={href} href={href === pathname ? "#" : href} aria-current={current} onClick={onNavigate}>{label}</a>
-        : <Link key={href} href={href} aria-current={current} onNavigate={onNavigate}>{label}</Link>;
-    })}
+  const path = usePathname();
+  const [,root,segment,tab] = path.split("/");
+  const current = root==="workspace" && spaceIds.find(id=>segment===id && available.includes(id) || preview && segment==="preview-"+id);
+  const [open,setOpen] = useState("");
+  const close = ()=>{setOpen(""); onNavigate?.();};
+  const groups: [string,Item[]][] = [
+    ["نقشه و پرونده‌ها",[["/discover","نقشه و پرونده‌ها"]]],
+    ["سرپرستی",[["/caregivers","سرپرستی"],["/caregivers#own-stays-title","مدیریت نگهداری و واگذاری"]]],
+    ["خدمات",[["/clinics","کلینیک‌ها"],["/veterinary","درخواست دامپزشکی"],["/counseling","درخواست مشاوره"],["/join","همکاری با CatBuzz"]]],
+    ["جامعه",[["/community","جامعه"],["/groups","گروه‌ها"],["/education","آموزش"]]],
+    ["کارهای من",[["/calendar","تقویم"],["/messages","پیام‌ها"],["/account/activity","سابقهٔ فعالیت"],
+      ...(available.includes("volunteer")?[["/missions","مأموریت‌های داوطلبی"] as Item]:[])]],
+  ];
+  const section = root==="cats"?"/discover":path;
+  const match = groups.find(([,items])=>items.some(([href])=>section===href||section.startsWith(href+"/")));
+  const expanded = groups.find(([label])=>label===open);
+  return <nav className={className} aria-label="فضای کار شما" onKeyDown={e=>{if(e.key==="Escape" && open){e.stopPropagation();setOpen("");}}}>
+    {current ? <>
+      {spaces[current].slice(1).map((label,i)=><Link key={label} href={"/workspace/"+segment+"/"+i}
+        aria-current={Number(tab??0)===i?"page":undefined} onClick={close}>{label}</Link>)}
+      <Link href="/discover" onClick={close}>فضای شخصی</Link>
+    </> : <>
+      <Link href="/discover" aria-current={section==="/discover"?"page":undefined} onClick={close}>نقشه و پرونده‌ها</Link>
+      {groups.slice(1).map(([label])=><button key={label} type="button" className={styles.group} data-active={match?.[0]===label}
+        aria-expanded={open===label} onClick={()=>setOpen(open===label?"":label)}>{label}<span aria-hidden="true">⌄</span></button>)}
+      {expanded && <div className={styles.sub}>{expanded[1].map(([href,label])=>
+        <Link key={href} href={href} onClick={close} aria-current={section===href?"page":undefined}>{label}</Link>)}</div>}
+    </>}
   </nav>;
 }

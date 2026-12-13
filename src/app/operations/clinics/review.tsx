@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useActionState, useState } from "react";
 import type { clinicQueue } from "@/server/clinics/review";
@@ -45,9 +45,10 @@ export function ClinicReview({ rows }: { rows: Awaited<ReturnType<typeof clinicQ
       <ClinicLocation row={row} busy={busy} />
       <label><input type="checkbox" name="checked" /> موقعیت و اطلاعات مرکز را بررسی کردم.</label>
       <label><input type="checkbox" name="consent" /> رضایت مرکز برای انتشار مشخصات، موقعیت و اطلاعات تماس ثبت شده است.</label>
+      {row.applicant && <label><input type="checkbox" name="manager"/> پس از بررسی جداگانهٔ نمایندگی، دسترسی مدیریت همین مرکز را برای متقاضی تأیید می‌کنم. <bdi>{row.applicant}</bdi></label>}
       <Button disabled={busy} type="submit" name="decision" value="verify">{busy ? "در حال ثبت…" : "تأیید و انتشار روی نقشه"}</Button>
       <Button disabled={busy} type="submit" variant="secondary" name="decision" value="reject">رد و حذف از نقشه</Button>
     </form>
-    <small>مراکز پیشنهادی از OpenStreetMap هستند. اطلاعات ناقص را پیش از تأیید تکمیل کنید.</small>
+    <small>مراکز پیشنهادی از ثبت کاربران یا OpenStreetMap هستند. اطلاعات ناقص را پیش از تأیید تکمیل کنید.</small>
   </section>;
 }

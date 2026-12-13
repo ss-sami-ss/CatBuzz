@@ -1,4 +1,4 @@
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, notInArray } from "drizzle-orm";
 import { OpeningHours, type PublicClinic } from "@/shared/contracts/clinics";
 import { Uuid } from "@/shared/contracts/common";
 import type { Db } from "../db/client";
@@ -24,7 +24,7 @@ function publicClinic(row: typeof clinics.$inferSelect): PublicClinic {
 export async function listClinics(db: Db, query: { cursor?: string; limit: number }, secret: string) {
   const pos = query.cursor ? decodeCursor(query.cursor, secret) : undefined;
   if (pos && (pos.sortKey !== "clinics" || !Uuid.safeParse(pos.id).success)) throw new ApiError("INVALID_CURSOR");
-  const rows = await db.select().from(clinics).where(pos ? gt(clinics.id, pos.id) : undefined)
+  const rows = await db.select().from(clinics).where(and(notInArray(clinics.verifiedStatus, ["pending","rejected"]), pos ? gt(clinics.id, pos.id) : undefined))
     .orderBy(asc(clinics.id)).limit(query.limit + 1);
   const items = rows.slice(0, query.limit).map(publicClinic);
   const last = items.at(-1);
@@ -33,7 +33,7 @@ export async function listClinics(db: Db, query: { cursor?: string; limit: numbe
 }
 
 export async function getClinic(db: Db, id: string) {
-  const [row] = await db.select().from(clinics).where(eq(clinics.id, id));
+  const [row] = await db.select().from(clinics).where(and(eq(clinics.id, id), notInArray(clinics.verifiedStatus, ["pending","rejected"])));
   if (!row) throw new ApiError("NOT_FOUND");
   return publicClinic(row);
 }

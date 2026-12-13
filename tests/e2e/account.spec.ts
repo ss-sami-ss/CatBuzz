@@ -141,6 +141,7 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
 
   await page.goto("/");
   if (mobile) await hamburger.click();
+  await workspace.getByRole("button", { name: "کارهای من" }).click();
   await expect(workspace.getByRole("link", { name: "مأموریت‌های داوطلبی" })).toHaveCount(1);
   if (mobile) {
     await workspace.getByRole("link", { name: "تقویم", exact: true }).click();

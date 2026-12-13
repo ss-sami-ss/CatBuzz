@@ -1,0 +1,37 @@
+import {chromium,expect} from "@playwright/test";
+import {createDb} from "../src/server/db/client";
+import {createUserSession,resolveSession,revokeSessions} from "../src/server/auth/auth-service";
+import {spaces,spaceIds} from "../src/app/account/spaces";
+async function run(){
+ const url=process.env.DATABASE_URL!;
+ if(!["localhost","127.0.0.1"].includes(new URL(url).hostname)) throw Error("Only local");
+ const {db,sql}=createDb(url);
+ const browser=await chromium.launch();
+ const deps={db,now:()=>new Date()};
+ const {token}=await createUserSession(db,"00000000-0000-4000-8000-00000000a110",new Date(),"CatBuzz local workspace QA");
+ try{
+ const page=await browser.newPage({baseURL:"http://localhost:3000"});
+ await page.goto("/workspace/preview-admin");
+ await expect(page).toHaveURL(/account/);
+ await page.context().addCookies([{name:"catbuzz_session",value:token,url:"http://localhost:3000"}]);
+ for(const width of [1440,360]){
+ await page.setViewportSize({width,height:800});
+ await page.goto("/join");
+ await page.getByRole("button",{name:/امدادگر/}).click();
+ await expect(page.getByLabel("توانمندی")).toBeVisible();
+ for(const key of spaceIds){
+ await page.getByRole("button",{name:/منوی پروفایل/}).click();
+ await page.getByRole("button",{name:"پیش‌نمایش نقش‌ها"}).click();
+ await page.locator('a[href="/workspace/preview-'+key+'"]').click({timeout:5000});
+ await expect(page.locator("main h1")).toHaveText(spaces[key][0],{timeout:12000});
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ console.log(width,key);
+ }
+ }
+ }finally{
+ const session=await resolveSession(deps,token);
+ if(session) await revokeSessions(deps,session,"current");
+ await browser.close();await sql.end();
+ }
+}
+run().catch(e=>{console.error(e.message.slice(0,650));process.exit(1)});

@@ -115,6 +115,7 @@ export function AccountView({ purpose = "sign_in", inDialog = false, profileOnly
           </div>
         </form>
       )}
+      {screen.kind === "email" && purpose === "sign_up" && <a href="/join">همکاری با CatBuzz</a>}
       {!inDialog && screen.kind === "email" && purpose === "sign_up" && <Link href="/account">ورود به حساب</Link>}
       {screen.kind === "reset" && <form className={styles.panel} aria-busy={busy} onSubmit={(event) => {
         const contact = String(formData(event).get("contact")).trim();

@@ -143,6 +143,8 @@
 }
 .profilePositioner { z-index: 45; }
 .profilePopup {
+  max-block-size: 80dvh;
+  overflow-y:auto;
   display: grid;
   gap: .35rem;
   inline-size: min(15rem, calc(100vw - 24px));
@@ -375,3 +377,12 @@
   .site [data-reactive]::before, .site :is(.button, .quiet, .footerLinks button, .features article, .features article > span) { transition: none; }
   .site :is(.button, .quiet, .footerLinks button, .features article, .features article > span) { transform: none !important; }
 }
+
+.shortcuts, .shortcuts a { display:flex; align-items:center; justify-content:center; }
+.shortcuts a { width:42px; height:44px; color:#145042; border-radius:12px; }
+.shortcuts a:hover { background:#d6ecdf; }
+.shortcuts svg { width:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.roleGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.6rem; margin-block:1rem; }
+.roleGrid a { display:flex; align-items:center; gap:.5rem; background:#f2faf5; border:1px solid #adcabe; border-radius:14px; padding:.85rem; color:#164a3e; text-decoration:none; }
+.roleGrid a:is(:hover,[aria-current]) { background:#cef1df; border-color:#338262; }
+@media(max-width:620px){.shortcuts{display:none}}
