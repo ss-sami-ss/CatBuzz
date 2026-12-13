@@ -25,6 +25,15 @@ const proposals = candidates.map(candidate => {
   return { ...candidate, id, version: -1, address: "", services: [] as string[], status: "pending" as const };
 });
 
+export async function localClinicPreview(db: Db) {
+  if (process.env.NODE_ENV !== "development") return [];
+  const rows = await db.select({ id: clinics.id }).from(clinics);
+  const decided = new Set(rows.map(row => row.id));
+  return proposals.filter(row => !decided.has(row.id)).map(({ id, name, lng, lat }) => ({
+    id, name, lng, lat, preview: true, address: "", services: [],
+  }));
+}
+
 export async function clinicQueue(db: Db, actor: string) {
   if (!canReviewClinics(actor)) throw new Error("FORBIDDEN");
   const rows = await db.select().from(clinics);

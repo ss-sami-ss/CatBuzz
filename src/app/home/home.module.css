@@ -67,7 +67,7 @@
 }
 
 .mapPanel[data-tehran] {
-  --map-height: clamp(24rem, 76svh, 56rem);
+  --map-height: clamp(26rem, 82svh, 62rem);
   background: var(--map-land, #e3ebdf);
 }
 
@@ -164,7 +164,7 @@
 .card:focus-visible, .marker:focus-visible, .searchArea:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 
 @media (min-width: 768px) {
-  .results[data-view="map"] { grid-template-columns: minmax(0, 2.5fr) minmax(15rem, 1fr); }
+  .results[data-view="map"] { grid-template-columns: minmax(0, 2.9fr) minmax(14rem, 1fr); }
   .results[data-view="list"] { max-inline-size: 46rem; }
 }
 
@@ -174,7 +174,7 @@
   --mint: #bdf2da;
   --glass: rgb(255 255 255 / 75%);
   --glass-edge: rgb(31 72 64 / 13%);
-  max-inline-size: 82rem;
+  max-inline-size: 88rem;
   color: var(--ink);
   padding-block: 1rem 3rem;
   min-block-size: 100vh;
@@ -330,12 +330,94 @@
 }
 .location p { position: absolute; left: 0; width: min(16rem, 68vw); padding: .55rem; background: white; border-radius: 12px; font-size: .83rem; }
 .myPosition { width: 19px; height: 19px; border-radius: 50%; background: #226ee0; border: 3px solid white; box-shadow: 0 0 0 14px #226ee037; pointer-events: none; }
-.pinInfo {
-  position: absolute; z-index: 5; top: calc(var(--map-height) - .75rem);
-  left: 50%; transform: translate(-50%,-100%); width: min(20rem, 92%); max-height: 11rem;
-  overflow: auto; overflow-wrap: anywhere; padding: .8rem 1rem; border: 1px solid #acccbd;
-  border-radius: 18px; background: #fcfffcfa; box-shadow: 0 6px 22px #0c382f38;
-  color: #153e35; font-size: .93rem;
+
+.mapPanel .marker[data-point="cat"] {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #1c352e;
+  border-radius: 12px;
+  filter: drop-shadow(0 2px 3px #152f2c45);
 }
-.pinInfo button { float: left; margin-inline: .35rem; font-size: 1.2rem; }
-.pinInfo p { margin: .3rem 0 0; }
+.mapPanel .marker[data-point="cat"][hidden] { display: none; }
+.face {
+  display: block;
+  width: 50px;
+  aspect-ratio: 56 / 48;
+  background: var(--cat-color, #ffba65) url(/cat-face.svg) center/contain no-repeat;
+  mask: url(/cat-pin.svg) center/contain no-repeat;
+}
+.caption {
+  max-width: 6.5rem;
+  padding: 0 .5rem;
+  margin-top: -3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 10px;
+  background: var(--cat-color);
+  font: 800 .77rem/1.6 var(--font-sans);
+}
+.marker[data-point="cat"][aria-pressed="true"] .caption { background: #174c41; color: white; }
+.marker[data-point="cat"][data-urgent="true"]::after {
+  content: "!";
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  width: 18px;
+  height: 18px;
+  background: #b42839;
+  border: 1px solid white;
+  color: white;
+  font: bold 14px/18px sans-serif;
+  border-radius: 50%;
+}
+.location p { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin: .5rem 0; box-shadow: 0 4px 16px #153e3526; }
+.location p button, .pinInfo button {
+  background: #e5f1eb;
+  color: #174c41;
+  border-radius: 50%;
+  box-shadow: none;
+  flex-shrink: 0;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+.pinInfo {
+  position: absolute;
+  z-index: 6;
+  top: calc(var(--map-height) / 2);
+  left: 50%;
+  transform: translate(-50%,-50%);
+  width: min(15rem, 90%);
+  min-height: min(15rem, calc(var(--map-height) - 2rem));
+  max-height: calc(var(--map-height) - 2rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: .45rem;
+  padding: 2.6rem 1.2rem 1.3rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid #bbd8ca;
+  border-radius: 24px;
+  background: linear-gradient(155deg,#f0fbf5,#fff 65%);
+  box-shadow: 0 16px 46px #0c382f40, 0 3px 8px #0c382f1a;
+  color: #153e35;
+  text-align: center;
+  font-size: .9rem;
+}
+.pinInfo button { position: absolute; top: .65rem; left: .65rem; }
+.pinInfo button:hover, .location p button:hover { background: #d1e7dc; }
+.pinInfo .face { width: 62px; flex-shrink: 0; }
+.clinicIcon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px; background: #174c41; color: white; font-size: 1.6rem; }
+.pinInfo strong { font-size: 1.1rem; }
+.pinInfo small { color: #81500a; }
+.pinInfo p { margin: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .pinInfo { animation: showPin .16s ease-out; }
+}
+@keyframes showPin { from { opacity: 0; transform: translate(-50%,-47%) scale(.97); } }

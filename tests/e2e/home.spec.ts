@@ -33,6 +33,14 @@ test("map and list share selection and use the visible bounds", async ({ page })
   const popup = map.getByRole("dialog", { name: "اطلاعات نشان" });
   await expect(popup).toContainText("برفی");
   await expect(popup).toContainText("درمان");
+  const rect = (await popup.boundingBox())!;
+  const canvas = (await map.locator(".maplibregl-map").boundingBox())!;
+  expect(Math.abs(rect.width - rect.height)).toBeLessThan(2);
+  expect(rect.y + rect.height / 2).toBeCloseTo(canvas.y + canvas.height / 2, 0);
+  expect(rect.x + rect.width / 2).toBeCloseTo(canvas.x + canvas.width / 2, 0);
+  const colors = await map.locator('[data-point="cat"]').evaluateAll(pins =>
+    pins.map(pin => getComputedStyle(pin).getPropertyValue("--cat-color")));
+  expect(new Set(colors).size).toBe(3);
   await popup.getByRole("button").click();
   await expect(popup).toHaveCount(0);
   await expect(results.getByRole("button", { name: /برفی/ })).toHaveAttribute("aria-pressed", "true");
@@ -94,6 +102,10 @@ test("live map handles denied location and keeps the most recent manual area", a
     const map = page.getByRole("region", { name: "نقشهٔ گربه‌ها" });
     await map.getByRole("button", { name: "نمایش محدودهٔ تقریبی من" }).click({ timeout: 18000 });
     await expect(map.getByText(/موقعیت در دسترس نیست/)).toBeVisible();
+    await expect(map.getByText(/موقعیت در دسترس نیست/)).toHaveCount(0, { timeout: 8000 });
+    await map.getByRole("button", { name: "نمایش محدودهٔ تقریبی من" }).click();
+    await map.getByRole("button", { name: "بستن پیام موقعیت" }).click();
+    await expect(map.getByText(/موقعیت در دسترس نیست/)).toHaveCount(0);
     await map.getByRole("button", { name: "کوچک‌نمایی", exact: true }).click();
     await expect(map.getByRole("button", { name: "جست‌وجو در این محدوده" })).toHaveCount(0);
     const results = page.getByRole("region", { name: "گربه‌های این محدوده" });

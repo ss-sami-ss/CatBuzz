@@ -12,4 +12,4 @@ export const PublicClinic = z.object({
 }).meta({ id: "PublicClinic" });
 export type PublicClinic = z.output<typeof PublicClinic>;
 
-export type MapClinic = Pick<PublicClinic, "id" | "name" | "services"> & { address: string; lng: number; lat: number };
+export type MapClinic = Pick<PublicClinic, "id" | "name" | "services"> & { address: string; lng: number; lat: number; preview?: boolean };

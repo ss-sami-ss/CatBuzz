@@ -34,6 +34,22 @@ export function paintScene(map: LibreMap, simple: boolean, season: number) {
   }
 }
 
+// Prefer unused colors, then reuse the color whose nearest pin is farthest away.
+export function catColors(cats: { center: [number, number] }[]) {
+  const palette = ["#ffba65", "#87d5ff", "#ec9fcd", "#95e0ad", "#c6adff", "#ffe170", "#ff9286"];
+  const assigned: string[] = [];
+  for (const { center: [x, y] } of cats) {
+    const distance = palette.map(() => Infinity);
+    assigned.forEach((color, i) => {
+      const [lng, lat] = cats[i]!.center;
+      const slot = palette.indexOf(color);
+      distance[slot] = Math.min(distance[slot]!, ((x - lng) * .81) ** 2 + (y - lat) ** 2);
+    });
+    assigned.push(palette[distance.indexOf(Math.max(...distance))]!);
+  }
+  return assigned;
+}
+
 // Stable random priority for the lifetime of the map. Work in screen space so
 // nearby points share a slot even when the map is tilted.
 export function arrangePins(map: LibreMap, ranks: WeakMap<HTMLElement, number>) {

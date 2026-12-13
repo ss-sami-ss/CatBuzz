@@ -58,11 +58,11 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
     paintScene(map, simple, activeSeason);
   }, [map, simple, activeSeason]);
   useEffect(() => {
-    const pins = vets.map(({ id, name, lng, lat }) => {
+    const pins = vets.map(({ id, name, lng, lat, preview }) => {
       const pin = document.createElement("button");
       pin.type = "button";
       Object.assign(pin.dataset, { point: "vet", lng, lat });
-      pin.title = name;
+      pin.title = preview ? name + " · تأییدنشده" : name;
       pin.setAttribute("aria-label", name);
       pin.className = styles.vet!;
       pin.textContent = "✚";
@@ -124,9 +124,10 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
         map.fitBounds([[51.21, 35.61], [51.55, 35.83]], { padding: 36, duration: 700, linear: true });
       }}>نمای تهران</button>
       <select aria-label="دامپزشکی‌های تهران" value={selected} onChange={e => select(e.target.value)}>
-        <option value="">{!locations ? "خطا در دریافت دامپزشکی‌ها" : vets.length ? "دامپزشکی‌های تأییدشده" : "بدون مرکز مجاز برای نمایش"}</option>
-        {vets.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+        <option value="">{!locations ? "خطا در دریافت دامپزشکی‌ها" : vets.length ? vets.length.toLocaleString("fa-IR") + " دامپزشکی" : "بدون مرکز مجاز برای نمایش"}</option>
+        {vets.map(v => <option key={v.id} value={v.id}>{v.name}{v.preview ? " · تأییدنشده" : ""}</option>)}
       </select>
+      {vets.some(v => v.preview) && <small>نمای آزمایشی شامل مراکز تأییدنشده است.</small>}
       <small>موقعیت‌ها از <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></small>
     </div>
   </>;

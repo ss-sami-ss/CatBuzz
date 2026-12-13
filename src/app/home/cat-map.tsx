@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Map as LibreMap, Marker as LibreMarker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { MapClinic } from "@/shared/contracts/clinics";
@@ -13,6 +13,7 @@ import styles from "./home.module.css";
 
 import { TehranLayer } from "./tehran-layer";
 import { tehranStyle } from "./tehran-style";
+import { catColors } from "./tehran-scene";
 
 type Cluster = Extract<MapItem, { kind: "cluster" }>;
 export type MapCamera = { center: [number, number]; zoom: number; moved: boolean };
@@ -49,6 +50,7 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
   const [error, setError] = useState(false);
   const [moved, setMoved] = useState(false);
   const [location, setLocation] = useState<"idle" | "loading" | "unavailable">("idle");
+  const colors = useMemo(() => tehran ? catColors(cats) : [], [tehran, cats]);
   const markers = useRef<LibreMarker[]>([]);
   const remember = useCallback((map: LibreMap, hasMoved: boolean) => {
     saveCamera?.({
@@ -114,7 +116,7 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
 
   useEffect(() => {
     if (!engine || error) return;
-    markers.current = cats.map((cat) => {
+    markers.current = cats.map((cat, index) => {
       const name = cat.name ?? "بی‌نام";
       const urgent = cat.needs.includes("urgent");
       const button = document.createElement("button");
@@ -123,7 +125,16 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
       button.dataset.catId = cat.id;
       if (tehran) Object.assign(button.dataset, { point: "cat", lng: cat.center[0], lat: cat.center[1] });
       button.dataset.urgent = String(urgent);
-      button.textContent = urgent ? "فوری" : name;
+      if (tehran) {
+        button.style.setProperty("--cat-color", colors[index]!);
+        const face = document.createElement("span");
+        face.className = styles.face!;
+        const caption = document.createElement("span");
+        caption.className = styles.caption!;
+        caption.textContent = name;
+        button.title = urgent ? name + " · فوری" : name;
+        button.append(face, caption);
+      } else button.textContent = urgent ? "فوری" : name;
       button.setAttribute("aria-label", urgent ? name + "، فوری" : name);
       button.setAttribute("aria-pressed", "false");
       button.addEventListener("click", event => {
@@ -138,7 +149,7 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
       for (const marker of markers.current) marker.remove();
       markers.current = [];
     };
-  }, [cats, engine, error, select, tehran]);
+  }, [cats, colors, engine, error, select, tehran]);
 
   useEffect(() => {
     if (!engine || error) return;
@@ -199,6 +210,12 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
     remember(engine.map, false);
   }
 
+  useEffect(() => {
+    if (location !== "unavailable") return;
+    const timer = window.setTimeout(() => setLocation("idle"), 4500);
+    return () => window.clearTimeout(timer);
+  }, [location]);
+
   function locate() {
     if (!engine || !navigator.geolocation) {
       setLocation("unavailable");
@@ -228,8 +245,13 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
           {tehran && slot && <TehranLayer {...engine} slot={slot} vets={vets ?? null}
             selected={vet?.id ?? ""} select={chooseVet} />}
           {tehran && (cat || vet) && <aside role="dialog" aria-label="اطلاعات نشان" className={styles.pinInfo}>
-            <button type="button" aria-label="بستن اطلاعات نشان" onClick={() => setDetail(null)}>×</button>
+            <button type="button" aria-label="بستن اطلاعات نشان" onClick={() => setDetail(null)}>
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20"><path d="M4 4L16 16M4 16L16 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+            </button>
+            {cat ? <span aria-hidden="true" className={styles.face} style={{ backgroundColor: colors[cats.indexOf(cat)] }} />
+              : <span className={styles.clinicIcon} aria-hidden="true">✚</span>}
             <strong>{vet?.name ?? cat?.name ?? "گربهٔ بی‌نام"}</strong>
+            {vet?.preview && <small>نمای آزمایشی · تأییدنشده</small>}
             {vet ? <><p>نشانی‌ — {vet.address || "ثبت نشده"}</p>
               <p>خدمات — {vet.services.map(serviceName).join("، ") || "ثبت نشده"}</p></>
               : <p>نیازها — {cat?.needs.map(need => needLabels[need]).join("، ") || "ثبت نشده"}</p>}
@@ -243,7 +265,9 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
               </svg>
             </button>
             {location === "loading" && <p role="status">در حال بررسی موقعیت…</p>}
-            {location === "unavailable" && <p role="status">موقعیت در دسترس نیست. محدوده را روی نقشه انتخاب کنید یا از فهرست استفاده کنید.</p>}
+            {location === "unavailable" && <p role="status">موقعیت در دسترس نیست.
+              <button type="button" aria-label="بستن پیام موقعیت" onClick={() => setLocation("idle")}>×</button>
+            </p>}
           </div>}
         </>
       )}
