@@ -19,7 +19,7 @@ export function WorkspaceLinks({ available, preview, className, onNavigate }: Wo
   const groups: [string,Item[]][] = [
     ["نقشه و پرونده‌ها",[["/discover","نقشه و پرونده‌ها"]]],
     ["سرپرستی",[["/caregivers","سرپرستی"],["/caregivers#own-stays-title","مدیریت نگهداری و واگذاری"]]],
-    ["خدمات",[["/clinics","کلینیک‌ها"],["/veterinary","درخواست دامپزشکی"],["/counseling","درخواست مشاوره"],["/join","همکاری با CatBuzz"]]],
+    ["خدمات",[["/clinics","کلینیک‌ها"],["/veterinary","ویزیت آنلاین"],["/veterinary?visit=local","درخواست ویزیت حضوری"],["/counseling","درخواست مشاوره"],["/join","همکاری با CatBuzz"]]],
     ["جامعه",[["/community","جامعه"],["/groups","گروه‌ها"],["/education","آموزش"]]],
     ["کارهای من",[["/calendar","تقویم"],["/messages","پیام‌ها"],["/account/activity","سابقهٔ فعالیت"],
       ...(available.includes("volunteer")?[["/missions","مأموریت‌های داوطلبی"] as Item]:[])]],

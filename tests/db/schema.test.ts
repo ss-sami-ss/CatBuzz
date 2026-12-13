@@ -2078,6 +2078,32 @@ describe("T28 caregiver requests and capacity", () => {
 });
 
 describe("T39 veterinary offers", () => {
+  it.each(["home","neighborhood"])("shares a %s visit point only with the selected volunteer during a visit", async (place)=>{
+    const requester = await newUser("ask_"+place);
+    const vet = await newUser("vet_"+place);
+    const now = new Date();
+    await db.insert(s.professionalCredentials).values({userId:vet, profession:"veterinarian", status:"verified", verifiedBy:requester, verifiedAt:now});
+    const asUser=(userId:string)=>createVeterinaryHandlers(()=>db,async()=>({userId,sessionId:userId,status:"active"}),()=>now);
+    const get=()=>new Request("http://localhost/veterinary");
+    const post=(body:object)=>new Request(get(),{method:"POST",body:JSON.stringify(body)});
+    const visit={place,area:"Sample district",window:"Tomorrow afternoon",meetingPoint:"Private point 123"};
+    const input={subject:"Visit",description:"Private detail",visit};
+    expect((await asUser(requester).create(post({...input,visit:{...visit,meetingPoint:""}}))).status).toBe(422);
+    const {data:row}=await (await asUser(requester).create(post(input))).json();
+    const context={params:Promise.resolve({id:row.id})};
+    const {data:queue}=await (await asUser(vet).queue(get())).json();
+    expect(queue).toContainEqual(expect.objectContaining({id:row.id,place,area:visit.area,window:visit.window}));
+    expect(JSON.stringify(queue)).not.toContain(visit.meetingPoint);
+    expect((await asUser(vet).detail(get(),context)).status).toBe(404);
+    const message="Available at 3pm";
+    expect((await asUser(vet).offer(post({message}),context)).status).toBe(422);
+    const {data:offer}=await (await asUser(vet).offer(post({message,volunteer:true}),context)).json();
+    expect((await asUser(requester).accept(post({offerId:offer.id,version:0}),context)).status).toBe(200);
+    const read=async()=> (await (await asUser(vet).detail(get(),context)).json()).data;
+    expect(await read()).toMatchObject({meetingPoint:visit.meetingPoint,acceptedMessage:message});
+    expect((await asUser(vet).recordResult(post({note:"Completed",version:1}),context)).status).toBe(201);
+    expect((await read()).meetingPoint).toBeNull();
+  });
   it("limits the queue to verified veterinarians and atomically accepts one offer", async () => {
     const requester = await newUser("sample_vet_requester");
     const first = await newUser("sample_vet_offer_first");

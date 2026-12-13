@@ -1,14 +1,20 @@
 "use client";
 
-import { useEffect, useReducer, type FormEvent } from "react";
+import Link from "next/link";
+import visits from "./visits.module.css";
+import { useEffect, useReducer, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { uploadPhoto, validatePhotos } from "../cats/new/cat-data";
 import { api, message, value, write } from "../caregivers/data";
 import { dateFormat } from "../cats/labels";
 import styles from "../cats/cats.module.css";
 
-type Summary = { id: string; subject: string };
+type Summary = { id: string; subject: string; place?: "home" | "neighborhood" | null; area?: string; window?: string };
+function visitLabel(row: Summary) {
+  return row.place === "home" ? "ویزیت در منزل" : row.place ? "ویزیت در محله" : "ویزیت آنلاین";
+}
 type Detail = Summary & {
+  meetingPoint: string | null; acceptedMessage?: string;
   description: string; version: number; catId: string | null; acceptedVeterinarianId: string | null;
   role: "requester" | "veterinarian"; attachmentUrls: string[];
   offers: { id: string; message: string; veterinarianName: string | null }[];
@@ -36,7 +42,9 @@ function reduce(state: State, intent: Intent): State {
 
 const endpoint = "veterinary-requests";
 
-export function VeterinaryView({ canOffer }: { canOffer: boolean }) {
+export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: boolean }) {
+  const [place,setPlace]=useState("neighborhood");
+  const [onlyLocal,setOnlyLocal]=useState(false);
   const [state, dispatch] = useReducer(reduce, { selected: null, data: null, revision: 0, busy: false, error: "", notice: "" });
   const { selected, revision } = state;
   useEffect(() => {
@@ -79,13 +87,19 @@ export function VeterinaryView({ canOffer }: { canOffer: boolean }) {
       const mediaIds = [];
       for (const file of files) mediaIds.push(await uploadPhoto(file));
       return api<{ id: string }>(endpoint, write("POST", {
+        visit: local ? { place, area:value(fields,"area"), window:value(fields,"window"), meetingPoint:value(fields,"meetingPoint") } : undefined,
         subject: value(fields, "subject"), description: value(fields, "description"), mediaIds,
       }));
-    }, "درخواست ثبت شد.");
+    }, local ? "درخواست حضوری ثبت شد. پس از دریافت پیشنهاد، پزشک را انتخاب کنید." : "درخواست ثبت شد.");
   }
   const { data } = state;
   const detail = data?.detail;
+  const queue = data?.queue.filter(row=>!onlyLocal || row.place) ?? [];
   return <>
+    <nav className={visits.switcher} aria-label="شیوه ویزیت">
+      <Link href="/veterinary" aria-current={!local?"page":undefined}>ویزیت آنلاین</Link>
+      <Link href="/veterinary?visit=local" aria-current={local?"page":undefined}>درخواست ویزیت حضوری</Link>
+    </nav>
     {state.notice && <p role="status">{state.notice}</p>}
     {state.error && <p role="alert">{state.error}</p>}
     {!data && !state.error && <p role="status">در حال دریافت درخواست‌ها…</p>}
@@ -93,36 +107,59 @@ export function VeterinaryView({ canOffer }: { canOffer: boolean }) {
     {state.error && !data && selected && <Button variant="secondary" onClick={() => dispatch({ type: "choose", id: null })}>بازگشت به فهرست</Button>}
     {data && <>
       <form className={styles.form} aria-label="ثبت درخواست دامپزشکی" onSubmit={create}>
+        {local && <fieldset className={visits.fields}>
+          <legend>دامپزشک کجا بیاید؟</legend>
+          <div className={visits.switcher}>
+            <button type="button" aria-pressed={place==="neighborhood"} onClick={()=>setPlace("neighborhood")}>در محله</button>
+            <button type="button" aria-pressed={place==="home"} onClick={()=>setPlace("home")}>در منزل</button>
+          </div>
+          <p>دامپزشکان تأییدشده عنوان، محدوده و زمان پیشنهادی را می‌بینند و داوطلبانه اعلام آمادگی می‌کنند. برای قطعی شدن ویزیت، پیشنهاد پزشک را بپذیرید.</p>
+          <label>شهر و محله<input name="area" required minLength={2} maxLength={80} placeholder="مثلاً تهران، یوسف‌آباد" /></label>
+          <label>روز و بازهٔ زمانی پیشنهادی<input name="window" required minLength={3} maxLength={100} placeholder="مثلاً ۲۵ آذر، ساعت ۱۶ تا ۱۸" /></label>
+          <label key={place}>{place==="home"?"نشانی دقیق منزل":"نقطهٔ دقیق قرار در محله"}
+            <textarea name="meetingPoint" required minLength={5} maxLength={350} aria-describedby="private-point" />
+          </label>
+          <small id="private-point">نشانی دقیق فقط برای شما و پزشک منتخب در طول ویزیت قابل مشاهده است. آدرس یا شماره تماس را در عنوان، محله و زمان ننویسید.</small>
+        </fieldset>}
         <label>عنوان درخواست برای صف پزشکان <input name="subject" required minLength={2} maxLength={100} /></label>
         <label>شرح خصوصی <textarea name="description" required minLength={2} maxLength={2000} /></label>
         <label>عکس خصوصی (حداکثر ۴) <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
-        <Button type="submit" disabled={state.busy}>ثبت درخواست</Button>
+        <Button type="submit" disabled={state.busy}>{local?"ثبت درخواست ویزیت حضوری":"ثبت درخواست"}</Button>
       </form>
       <section aria-labelledby="my-veterinary">
         <h2 id="my-veterinary">درخواست‌های من</h2>
         {!data.mine.length ? <p>درخواستی ثبت نشده است.</p> : <ul>{data.mine.map((row) => <li key={row.id}>
-          <Button variant="secondary" disabled={state.busy} onClick={() => dispatch({ type: "choose", id: row.id })}>{row.subject}</Button>
+          <Button variant="secondary" disabled={state.busy} onClick={() => dispatch({ type: "choose", id: row.id })}>{visitLabel(row)} · {row.subject}</Button>
         </li>)}</ul>}
       </section>
       {canOffer && <section aria-labelledby="veterinary-queue">
         <h2 id="veterinary-queue">صف درخواست‌های باز</h2>
-        {!data.queue.length ? <p>درخواست بازی وجود ندارد.</p> : <ul className={styles.fundingList}>{data.queue.map((row) => <li key={row.id}>
+        <label><input type="checkbox" checked={onlyLocal} onChange={e=>setOnlyLocal(e.target.checked)} /> فقط ویزیت‌های حضوری</label>
+        {!queue.length ? <p>درخواست بازی وجود ندارد.</p> : <ul className={styles.fundingList}>{queue.map((row) => <li key={row.id}>
           <form className={styles.form} onSubmit={(event) => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
             void mutate(async () => {
-              await api(`${endpoint}/${row.id}/offers`, write("POST", { message: value(fields, "message") }));
+              await api(`${endpoint}/${row.id}/offers`, write("POST", { message: value(fields, "message"), volunteer: row.place ? true : undefined }));
               return {};
             }, "پیشنهاد ثبت شد.");
           }}>
             <h3>{row.subject}</h3>
-            <label>متن پیشنهاد <textarea name="message" required minLength={2} maxLength={600} /></label>
-            <Button type="submit" disabled={state.busy}>ارسال پیشنهاد</Button>
+            <strong>{visitLabel(row)}</strong>
+            {row.place && <p>{row.area} · {row.window}</p>}
+            <label>{row.place?"پیشنهاد و زمان دقیق حضور":"متن پیشنهاد"} <textarea name="message" required minLength={2} maxLength={600} /></label>
+            <Button type="submit" disabled={state.busy}>{row.place?"برای ویزیت حضوری داوطلب می‌شوم":"ارسال پیشنهاد"}</Button>
           </form>
         </li>)}</ul>}
       </section>}
       {detail && <section aria-labelledby="veterinary-detail" className={styles.card}>
         <h2 id="veterinary-detail">{detail.subject}</h2>
+        <strong>{visitLabel(detail)}</strong>
+        {detail.place && <div className={visits.summary}>
+          <p>{detail.area} · {detail.window}</p>
+          {detail.meetingPoint && <p>محل قرار • {detail.meetingPoint}</p>}
+          {detail.acceptedVeterinarianId && <p>پیشنهاد پذیرفته‌شده • {detail.acceptedMessage}</p>}
+        </div>}
         <p>{detail.description}</p>
         {detail.attachmentUrls.map((url, index) => <a key={url} href={url} target="_blank" rel="noreferrer">عکس خصوصی {index + 1}</a>)}
         {detail.role === "requester" && !detail.acceptedVeterinarianId && <>
@@ -132,7 +169,7 @@ export function VeterinaryView({ canOffer }: { canOffer: boolean }) {
             <p>{offer.message}</p>
             <Button disabled={state.busy} onClick={() => void mutate(() => api(
               `${endpoint}/${detail.id}/accept`, write("POST", { offerId: offer.id, version: detail.version }),
-            ), "پیشنهاد پزشک پذیرفته شد.")}>پذیرش پیشنهاد</Button>
+            ), "پیشنهاد پزشک پذیرفته شد.")}>{detail.place?"پذیرش و نمایش محل قرار به پزشک":"پذیرش پیشنهاد"}</Button>
           </li>)}</ul>}
         </>}
         {detail.result ? <>

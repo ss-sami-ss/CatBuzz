@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, ne, eq, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { Uuid } from "@/shared/contracts/common";
 import { MAX_IMAGE_BYTES } from "@/shared/contracts/uploads";
@@ -15,10 +15,16 @@ import { getMediaStorage, type MediaStorage } from "../media/storage";
 const Create = z.strictObject({
   subject: z.string().trim().min(2).max(100),
   description: z.string().trim().min(2).max(2000),
+  visit: z.strictObject({
+    place: z.enum(["home","neighborhood"]),
+    area: z.string().trim().min(2).max(80),
+    window: z.string().trim().min(3).max(100),
+    meetingPoint: z.string().trim().min(5).max(350),
+  }).optional(),
   catId: Uuid.optional(),
   mediaIds: z.array(Uuid).max(4).default([]),
 });
-const Offer = z.strictObject({ message: z.string().trim().min(2).max(600) });
+const Offer = z.strictObject({ volunteer: z.literal(true).optional(), message: z.string().trim().min(2).max(600) });
 const Accept = z.strictObject({ offerId: Uuid, version: z.number().int().nonnegative() });
 const Result = z.strictObject({ note: z.string().trim().min(2).max(4000), version: z.number().int().nonnegative() });
 
@@ -42,6 +48,7 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
       const db = database();
       const rows = await db.select({
         id: veterinaryRequests.id, subject: veterinaryRequests.subject,
+        place: veterinaryRequests.visitPlace,
         requesterId: veterinaryRequests.requesterId, acceptedVeterinarianId: veterinaryRequests.acceptedVeterinarianId,
       }).from(veterinaryRequests).where(or(eq(veterinaryRequests.requesterId, actor), eq(veterinaryRequests.acceptedVeterinarianId, actor)))
         .orderBy(desc(veterinaryRequests.createdAt), desc(veterinaryRequests.id)).limit(50);
@@ -50,10 +57,10 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
           await requireProfessionalCredential(db, actor, "veterinarian", now());
         } catch (error) {
           if (!(error instanceof ApiError) || error.code !== "FORBIDDEN") throw error;
-          return ok(ctx, rows.filter((row) => row.requesterId === actor).map(({ id, subject }) => ({ id, subject })));
+          return ok(ctx, rows.filter((row) => row.requesterId === actor).map(({ id, subject, place }) => ({ id, subject, ...(place && {place}) })));
         }
       }
-      return ok(ctx, rows.map(({ id, subject }) => ({ id, subject })));
+      return ok(ctx, rows.map(({ id, subject, place }) => ({ id, subject, ...(place && {place}) })));
     }),
     create: withApi(async (request, ctx) => {
       const requesterId = await activeActor(request);
@@ -82,6 +89,8 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
           if (catPhoto || invoice || existing) throw new ApiError("CONFLICT");
         }
         const [row] = await tx.insert(veterinaryRequests).values({
+          visitPlace: input.visit?.place, visitArea: input.visit?.area,
+          visitWindow: input.visit?.window, privateMeetingPoint: input.visit?.meetingPoint,
           requesterId, subject: input.subject, privateDescription: input.description, catId: input.catId,
         }).returning();
         if (mediaIds.length) await tx.insert(veterinaryAttachments).values(mediaIds.map((mediaId) => ({ mediaId, requestId: row!.id })));
@@ -94,8 +103,9 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
       const actor = await activeActor(request);
       const db = database();
       await requireProfessionalCredential(db, actor, "veterinarian", now());
-      const rows = await db.select({ id: veterinaryRequests.id, subject: veterinaryRequests.subject, createdAt: veterinaryRequests.createdAt })
-        .from(veterinaryRequests).where(isNull(veterinaryRequests.acceptedVeterinarianId))
+      const rows = await db.select({ id: veterinaryRequests.id, subject: veterinaryRequests.subject, createdAt: veterinaryRequests.createdAt,
+        place: veterinaryRequests.visitPlace, area: veterinaryRequests.visitArea, window: veterinaryRequests.visitWindow })
+        .from(veterinaryRequests).where(and(isNull(veterinaryRequests.acceptedVeterinarianId),ne(veterinaryRequests.requesterId,actor)))
         .orderBy(desc(veterinaryRequests.createdAt), desc(veterinaryRequests.id)).limit(50);
       return ok(ctx, rows);
     }),
@@ -111,12 +121,17 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
         id: veterinaryOffers.id, veterinarianId: veterinaryOffers.veterinarianId, message: veterinaryOffers.message, veterinarianName: users.username,
       }).from(veterinaryOffers).innerJoin(users, eq(users.id, veterinaryOffers.veterinarianId)).where(eq(veterinaryOffers.requestId, id))
         .orderBy(desc(veterinaryOffers.createdAt), desc(veterinaryOffers.id)).limit(50) : [];
+      const [accepted] = row.visitPlace && row.acceptedVeterinarianId ? await db.select({message:veterinaryOffers.message})
+        .from(veterinaryOffers).where(and(eq(veterinaryOffers.requestId,id),eq(veterinaryOffers.veterinarianId,row.acceptedVeterinarianId))) : [];
       const [result] = await db.select({
         note: veterinaryResults.note, veterinarianName: veterinaryResults.veterinarianName, createdAt: veterinaryResults.createdAt,
       }).from(veterinaryResults).where(eq(veterinaryResults.requestId, id));
       const attachments = await db.select({ id: veterinaryAttachments.mediaId }).from(veterinaryAttachments)
         .where(eq(veterinaryAttachments.requestId, id)).orderBy(veterinaryAttachments.mediaId).limit(4);
       return ok(ctx, { id, subject: row.subject, description: row.privateDescription, catId: row.catId,
+        place: row.visitPlace, area: row.visitArea, window: row.visitWindow,
+        acceptedMessage: accepted?.message,
+        meetingPoint: row.requesterId === actor || !result ? row.privateMeetingPoint : null,
         version: row.version, acceptedVeterinarianId: row.acceptedVeterinarianId, offers,
         role: row.requesterId === actor ? "requester" : "veterinarian",
         attachmentUrls: attachments.map((entry) => `/api/v1/veterinary-requests/${id}/images/${entry.id}`),
@@ -148,11 +163,12 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
     offer: withApi<{ id: string }>(async (request, ctx) => {
       const veterinarianId = await activeActor(request);
       const id = requestId(ctx.params.id);
-      const { message } = await parseJson(request, Offer);
+      const { message, volunteer } = await parseJson(request, Offer);
       const result = await database().transaction(async (tx) => {
         const [row] = await tx.select().from(veterinaryRequests).where(eq(veterinaryRequests.id, id)).for("update");
         if (!row) throw new ApiError("NOT_FOUND");
         if (row.requesterId === veterinarianId) throw new ApiError("FORBIDDEN");
+        if (row.visitPlace && !volunteer) throw new ApiError("VALIDATION_FAILED");
         if (row.acceptedVeterinarianId) throw new ApiError("CONFLICT");
         await requireProfessionalCredential(tx, veterinarianId, "veterinarian", now());
         const [offer] = await tx.insert(veterinaryOffers).values({ requestId: id, veterinarianId, message })

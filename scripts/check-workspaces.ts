@@ -16,6 +16,20 @@ async function run(){
  await page.context().addCookies([{name:"catbuzz_session",value:token,url:"http://localhost:3000"}]);
  for(const width of [1440,360]){
  await page.setViewportSize({width,height:800});
+ if(process.argv.includes("--visits")){
+   await page.goto("/veterinary");
+   await page.getByRole("link",{name:"درخواست ویزیت حضوری",exact:true}).click();
+   await expect(page.getByLabel("نقطهٔ دقیق قرار در محله")).toBeVisible({timeout:15000});
+   await page.getByRole("button",{name:"در منزل",exact:true}).click();
+   await expect(page.getByLabel("نشانی دقیق منزل")).toBeVisible();
+   await expect(page.getByLabel("فقط ویزیت‌های حضوری")).toBeVisible();
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+   await page.getByRole("link",{name:"ویزیت آنلاین",exact:true}).click();
+   await expect(page.getByRole("button",{name:"ثبت درخواست",exact:true})).toBeVisible();
+   await expect(page.locator('[name="meetingPoint"]')).toHaveCount(0);
+   console.log(width,"visits");
+   continue;
+ }
  await page.goto("/join");
  await page.getByRole("button",{name:/امدادگر/}).click();
  await expect(page.getByLabel("توانمندی")).toBeVisible();

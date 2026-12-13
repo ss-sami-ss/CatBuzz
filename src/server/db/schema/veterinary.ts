@@ -10,11 +10,19 @@ export const veterinaryRequests = pgTable("veterinary_requests", {
   requesterId: uuid().notNull().references(() => users.id),
   catId: uuid().references(() => cats.id),
   subject: text().notNull(),
+  visitPlace: text().$type<"home" | "neighborhood">(),
+  visitArea: text(),
+  visitWindow: text(),
+  privateMeetingPoint: text(),
   privateDescription: text().notNull(),
   acceptedVeterinarianId: uuid().references(() => users.id),
   version: version(),
   createdAt: createdAt(),
 }, (table) => [
+  check("veterinary_visit_complete", sql`
+    (visit_place IS NULL AND visit_area IS NULL AND visit_window IS NULL AND private_meeting_point IS NULL)
+    OR (visit_place IS NOT NULL AND visit_place IN ('home','neighborhood')
+      AND visit_area IS NOT NULL AND visit_window IS NOT NULL AND private_meeting_point IS NOT NULL)`),
   index("veterinary_requests_queue_idx").on(table.createdAt, table.id).where(sql`${table.acceptedVeterinarianId} IS NULL`),
   check("veterinary_request_parties_differ", sql`${table.requesterId} <> ${table.acceptedVeterinarianId}`),
 ]);

@@ -1,0 +1,8 @@
+.switcher {display:flex; gap:.35rem; max-width:44rem; margin:0 auto 1rem; padding:.35rem; background:#e8f3ed; border:1px solid #a7c7b9; border-radius:1.1rem}
+.switcher :is(a,button) {display:grid; place-items:center; flex:1; padding:.6rem; min-height:46px; font:inherit; font-weight:700; text-align:center; color:#154739; border:0; border-radius:.85rem; background:transparent; text-decoration:none; cursor:pointer; transition:background-color var(--duration-fast) var(--ease-out)}
+.switcher :is(a,button):hover {background:#d5ebdf}
+.switcher :is([aria-current=page],[aria-pressed=true]) {background:#154d41; color:white; box-shadow:0 3px 8px #11392421}
+.fields .switcher {margin:0}
+.fields p,.summary {padding:1rem; border-radius:1rem; background:#edf7f1; line-height:1.9; margin:.3rem 0; overflow-wrap:anywhere}
+.fields :is(input,textarea) {width:100%; min-width:0; font:inherit; padding:.65rem; border:1px solid #99b9aa; border-radius:.8rem}
+@media(prefers-reduced-motion:reduce){.switcher :is(a,button){transition:none}}
