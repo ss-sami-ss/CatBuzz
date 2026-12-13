@@ -30,13 +30,18 @@ test("map and list share selection and use the visible bounds", async ({ page })
   await expect(marker).toBeVisible({ timeout: 18000 });
 
   await marker.click();
+  const popup = map.getByRole("dialog", { name: "اطلاعات نشان" });
+  await expect(popup).toContainText("برفی");
+  await expect(popup).toContainText("درمان");
+  await popup.getByRole("button").click();
+  await expect(popup).toHaveCount(0);
   await expect(results.getByRole("button", { name: /برفی/ })).toHaveAttribute("aria-pressed", "true");
   await results.getByRole("button", { name: /نارنج/ }).click();
   await expect(map.getByRole("button", { name: "نارنج", exact: true })).toHaveAttribute("aria-pressed", "true");
 
   await map.getByRole("button", { name: "کوچک‌نمایی", exact: true }).click();
-  await map.getByRole("button", { name: "جست‌وجو در این محدوده" }).click();
-  await expect(page.getByRole("button", { name: "پاک کردن محدوده" })).toBeVisible();
+  await expect(map.getByRole("button", { name: "جست‌وجو در این محدوده" })).toHaveCount(0);
+
   await expect(results.getByRole("button")).toHaveCount(3);
 });
 
@@ -90,7 +95,7 @@ test("live map handles denied location and keeps the most recent manual area", a
     await map.getByRole("button", { name: "نمایش محدودهٔ تقریبی من" }).click({ timeout: 18000 });
     await expect(map.getByText(/موقعیت در دسترس نیست/)).toBeVisible();
     await map.getByRole("button", { name: "کوچک‌نمایی", exact: true }).click();
-    await map.getByRole("button", { name: "جست‌وجو در این محدوده" }).click();
+    await expect(map.getByRole("button", { name: "جست‌وجو در این محدوده" })).toHaveCount(0);
     const results = page.getByRole("region", { name: "گربه‌های این محدوده" });
     await expect(results.getByRole("button", { name: /محدودهٔ تازه/ })).toBeVisible();
     const group = map.getByRole("button", { name: "بررسی محدودهٔ گروه ۴ گربه" });
@@ -104,13 +109,14 @@ test("live map handles denied location and keeps the most recent manual area", a
     expect(Number(zoomLevels[2])).toBeGreaterThan(Number(zoomLevels[1]));
     await map.getByRole("button", { name: "کوچک‌نمایی", exact: true }).click();
     const searchArea = map.getByRole("button", { name: "جست‌وجو در این محدوده" });
-    await expect(searchArea).toBeVisible();
+    await expect(searchArea).toHaveCount(0);
+    await expect.poll(() => requests, { timeout: 12000 }).toBe(4);
     await page.getByRole("button", { name: "فقط فهرست", exact: true }).click();
     await expect(results.getByRole("button", { name: /محدودهٔ گروه/ })).toBeVisible();
     await expect(results.getByRole("button", { name: /پاسخ قدیمی/ })).toHaveCount(0);
     await expect(page.getByText(/۴ گربه در نقاط گروه‌بندی‌شده/)).toBeVisible();
     await page.getByRole("button", { name: "نقشه و فهرست", exact: true }).click();
-    await searchArea.click({ timeout: 18000 });
+    await expect(map.getByRole("button", { name: "نمایش محدودهٔ تقریبی من" })).toBeVisible({ timeout: 18000 });
     await expect.poll(() => requests).toBe(4);
     expect(Number(zoomLevels[3])).toBe(Number(zoomLevels[2]) - 1);
   } finally { releaseFirst(); }
@@ -120,7 +126,11 @@ test("Tehran overview and veterinary locations", async ({ page }) => {
   await page.goto("/discover");
   const list = page.getByRole("combobox", { name: "دامپزشکی‌های تهران" });
   await expect(list).toBeVisible({ timeout: 18000 });
-  await expect(list.locator("option")).toHaveCount(31);
+  const location = page.getByRole("button", { name: "نمایش محدودهٔ تقریبی من" });
+  const zoom = page.getByRole("button", { name: "کوچک‌نمایی", exact: true });
+  expect((await location.boundingBox())!.y).toBeGreaterThan((await zoom.boundingBox())!.y);
+  const places = page.getByRole("searchbox", { name: "جست‌وجوی مکان در تهران" });
+  expect((await places.boundingBox())!.y).toBeLessThan((await zoom.boundingBox())!.y);
   await page.getByLabel("فصل نقشه").selectOption("2");
   await page.getByLabel("هوای نقشه").selectOption("برفی");
   await expect(page.locator('[data-sky="برفی"]')).toBeVisible();
@@ -140,8 +150,12 @@ test("Tehran overview and veterinary locations", async ({ page }) => {
   const points = page.locator("[data-point]:visible");
   expect(await points.count()).toBeGreaterThan(0);
   expect(await points.count()).toBeLessThanOrEqual(3);
-  await list.selectOption({ index: 2 });
-  await expect(page.getByRole("button", { name: "دامپزشکی تهران کلینیک" })).toHaveAttribute("aria-pressed", "true");
+  if (await list.locator("option").count() > 1) {
+    await list.selectOption({ index: 1 });
+    const info = page.getByRole("dialog", { name: "اطلاعات نشان" });
+    await expect(info).toContainText("خدمات");
+    await expect(info).toContainText("نشانی");
+  } else await expect(page.locator('[data-point="vet"]')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
@@ -160,4 +174,10 @@ test("Persian map search opens a neighbourhood and then a local street at maximu
   await expect(page.locator('[data-kind="3"][data-focus]')).toBeVisible({ timeout: 12000 });
   await expect(page.getByRole("button", { name: "بزرگ‌نمایی", exact: true })).toBeDisabled({ timeout: 12000 });
   await expect(page.locator('[data-kind="3"]:not([data-focus])').first()).toBeVisible();
+});
+
+test("clinic review requires an authorized session", async ({ page }) => {
+  await page.goto("/operations/clinics");
+  await expect(page.getByText("ورود با حساب مدیر دامپزشکی‌ها لازم است.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "تأیید و انتشار روی نقشه" })).toHaveCount(0);
 });

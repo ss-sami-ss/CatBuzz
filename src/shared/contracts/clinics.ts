@@ -11,3 +11,5 @@ export const PublicClinic = z.object({
   openingHours: OpeningHours, status: z.enum(["unverified", "pending", "verified", "rejected"]),
 }).meta({ id: "PublicClinic" });
 export type PublicClinic = z.output<typeof PublicClinic>;
+
+export type MapClinic = Pick<PublicClinic, "id" | "name" | "services"> & { address: string; lng: number; lat: number };

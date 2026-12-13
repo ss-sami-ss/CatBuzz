@@ -1,6 +1,6 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Map as LibreMap, Marker as LibreMarker } from "maplibre-gl";
-import vets from "./tehran-vets.json";
+import type { MapClinic } from "@/shared/contracts/clinics";
 import styles from "./tehran.module.css";
 import { cities, loadWeather } from "./weather-data";
 import { MapWeather } from "./map-weather";
@@ -9,24 +9,30 @@ import { arrangePins, currentSeason, paintScene, seasons } from "./tehran-scene"
 
 const skies = ["صاف", "ابری", "مه‌آلود", "بارانی", "برفی"];
 
-export function TehranLayer({ map, Marker }: { map: LibreMap; Marker: typeof LibreMarker }) {
-  const [selected, select] = useState("");
+const empty: MapClinic[] = [];
+
+export function TehranLayer({ map, Marker, slot, selected, select, vets: locations }: {
+  map: LibreMap; Marker: typeof LibreMarker; slot: HTMLElement; selected: string;
+  select: (id: string) => void; vets: MapClinic[] | null;
+}) {
+  const vets = locations ?? empty;
   const [simple, setSimple] = useState(false);
   const [season, setSeason] = useState("");
   const [preview, setPreview] = useState("");
-  const [weather, setWeather] = useState({ description: "", intensity: 0 });
+  const [weather, setWeather] = useState<{ description: string; intensity: number; temperature?: number }>({ description: "", intensity: 0 });
   const [strength, setStrength] = useState(.5);
-  const activeSeason = season === "" ? currentSeason() : Number(season);
+  const [today, setToday] = useState(currentSeason);
+  const activeSeason = season === "" ? today : Number(season);
   const sky = preview || weather.description;
   const texture = activeSeason === 2 ? "fall" : activeSeason === 3 ? "frost" : "canopy";
 
   useEffect(() => {
     let alive = true;
-    const refresh = () => loadWeather(cities[0]!).then(({ description, intensity }) => {
-      if (alive) setWeather({ description: description === "رعدوبرق" ? "بارانی" : description, intensity });
+    const refresh = () => loadWeather(cities[0]!).then(({ description, intensity, temperature }) => {
+      if (alive) setWeather({ description: description === "رعدوبرق" ? "بارانی" : description, intensity, temperature });
     }).catch(() => { if (alive) setWeather({ description: "ناموجود", intensity: 0 }); });
     void refresh();
-    const timer = window.setInterval(refresh, 900000);
+    const timer = window.setInterval(() => { setToday(currentSeason()); void refresh(); }, 900000);
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
 
@@ -52,7 +58,7 @@ export function TehranLayer({ map, Marker }: { map: LibreMap; Marker: typeof Lib
     paintScene(map, simple, activeSeason);
   }, [map, simple, activeSeason]);
   useEffect(() => {
-    const pins = vets.map(({ name, lng, lat }) => {
+    const pins = vets.map(({ id, name, lng, lat }) => {
       const pin = document.createElement("button");
       pin.type = "button";
       Object.assign(pin.dataset, { point: "vet", lng, lat });
@@ -60,7 +66,8 @@ export function TehranLayer({ map, Marker }: { map: LibreMap; Marker: typeof Lib
       pin.setAttribute("aria-label", name);
       pin.className = styles.vet!;
       pin.textContent = "✚";
-      pin.onclick = () => select(name);
+      pin.dataset.id = id;
+      pin.onclick = event => { event.stopPropagation(); select(id); };
       return new Marker({ element: pin }).setLngLat([lng, lat]).addTo(map);
     });
     const ranks = new WeakMap<HTMLElement, number>();
@@ -76,25 +83,28 @@ export function TehranLayer({ map, Marker }: { map: LibreMap; Marker: typeof Lib
       map.off("resize", resize);
       pins.forEach(pin => pin.remove());
     };
-  }, [map, Marker]);
+  }, [map, Marker, select, vets]);
 
   useEffect(() => {
-    const vet = vets.find(v => v.name === selected);
+    const vet = vets.find(v => v.id === selected);
     if (vet) map.easeTo({ center: [vet.lng, vet.lat], zoom: 14, duration: 650 });
     for (const pin of map.getContainer().getElementsByClassName(styles.vet!)) {
-      pin.setAttribute("aria-pressed", String(pin.getAttribute("aria-label") === selected));
+      pin.setAttribute("aria-pressed", String(pin.getAttribute("data-id") === selected));
     }
-  }, [map, selected]);
+  }, [map, selected, vets]);
 
   return <>
     {!simple && <MapWeather map={map} sky={sky} intensity={preview ? strength : weather.intensity} />}
-    <TehranPlaces map={map} />
+    <TehranPlaces map={map} slot={slot} />
     <button type="button" className={styles.toggle} aria-pressed={simple} onClick={() => {
       setSimple(!simple);
       map.easeTo({ pitch: simple ? 26 : 0, duration: 300 });
     }}>{simple ? "نمای فصلی" : "نقشهٔ ساده"}</button>
     <div className={styles.toolbar}>
+      <small>تهران · {seasons[today]} · {weather.description || "در حال دریافت هوا…"}
+        {weather.temperature !== undefined && " · " + weather.temperature.toLocaleString("fa-IR") + " درجه"}</small>
       {!simple && <div className={styles.atmosphere}>
+        <small>پیش‌نمایش آزمایشی فصل و بارش</small>
         <select aria-label="فصل نقشه" value={season} onChange={e => setSeason(e.target.value)}>
           <option value="">فصل فعلی · {seasons[currentSeason()]}</option>
           {seasons.map((name, i) => <option key={name} value={i}>{name}</option>)}
@@ -114,10 +124,10 @@ export function TehranLayer({ map, Marker }: { map: LibreMap; Marker: typeof Lib
         map.fitBounds([[51.21, 35.61], [51.55, 35.83]], { padding: 36, duration: 700, linear: true });
       }}>نمای تهران</button>
       <select aria-label="دامپزشکی‌های تهران" value={selected} onChange={e => select(e.target.value)}>
-        <option value="">۳۰ دامپزشکی تهران</option>
-        {vets.map(v => <option key={v.name}>{v.name}</option>)}
+        <option value="">{!locations ? "خطا در دریافت دامپزشکی‌ها" : vets.length ? "دامپزشکی‌های تأییدشده" : "بدون مرکز مجاز برای نمایش"}</option>
+        {vets.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
       </select>
-      <small>موقعیت‌ها از <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · تأییدنشده توسط CatBuzz</small>
+      <small>موقعیت‌ها از <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></small>
     </div>
   </>;
 }

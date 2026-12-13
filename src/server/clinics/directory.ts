@@ -1,4 +1,4 @@
-import { asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt } from "drizzle-orm";
 import { OpeningHours, type PublicClinic } from "@/shared/contracts/clinics";
 import { Uuid } from "@/shared/contracts/common";
 import type { Db } from "../db/client";
@@ -7,7 +7,7 @@ import { ApiError } from "../http/api-error";
 import { decodeCursor, encodeCursor } from "../http/cursor";
 
 function publicClinic(row: typeof clinics.$inferSelect): PublicClinic {
-  const consent = row.contactConsent === "granted";
+  const consent = row.contactConsent === "granted" && row.verifiedStatus === "verified";
   return {
     id: row.id,
     name: row.name,
@@ -36,4 +36,13 @@ export async function getClinic(db: Db, id: string) {
   const [row] = await db.select().from(clinics).where(eq(clinics.id, id));
   if (!row) throw new ApiError("NOT_FOUND");
   return publicClinic(row);
+}
+
+export async function approvedLocations(db: Db) {
+  return db.select({ id: clinics.id, name: clinics.name, address: clinics.publicAddress,
+    services: clinics.services, location: clinics.location }).from(clinics)
+    .where(and(eq(clinics.verifiedStatus, "verified"), eq(clinics.contactConsent, "granted")))
+    .orderBy(asc(clinics.name)).then(rows => rows.map(({ location, ...row }) => ({
+      ...row, lng: location.x, lat: location.y,
+    })));
 }

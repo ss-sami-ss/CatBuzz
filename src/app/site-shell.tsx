@@ -30,7 +30,7 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
       .leftJoin(adoptionReadiness, eq(adoptionReadiness.userId, users.id)).where(eq(users.id, userId)).limit(1).then(([row]) => row),
   ]) : [undefined, [], [], undefined] as const;
   const name = identity?.username || "حساب کاربری";
-  const reviewer = userId !== null && ["CREDENTIAL_REVIEWER_IDS", "TRIAGE_REVIEWER_IDS", "OWNERSHIP_REVIEWER_IDS",
+  const reviewer = userId !== null && ["CLINIC_REVIEWER_IDS", "CREDENTIAL_REVIEWER_IDS", "TRIAGE_REVIEWER_IDS", "OWNERSHIP_REVIEWER_IDS",
     "COUNSELING_REVIEWER_IDS", "CAREGIVER_REVIEWER_IDS", "FINANCE_REVIEWER_IDS"].some((key) =>
     process.env[key]?.split(",").some((id) => id.trim().toLowerCase() === userId));
   const roles = {

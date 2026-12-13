@@ -5,6 +5,7 @@ import { loadPublicMap, mapSearch, type MapItem } from "./map-data";
 import { sampleBounds } from "./map-style";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/text-field";
+import type { MapClinic } from "@/shared/contracts/clinics";
 import { CatMap, type MapCamera } from "./cat-map";
 import { filterCats, initialModel, needLabels, reduceDiscovery, type Bounds, type Need, type SampleCat } from "./discovery";
 import styles from "./home.module.css";
@@ -49,7 +50,7 @@ function CatList({ cats, selectedId, select, live, groupedCount }: {
   );
 }
 
-export function HomeExplorer() {
+export function HomeExplorer({ vets }: { vets: MapClinic[] | null }) {
   const [model, dispatch] = useReducer(reduceDiscovery, initialModel);
   const cameraMemory = useRef<MapCamera | null>(null);
   const restoreCamera = useCallback(() => cameraMemory.current, []);
@@ -111,7 +112,7 @@ export function HomeExplorer() {
         </div>
       </div>
       <div className={styles.results} data-view={view}>
-        {view === "map" && <CatMap tehran cats={cats} clusters={clusters} selectedId={selectedId} select={select} applyBounds={applyBounds} restoreCamera={restoreCamera} saveCamera={saveCamera} allowLocation={live} />}
+        {view === "map" && <CatMap tehran vets={vets} cats={cats} clusters={clusters} selectedId={selectedId} select={select} applyBounds={applyBounds} restoreCamera={restoreCamera} saveCamera={saveCamera} allowLocation live={live} />}
         {live && !current ? <p role="status">در حال دریافت گربه‌های ثبت‌شده…</p>
           : live && current?.items === null ? <div><p role="alert">دریافت اطلاعات نقشه انجام نشد.</p>
             <Button onClick={() => retryMap((value) => value + 1)}>تلاش دوباره</Button></div>

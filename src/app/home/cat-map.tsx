@@ -1,9 +1,11 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Map as LibreMap, Marker as LibreMarker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Button } from "@/components/ui/button";
+import type { MapClinic } from "@/shared/contracts/clinics";
+import { needLabels } from "./discovery";
+import { serviceName } from "../clinics/labels";
 import type { Bounds, SampleCat } from "./discovery";
 import type { MapItem } from "./map-data";
 import { homeMapStyle, providerStyle, sampleBounds, sampleCenter } from "./map-style";
@@ -21,8 +23,10 @@ function readViewport(map: LibreMap): Bounds {
   return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
 }
 
-export function CatMap({ tehran = false, cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, alwaysShowSearch = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+export function CatMap({ tehran = false, vets, live = false, cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, alwaysShowSearch = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
   tehran?: boolean;
+  live?: boolean;
+  vets?: MapClinic[] | null;
   cats: Pick<SampleCat, "id" | "center" | "name" | "needs">[];
   clusters?: Cluster[];
   initialBounds?: [[number, number], [number, number]];
@@ -38,6 +42,10 @@ export function CatMap({ tehran = false, cats, clusters = emptyClusters, selecte
 }) {
   const container = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<{ map: LibreMap; Marker: typeof LibreMarker } | null>(null);
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const [detail, setDetail] = useState<{ kind: "cat" | "vet"; id: string } | null>(null);
+  const [near, setNear] = useState<[number, number]>();
+  const chooseVet = useCallback((id: string) => setDetail(id ? { kind: "vet", id } : null), []);
   const [error, setError] = useState(false);
   const [moved, setMoved] = useState(false);
   const [location, setLocation] = useState<"idle" | "loading" | "unavailable">("idle");
@@ -85,6 +93,7 @@ export function CatMap({ tehran = false, cats, clusters = emptyClusters, selecte
         setMoved(savedCamera?.moved ?? false);
         setEngine({ map: instance, Marker });
         instance.on("moveend", () => remember(instance, true));
+        instance.on("click", () => setDetail(null));
       });
       instance.on("error", () => {
         window.clearTimeout(timeout);
@@ -116,7 +125,11 @@ export function CatMap({ tehran = false, cats, clusters = emptyClusters, selecte
       button.textContent = urgent ? "فوری" : name;
       button.setAttribute("aria-label", urgent ? name + "، فوری" : name);
       button.setAttribute("aria-pressed", "false");
-      button.addEventListener("click", () => select(cat.id));
+      button.addEventListener("click", event => {
+        event.stopPropagation();
+        select(cat.id);
+        if (tehran) setDetail({ kind: "cat", id: cat.id });
+      });
       return new engine.Marker({ element: button }).setLngLat(cat.center).addTo(engine.map);
     });
 
@@ -155,6 +168,30 @@ export function CatMap({ tehran = false, cats, clusters = emptyClusters, selecte
     }
   }, [cats, engine, selectedId]);
 
+  useEffect(() => {
+    if (!engine || !near) return;
+    const dot = document.createElement("span");
+    dot.className = styles.myPosition!;
+    dot.title = "موقعیت تقریبی من";
+    const marker = new engine.Marker({ element: dot }).setLngLat(near).addTo(engine.map);
+    return () => { marker.remove(); };
+  }, [engine, near]);
+
+  useEffect(() => {
+    if (!engine || !tehran || !live) return;
+    const map = engine.map;
+    let timer: number | undefined;
+    function update() {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => applyBounds(readViewport(map), map.getZoom()), 300);
+    }
+    map.on("moveend", update);
+    return () => { window.clearTimeout(timer); map.off("moveend", update); };
+  }, [engine, tehran, live, applyBounds]);
+
+  const cat = detail?.kind === "cat" ? cats.find(v => v.id === detail.id) : undefined;
+  const vet = detail?.kind === "vet" ? vets?.find(v => v.id === detail.id) : undefined;
+
   function searchArea() {
     if (!engine) return;
     applyBounds(readViewport(engine.map), engine.map.getZoom());
@@ -170,6 +207,7 @@ export function CatMap({ tehran = false, cats, clusters = emptyClusters, selecte
     navigator.geolocation.getCurrentPosition(({ coords }) => {
       if (container.current !== engine.map.getContainer()) return;
       const nearby: [number, number] = [Math.round(coords.longitude * 100) / 100, Math.round(coords.latitude * 100) / 100];
+      setNear(nearby);
       engine.map.jumpTo({ center: nearby, zoom: 14 });
       setLocation("idle");
     }, () => setLocation("unavailable"), { timeout: 7000 });
@@ -177,6 +215,8 @@ export function CatMap({ tehran = false, cats, clusters = emptyClusters, selecte
 
   return (
     <section aria-label={label} className={styles.mapPanel} data-tehran={tehran || undefined}>
+      {tehran && <div ref={setSlot} />}
+      <div className={styles.mapStage} onKeyDown={event => { if (event.key === "Escape") setDetail(null); }}>
       <div ref={container} className={styles.map} hidden={error} />
       {error ? (
         <p className={styles.mapNotice} role="alert">{fallback}</p>
@@ -184,16 +224,29 @@ export function CatMap({ tehran = false, cats, clusters = emptyClusters, selecte
         <p className={styles.mapNotice} role="status">در حال آماده‌سازی نقشه…</p>
       ) : (
         <>
-          {tehran && <TehranLayer {...engine} />}
+          {tehran && slot && <TehranLayer {...engine} slot={slot} vets={vets ?? null}
+            selected={vet?.id ?? ""} select={chooseVet} />}
+          {tehran && (cat || vet) && <aside role="dialog" aria-label="اطلاعات نشان" className={styles.pinInfo}>
+            <button type="button" aria-label="بستن اطلاعات نشان" onClick={() => setDetail(null)}>×</button>
+            <strong>{vet?.name ?? cat?.name ?? "گربهٔ بی‌نام"}</strong>
+            {vet ? <><p>نشانی‌ — {vet.address || "ثبت نشده"}</p>
+              <p>خدمات — {vet.services.map(serviceName).join("، ") || "ثبت نشده"}</p></>
+              : <p>نیازها — {cat?.needs.map(need => needLabels[need]).join("، ") || "ثبت نشده"}</p>}
+          </aside>}
           {!tehran && !providerStyle && <span className={styles.mapLabel}>نقشهٔ شماتیک نمونه</span>}
-          {(moved || alwaysShowSearch) && <button type="button" className={styles.searchArea} onClick={searchArea}>جست‌وجو در این محدوده</button>}
-          {allowLocation && <div>
-            <Button variant="secondary" onClick={locate} disabled={location === "loading"}>نمایش محدودهٔ تقریبی من</Button>
+          {!tehran && (moved || alwaysShowSearch) && <button type="button" className={styles.searchArea} onClick={searchArea}>جست‌وجو در این محدوده</button>}
+          {allowLocation && <div className={styles.location}>
+            <button type="button" aria-label="نمایش محدودهٔ تقریبی من" title="موقعیت من" onClick={locate} disabled={location === "loading"}>
+              <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 0v4m0 16v4M0 12h4m16 0h4"/>
+              </svg>
+            </button>
             {location === "loading" && <p role="status">در حال بررسی موقعیت…</p>}
             {location === "unavailable" && <p role="status">موقعیت در دسترس نیست. محدوده را روی نقشه انتخاب کنید یا از فهرست استفاده کنید.</p>}
           </div>}
         </>
       )}
+      </div>
     </section>
   );
 }

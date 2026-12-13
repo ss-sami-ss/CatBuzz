@@ -18,7 +18,7 @@ export default async function ClinicsPage({ searchParams }: { searchParams: Prom
   }
   return <>
     <h1>کلینیک‌های دامپزشکی</h1>
-    <ClinicMap clinics={result.items} />
+    <ClinicMap clinics={result.items.filter(item => item.status === "verified")} />
     {result.items.length ? <div className={styles.grid}>
       {result.items.map((item) => <Link className={styles.card} key={item.id} href={"/clinics/" + item.id}>
         <strong>{item.name}</strong><span>{clinicStatus[item.status]}</span>{item.address && <span>{item.address}</span>}

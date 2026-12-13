@@ -1,4 +1,5 @@
-﻿import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { Map as LibreMap, GeoJSONSource } from "maplibre-gl";
 import laneIndex from "./tehran-lane-index.json";
 import styles from "./tehran.module.css";
@@ -38,7 +39,7 @@ function nearby(place: Place, areas: Place[]) {
   return closest;
 }
 
-export function TehranPlaces({ map }: { map: LibreMap }) {
+export function TehranPlaces({ map, slot }: { map: LibreMap; slot: HTMLElement }) {
   const [index, setIndex] = useState<ReturnType<typeof indexPlaces>>();
   const [failed, setFailed] = useState(false);
   const [lanesFailed, setLanesFailed] = useState(false);
@@ -110,7 +111,7 @@ export function TehranPlaces({ map }: { map: LibreMap }) {
         const { x, y } = map.project([lng, lat]);
         const half = 12 + name.length * (kind ? 3.7 : 4.8);
         if (x < half || x > width - half || y < 25 || y > height - 26) return;
-        if (!focus && ((y < 82 && (x < 65 || x > width - 145)) || (y > height - 78 && Math.abs(x-width/2) < 145))) return;
+        if (!focus && ((y < 150 && x-half < 55) || (y < 68 && x+half > width-125))) return;
         if (!focus && occupied.some(p => Math.abs(x-p.x) < half+p.half+14 && Math.abs(y-p.y) < 34)) return;
         names.add(name);
         occupied.push({ x, y, half });
@@ -180,9 +181,9 @@ export function TehranPlaces({ map }: { map: LibreMap }) {
 
   return <>
     <div className={styles.placeLabels} ref={labels} aria-hidden="true" />
-    <form className={styles.placeSearch} role="search" aria-label="جست‌وجوی مکان در تهران"
+    {createPortal(<form className={styles.placeSearch} role="search" aria-label="جست‌وجوی مکان در تهران"
       onSubmit={event => { event.preventDefault(); if (matches[0]) choose(matches[0].place); }}>
-      <input type="search" aria-label="جست‌وجوی مکان در تهران" placeholder="محله، خیابان یا کوچه در تهران"
+      <input type="search" aria-label="جست‌وجوی مکان در تهران" placeholder="محله، خیابان یا کوچه"
         disabled={!index} value={query} onChange={e => { setQuery(e.target.value); setSelected(undefined); }}
         onKeyDown={e => { if (e.key === "Escape") setQuery(""); }} />
       <button type="submit" disabled={!matches.length}>جست‌وجو</button>
@@ -194,6 +195,6 @@ export function TehranPlaces({ map }: { map: LibreMap }) {
           {place[0]} <small>{detail}</small>
         </button></li>)}</ul>}
       {selected && <button className={styles.clearPlace} type="button" onClick={() => setSelected(undefined)}>حذف نشان {selected[0]} ×</button>}
-    </form>
+    </form>, slot)}
   </>;
 }
