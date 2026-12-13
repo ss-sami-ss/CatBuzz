@@ -11,6 +11,8 @@ type Screen =
   | { kind: "retry" }
   | { kind: "email" }
   | { kind: "code"; challenge: Challenge; email: string }
+  | { kind: "reset" }
+  | { kind: "reset-code"; challenge: Challenge; contact: string }
   | { kind: "account"; account: Account };
 
 export type Model = { screen: Screen; busy: boolean; error?: Failure; notice?: string };
@@ -71,6 +73,14 @@ export const accountApi = {
   },
   passwordSignIn(identifier: string, password: string) {
     return request<MeDto>("/auth/password", "POST", { identifier, password });
+  },
+  startPasswordReset(contact: string) {
+    return request<Challenge>("/auth/challenges", "POST", {
+      purpose: "password_reset", contact: { kind: contact.includes("@") ? "email" : "phone", value: contact },
+    });
+  },
+  resetPassword(challengeId: string, code: string, password: string, passwordConfirmation: string) {
+    return request<void>("/auth/password/reset", "POST", { challengeId, code, password, passwordConfirmation });
   },
   verify(challengeId: string, code: string) {
     return request<MeDto>("/auth/verify", "POST", { challengeId, code });

@@ -78,6 +78,22 @@ it("accepts username, email and a verified phone for password sign-in", async ()
     expect((await result.json()).data.id).toBe(user.id);
   }
   expect((await post(auth.passwordSignIn, { identifier: "+989120000000", password: "wrong" }, { origin: ORIGIN })).status).toBe(403);
+
+  const recovery = await post(auth.challenge, {
+    purpose: "password_reset", contact: { kind: "phone", value: "+۹۸۹۱۲۰۰۰۰۰۰۰" },
+  });
+  expect(recovery.status).toBe(201);
+  expect(outbox.at(-1)?.to).toBe("unified@example.test");
+  const { data: reset } = await recovery.json();
+  const verification = { challengeId: reset.challengeId, code: lastCode() };
+  expect((await post(auth.verify, verification)).status).toBe(422);
+  const replacement = "Replacement-password-2026";
+  const resetBody = { ...verification, password: replacement, passwordConfirmation: replacement };
+  expect((await post(auth.resetPassword, resetBody, { origin: ORIGIN })).status).toBe(204);
+  expect((await post(auth.resetPassword, resetBody, { origin: ORIGIN })).status).toBe(422);
+  expect((await auth.me(new Request(`${ORIGIN}/api/v1/me`, { headers: { cookie: cookieFrom(verified) } }))).status).toBe(401);
+  expect((await post(auth.passwordSignIn, { identifier: "unified_sample", password }, { origin: ORIGIN })).status).toBe(403);
+  expect((await post(auth.passwordSignIn, { identifier: "unified_sample", password: replacement }, { origin: ORIGIN })).status).toBe(200);
 });
 
 describe("challenge (Q01)", () => {

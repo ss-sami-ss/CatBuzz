@@ -45,7 +45,7 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
     </div>
     <header className={styles.header}>
       <Link href="/" className={styles.brand} dir="ltr"><span aria-hidden="true">✦</span> CatBuzz</Link>
-      <nav aria-label={session ? "حساب و هواشناسی" : "ورود و ثبت‌نام"} className={styles.headerActions}>
+      <nav aria-label={session ? "حساب و هواشناسی" : "ورود و ثبت‌نام"} className={styles.headerActions} data-guest={session ? undefined : ""}>
         {userId && <MobileWorkspaceMenu roles={roles} />}
         {session ? <ProfileMenu name={name} username={identity?.username ?? null} avatar={identity?.avatar ?? null} /> : <>
           <LandingAuthButton purpose="sign_in" className={styles.quiet}>ورود</LandingAuthButton>

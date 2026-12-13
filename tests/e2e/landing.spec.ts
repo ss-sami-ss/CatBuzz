@@ -124,6 +124,18 @@ test("both map tools attract nearby groups and leave distant cats alone", async 
     await page.mouse.up();
     await expect(map.locator(`[data-state="${tool}"]`)).toHaveCount(2);
     await expect(map.locator('[data-cat="6"]')).toHaveAttribute("data-state", "idle");
+    if (tool === "food") {
+      const fed = map.locator('[data-state="food"]');
+      const position = (await fed.first().boundingBox())!;
+      await page.mouse.move(position.x + position.width / 2, position.y + position.height / 2);
+      await expect(fed).toHaveCount(1);
+      const overlaps = await map.locator('[data-cat]:not([data-state="house"])').evaluateAll((pins) => {
+        const boxes = pins.map((pin) => pin.getBoundingClientRect());
+        return boxes.some((a, index) => boxes.slice(index + 1).some((b) =>
+          a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top));
+      });
+      expect(overlaps).toBe(false);
+    }
     await map.getByRole("button", { name: "شروع دوبارهٔ نقشه" }).click();
   }
 });

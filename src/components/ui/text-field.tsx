@@ -1,7 +1,7 @@
 "use client";
 
 import { Field } from "@base-ui/react/field";
-import type { InputHTMLAttributes } from "react";
+import { useState, type InputHTMLAttributes } from "react";
 import styles from "./field.module.css";
 
 type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "className" | "children"> & {
@@ -15,6 +15,7 @@ type TextFieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "className" | 
   /** Rows for a multi-line field; omit for a single-line input. */
   rows?: number;
   className?: string;
+  passwordToggle?: boolean;
 };
 
 /**
@@ -31,8 +32,17 @@ export function TextField({
   name,
   disabled,
   required,
+  passwordToggle,
   ...inputProps
 }: TextFieldProps) {
+  const [revealed, setRevealed] = useState(false);
+  const control = <Field.Control
+    className={styles.control}
+    required={required}
+    render={rows ? <textarea rows={rows} /> : undefined}
+    {...inputProps}
+    type={passwordToggle ? (revealed ? "text" : "password") : inputProps.type}
+  />;
   return (
     <Field.Root
       name={name}
@@ -44,12 +54,18 @@ export function TextField({
         {label}
         {required ? <RequiredMark /> : null}
       </Field.Label>
-      <Field.Control
-        className={styles.control}
-        required={required}
-        render={rows ? <textarea rows={rows} /> : undefined}
-        {...inputProps}
-      />
+      {passwordToggle ? <div className={styles.passwordControl}>
+        {control}
+        <button type="button" className={styles.passwordToggle} disabled={disabled}
+          aria-label={`${revealed ? "پنهان کردن رمز" : "نمایش رمز"}${name === "passwordConfirmation" ? " در فیلد تکرار" : ""}`}
+          onClick={() => setRevealed(!revealed)}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+            <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" />
+            <circle cx="12" cy="12" r="2.5" />
+            {revealed && <path d="m3 3 18 18" />}
+          </svg>
+        </button>
+      </div> : control}
       {description ? <Field.Description className={styles.description}>{description}</Field.Description> : null}
       <Field.Error className={styles.error} match="valueMissing">
         {requiredMessage}

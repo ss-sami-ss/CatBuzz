@@ -3,7 +3,7 @@ import { check, index, integer, jsonb, pgEnum, pgTable, text, uniqueIndex, uuid 
 import { createdAt, id, tstz } from "./_shared";
 import { users } from "./identity";
 
-export const challengePurpose = pgEnum("challenge_purpose", ["sign_up", "sign_in"]);
+export const challengePurpose = pgEnum("challenge_purpose", ["sign_up", "sign_in", "password_reset"]);
 
 /**
  * One-time activation codes (R01, docs/09). Only an HMAC of the code is stored; attempts are

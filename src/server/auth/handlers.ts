@@ -1,4 +1,4 @@
-import { AuthChallengeRequest, AuthVerifyRequest, PasswordSignInInput } from "@/shared/contracts/auth";
+import { AuthChallengeRequest, AuthVerifyRequest, PasswordResetInput, PasswordSignInInput } from "@/shared/contracts/auth";
 import { Uuid } from "@/shared/contracts/common";
 import { CredentialReviewRequest, PutCapabilitiesRequest, UpdateMeRequest } from "@/shared/contracts/users";
 import { getCapabilities, setCapabilities, updateMe } from "../account/account-service";
@@ -11,7 +11,7 @@ import { serverEnv } from "../env";
 import { ApiError } from "../http/api-error";
 import { noContent, ok, parseJson, withApi } from "../http/respond";
 import { getRedis } from "../redis";
-import { createChallenge, loadMe, resolveSession, revokeSessions, signInWithPassword, verifyChallenge, type AuthDeps, type SessionUser } from "./auth-service";
+import { createChallenge, loadMe, resetPassword, resolveSession, revokeSessions, signInWithPassword, verifyChallenge, type AuthDeps, type SessionUser } from "./auth-service";
 import { listOwnCredentials } from "./access-policy";
 import { reviewCredential } from "./credential-review";
 import { clearedSessionCookie, clientIp, readSessionToken, sessionCookie } from "./session-cookie";
@@ -61,6 +61,14 @@ export function createAuthHandlers(deps: AuthHandlerDeps) {
       });
       const response = ok(ctx, me);
       response.headers.append("Set-Cookie", sessionCookie(token, deps.secureCookies));
+      return response;
+    }),
+
+    resetPassword: withApi(async (request, ctx) => {
+      if (request.headers.get("origin") !== process.env.APP_ORIGIN) throw new ApiError("FORBIDDEN");
+      await resetPassword(deps, await parseJson(request, PasswordResetInput), clientIp(request));
+      const response = noContent(ctx);
+      response.headers.append("Set-Cookie", clearedSessionCookie(deps.secureCookies));
       return response;
     }),
 

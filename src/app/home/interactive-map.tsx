@@ -30,6 +30,24 @@ const bounded = ({ x, y }: Point): Point => ({
   x: Math.min(88, Math.max(12, x)), y: Math.min(84, Math.max(16, y)),
 });
 const position = ({ x, y }: Point) => ({ "--map-x": x, "--map-y": y }) as CSSProperties;
+const directions = Array.from({ length: 12 }, (_, index) => index * Math.PI / 6);
+
+function separateCats(previous: Cat[], next: Cat[], spacing: Point) {
+  const occupied = next.filter((cat, index) => cat === previous[index] && cat.state !== "house");
+  return next.map((cat, index) => {
+    if (cat === previous[index] || cat.state === "house") return cat;
+    const available = (point: Point) => occupied.every((other) =>
+      Math.abs(point.x - other.x) >= spacing.x || Math.abs(point.y - other.y) >= spacing.y);
+    const alternatives = [1, 2, 3].flatMap((step) => directions.map((angle) => bounded({
+      x: cat.x + Math.cos(angle) * spacing.x * step,
+      y: cat.y + Math.sin(angle) * spacing.y * step,
+    })));
+    const location = [cat, ...alternatives].find(available) ?? previous[index] ?? cat;
+    const placed = { ...cat, x: location.x, y: location.y };
+    occupied.push(placed);
+    return placed;
+  });
+}
 
 export function InteractiveMap() {
   const board = useRef<HTMLDivElement>(null);
@@ -44,6 +62,12 @@ export function InteractiveMap() {
     return { x: (event.clientX - rect.left) / rect.width * 100, y: (event.clientY - rect.top) / rect.height * 100 };
   }
 
+  function markerSpacing(): Point {
+    const map = board.current!;
+    const size = (map.querySelector<HTMLElement>("[data-cat]")?.offsetWidth ?? 32) + 4;
+    return { x: size / map.clientWidth * 100, y: size / map.clientHeight * 100 };
+  }
+
   function attract(tool: Tool, target: Point, fromKeyboard = false) {
     const nearby = cats
       .filter((cat) => cat.state !== "house" && (fromKeyboard || distance(cat, target) <= attractionRadius))
@@ -54,7 +78,8 @@ export function InteractiveMap() {
     const destination = fromKeyboard ? bounded(closest) : target;
     if (fromKeyboard) setTools((previous) => ({ ...previous, [tool]: destination }));
     const mealCenter = Math.min(72, Math.max(28, destination.x));
-    setCats((previous) => previous.map((cat) => {
+    const spacing = markerSpacing();
+    setCats((previous) => separateCats(previous, previous.map((cat) => {
       const index = nearby.findIndex(({ id }) => id === cat.id);
       if (index < 0) return cat;
       const arrival = tool === "house" ? destination : bounded({
@@ -62,7 +87,7 @@ export function InteractiveMap() {
         y: destination.y + (destination.y < 44 ? 19 : -19),
       });
       return { ...cat, ...arrival, state: tool, mood: tool === "food" && cat.mood !== "urgent" ? "happy" : cat.mood };
-    }));
+    }), spacing));
     const count = nearby.length === 1 ? "یک" : new Intl.NumberFormat("fa").format(nearby.length);
     setNotice(tool === "food" ? `${count} گربه به غذا رسید.` : `${count} گربه به خانه رفت.`);
   }
@@ -87,14 +112,16 @@ export function InteractiveMap() {
       return;
     }
     if (event.pointerType !== "mouse") return;
+    const spacing = markerSpacing();
     setCats((previous) => {
-      if (!previous.some((cat) => cat.state === "idle" && distance(cat, cursor) < 16)) return previous;
-      return previous.map((cat) => {
-        if (cat.state !== "idle" || distance(cat, cursor) >= 16) return cat;
+      if (!previous.some((cat) => cat.state !== "house" && distance(cat, cursor) < 16)) return previous;
+      const next = previous.map((cat) => {
+        if (cat.state === "house" || distance(cat, cursor) >= 16) return cat;
         const angle = Math.atan2(cat.y - cursor.y, cat.x - cursor.x);
         const moved = bounded({ x: cat.x + Math.cos(angle) * 16, y: cat.y + Math.sin(angle) * 16 });
-        return { ...cat, ...(distance(cat, moved) < 4 ? bounded({ x: 100 - cat.x, y: 100 - cat.y }) : moved) };
+        return { ...cat, ...(distance(cat, moved) < 4 ? bounded({ x: 100 - cat.x, y: 100 - cat.y }) : moved), state: "idle" as const };
       });
+      return separateCats(previous, next, spacing);
     });
   }
 

@@ -30,8 +30,8 @@ export function createSmtpSender(smtpUrl: string | undefined, from: string): Ema
   };
 }
 
-export function activationEmail(code: string, purpose: "sign_up" | "sign_in", minutes: number): Omit<EmailMessage, "to"> {
-  const action = purpose === "sign_up" ? "ساخت حساب" : "ورود";
+export function activationEmail(code: string, purpose: "sign_up" | "sign_in" | "password_reset", minutes: number): Omit<EmailMessage, "to"> {
+  const action = { sign_up: "ساخت حساب", sign_in: "ورود", password_reset: "بازیابی رمز عبور" }[purpose];
   return {
     subject: `کد ${action} در CatBuzz: ${code}`,
     text: [

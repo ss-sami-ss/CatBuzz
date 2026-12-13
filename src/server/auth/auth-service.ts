@@ -1,7 +1,7 @@
-import { and, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Redis } from "ioredis";
 import type { z } from "zod";
-import type { AuthChallengeRequest, AuthVerifyRequest } from "@/shared/contracts/auth";
+import type { AuthChallengeRequest, AuthVerifyRequest, PasswordResetInput } from "@/shared/contracts/auth";
 import type { MeDto } from "@/shared/contracts/users";
 import type { Db } from "../db/client";
 import { authChallenges, sessions, userPrivate, users } from "../db/schema";
@@ -38,11 +38,12 @@ const EXPIRED_MESSAGE = "این کد دیگر معتبر نیست. کد تازه
  * so the endpoint cannot be used to discover users (Q01).
  */
 export async function createChallenge(deps: AuthDeps, input: z.output<typeof AuthChallengeRequest>, ip: string) {
-  if (input.contact.kind === "phone") {
+  if (input.contact.kind === "phone" && input.purpose !== "password_reset") {
     throw new ApiError("SERVICE_UNAVAILABLE", { message: "ارسال پیامک فعال نیست. برای دریافت کد، نشانی ایمیل وارد کنید." });
   }
-  const contact = input.contact.value;
   await enforceRate(deps.redis, RATE.challengePerIp, ip);
+  const resetEmail = input.contact.kind === "phone" ? await resetEmailForPhone(deps.db, input.contact.value) : null;
+  const contact = resetEmail ?? input.contact.value;
   await enforceRate(deps.redis, RATE.challengePerContact, subjectHash(contact));
 
   const code = generateCode();
@@ -55,6 +56,7 @@ export async function createChallenge(deps: AuthDeps, input: z.output<typeof Aut
   await deps.db.insert(authChallenges).values({
     id: challengeId,
     purpose: input.purpose,
+    contactKind: resetEmail ? "email" : input.contact.kind,
     contactValue: contact,
     codeHash: hashCode(deps.secret, challengeId, code),
     registration,
@@ -62,24 +64,26 @@ export async function createChallenge(deps: AuthDeps, input: z.output<typeof Aut
     expiresAt,
   });
 
+  const challenge = { challengeId, expiresAt: expiresAt.toISOString() };
+  if (input.purpose === "password_reset" && !resetEmail &&
+    (input.contact.kind === "phone" || !await resetAccountId(deps.db, contact))) return challenge;
   try {
     await deps.email.send({ to: contact, ...activationEmail(code, input.purpose, CHALLENGE_TTL_MIN) });
   } catch (error) {
     // Undeliverable code: the challenge must not be usable, and the user is told the truth.
     await deps.db.update(authChallenges).set({ consumedAt: deps.now(), registration: null }).where(eq(authChallenges.id, challengeId));
+    if (input.purpose === "password_reset") return challenge;
     if (error instanceof EmailNotConfiguredError) {
       throw new ApiError("SERVICE_UNAVAILABLE", { message: "ارسال ایمیل هنوز راه‌اندازی نشده است." });
     }
     throw new ApiError("SERVICE_UNAVAILABLE", { message: "ارسال ایمیل انجام نشد. کمی بعد دوباره تلاش کنید." });
   }
 
-  return { challengeId, expiresAt: expiresAt.toISOString() };
+  return challenge;
 }
 
-/** Verifies a code once, finds or creates the account and opens a session. */
-export async function verifyChallenge(deps: AuthDeps, input: z.output<typeof AuthVerifyRequest>, meta: { ip: string; userAgent: string | null }) {
-  await enforceRate(deps.redis, RATE.verifyPerIp, meta.ip);
-  const now = deps.now();
+async function checkChallenge(deps: AuthDeps, input: z.output<typeof AuthVerifyRequest>, now: Date, forReset: boolean) {
+  const resetPurpose = forReset ? eq(authChallenges.purpose, "password_reset") : ne(authChallenges.purpose, "password_reset");
 
   // Count the attempt atomically before comparing, so parallel guesses cannot exceed the limit.
   const [attempt] = await deps.db
@@ -88,6 +92,7 @@ export async function verifyChallenge(deps: AuthDeps, input: z.output<typeof Aut
     .where(
       and(
         eq(authChallenges.id, input.challengeId),
+        resetPurpose,
         isNull(authChallenges.consumedAt),
         gt(authChallenges.expiresAt, now),
         lt(authChallenges.attempts, authChallenges.maxAttempts),
@@ -103,6 +108,14 @@ export async function verifyChallenge(deps: AuthDeps, input: z.output<typeof Aut
     const message = left > 0 ? `کد نادرست است. ${left} بار دیگر می‌توانید تلاش کنید.` : EXPIRED_MESSAGE;
     throw new ApiError("VALIDATION_FAILED", { message, fieldErrors: { code: [message] } });
   }
+  return attempt;
+}
+
+/** Verifies a code once, finds or creates the account and opens a session. */
+export async function verifyChallenge(deps: AuthDeps, input: z.output<typeof AuthVerifyRequest>, meta: { ip: string; userAgent: string | null }) {
+  await enforceRate(deps.redis, RATE.verifyPerIp, meta.ip);
+  const now = deps.now();
+  const attempt = await checkChallenge(deps, input, now, false);
 
   const [consumed] = await deps.db
     .update(authChallenges)
@@ -114,6 +127,41 @@ export async function verifyChallenge(deps: AuthDeps, input: z.output<typeof Aut
   const userId = attempt.registration ? await registerAccount(deps.db, attempt.contactValue, attempt.registration)
     : await findOrCreateUserByEmail(deps.db, attempt.contactValue, attempt.purpose === "sign_up");
   return createUserSession(deps.db, userId, now, meta.userAgent);
+}
+
+async function resetAccountId(db: Pick<Db, "select">, email: string) {
+  const [account] = await db.select({ id: users.id }).from(users)
+    .innerJoin(userPrivate, eq(userPrivate.userId, users.id))
+    .where(and(eq(users.status, "active"), sql`lower(${userPrivate.verifiedEmail}) = ${email}`)).limit(1);
+  return account?.id;
+}
+
+function phoneVariants(phone: string): string[] {
+  const iranMobile = /^(?:\+98|0098|98|0)?(9\d{9})$/.exec(phone)?.[1];
+  return iranMobile ? [phone, "0" + iranMobile, "+98" + iranMobile, "0098" + iranMobile, "98" + iranMobile, iranMobile] : [phone];
+}
+
+async function resetEmailForPhone(db: Db, phone: string) {
+  const matches = await db.select({ email: userPrivate.verifiedEmail }).from(users)
+    .innerJoin(userPrivate, eq(userPrivate.userId, users.id))
+    .where(and(eq(users.status, "active"), inArray(userPrivate.verifiedPhone, phoneVariants(phone)))).limit(2);
+  return matches.length === 1 ? matches[0]?.email?.toLowerCase() ?? null : null;
+}
+
+export async function resetPassword(deps: AuthDeps, input: z.output<typeof PasswordResetInput>, ip: string) {
+  await enforceRate(deps.redis, RATE.verifyPerIp, ip);
+  const attempt = await checkChallenge(deps, input, deps.now(), true);
+  const passwordHash = await hashPassword(input.password);
+  await deps.db.transaction(async (tx) => {
+    const now = deps.now();
+    const [consumed] = await tx.update(authChallenges).set({ consumedAt: now })
+      .where(and(eq(authChallenges.id, input.challengeId), isNull(authChallenges.consumedAt), gt(authChallenges.expiresAt, now)))
+      .returning({ id: authChallenges.id });
+    const accountId = consumed && await resetAccountId(tx, attempt.contactValue);
+    if (!accountId) throw new ApiError("VALIDATION_FAILED", { message: EXPIRED_MESSAGE, fieldErrors: { code: [EXPIRED_MESSAGE] } });
+    await tx.update(userPrivate).set({ passwordHash }).where(eq(userPrivate.userId, accountId));
+    await tx.update(sessions).set({ revokedAt: now }).where(and(eq(sessions.userId, accountId), isNull(sessions.revokedAt)));
+  });
 }
 
 async function registerAccount(db: Db, email: string, registration: NonNullable<typeof authChallenges.$inferSelect.registration>) {
@@ -141,10 +189,8 @@ export async function signInWithPassword(deps: Pick<AuthDeps, "db" | "redis" | "
     .innerJoin(userPrivate, eq(users.id, userPrivate.userId));
   const [named] = await accounts.where(and(contact, eq(users.status, "active"))).limit(1);
   const phone = normalized.replace(/[\s()-]/g, "");
-  const iranMobile = /^(?:\+98|0098|98|0)?(9\d{9})$/.exec(phone)?.[1];
-  const variants = iranMobile ? [phone, "0" + iranMobile, "+98" + iranMobile, "0098" + iranMobile, "98" + iranMobile, iranMobile] : [phone];
   const matched = !named && /^\+?\d{8,15}$/.test(phone)
-    ? await accounts.where(and(inArray(userPrivate.verifiedPhone, variants), eq(users.status, "active"))).limit(2)
+    ? await accounts.where(and(inArray(userPrivate.verifiedPhone, phoneVariants(phone)), eq(users.status, "active"))).limit(2)
     : [];
   const account = named ?? (matched.length === 1 ? matched[0] : undefined);
   const valid = await passwordMatches(password, account?.passwordHash ?? null);

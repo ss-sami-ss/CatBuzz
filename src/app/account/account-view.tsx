@@ -21,8 +21,8 @@ const capabilities: Record<Capability, string> = {
 };
 const capabilityOptions = Object.entries(capabilities) as [Capability, string][];
 
-export function AccountView({ purpose = "sign_in", inDialog = false, profileOnly = false, onSessionChange }: {
-  purpose?: "sign_in" | "sign_up"; inDialog?: boolean; profileOnly?: boolean; onSessionChange?: () => void;
+export function AccountView({ purpose = "sign_in", inDialog = false, profileOnly = false, onSessionChange, onOpenSignUp }: {
+  purpose?: "sign_in" | "sign_up"; inDialog?: boolean; profileOnly?: boolean; onSessionChange?: () => void; onOpenSignUp?: () => void;
 }) {
   const router = useRouter();
   const refreshSite = onSessionChange ?? (() => router.refresh());
@@ -88,8 +88,8 @@ export function AccountView({ purpose = "sign_in", inDialog = false, profileOnly
           </div>
           <TextField label="نام کاربری" name="username" autoComplete="username" dir="ltr" minLength={3} maxLength={30} required error={fieldError("registration.username")} />
           <div className={styles.fieldPair}>
-            <TextField label="رمز عبور" name="password" type="password" autoComplete="new-password" dir="ltr" minLength={8} maxLength={128} required error={fieldError("registration.password")} />
-            <TextField label="تکرار رمز عبور" name="passwordConfirmation" type="password" autoComplete="new-password" dir="ltr" maxLength={128} required error={fieldError("registration.passwordConfirmation")} />
+            <TextField label="رمز عبور" name="password" passwordToggle autoComplete="new-password" dir="ltr" minLength={8} maxLength={128} required error={fieldError("registration.password")} />
+            <TextField label="تکرار رمز عبور" name="passwordConfirmation" passwordToggle autoComplete="new-password" dir="ltr" maxLength={128} required error={fieldError("registration.passwordConfirmation")} />
           </div>
           <TextField label="ایمیل یا شمارهٔ تلفن" name="contact" dir="ltr" autoCapitalize="none" required error={fieldError("contact.value")}
             description="برای دریافت کد فعال‌سازی فعلاً از ایمیل استفاده کنید. ارسال پیامک هنوز فعال نشده است." />
@@ -106,14 +106,44 @@ export function AccountView({ purpose = "sign_in", inDialog = false, profileOnly
           });
         }}>
           <TextField label="نام کاربری، ایمیل یا شمارهٔ تلفن" name="identifier" dir="ltr" autoComplete="username" maxLength={254} required />
-          <TextField label="رمز عبور" name="password" type="password" dir="ltr" autoComplete="current-password" maxLength={128} required />
+          <TextField label="رمز عبور" name="password" passwordToggle dir="ltr" autoComplete="current-password" maxLength={128} required />
           <Button type="submit" disabled={busy}>ورود با رمز عبور</Button>
+          <div className={styles.authLinks}>
+            <button type="button" disabled={busy} onClick={() => dispatch({ type: "show", screen: { kind: "reset" } })}>رمز عبور را فراموش کرده‌ام</button>
+            {onOpenSignUp ? <button type="button" disabled={busy} onClick={onOpenSignUp}>ثبت‌نام</button>
+              : <Link href="/account?mode=sign_up">ثبت‌نام</Link>}
+          </div>
         </form>
       )}
-      {!inDialog && screen.kind === "email" && (
-        purpose === "sign_up" ? <Link href="/account">ورود به حساب</Link>
-          : <Link href="/account?mode=sign_up">ساخت حساب</Link>
-      )}
+      {!inDialog && screen.kind === "email" && purpose === "sign_up" && <Link href="/account">ورود به حساب</Link>}
+      {screen.kind === "reset" && <form className={styles.panel} aria-busy={busy} onSubmit={(event) => {
+        const contact = String(formData(event).get("contact")).trim();
+        void run(async () => {
+          const challenge = await accountApi.startPasswordReset(contact);
+          dispatch({ type: "show", screen: { kind: "reset-code", challenge, contact } });
+        });
+      }}>
+        <h2>بازیابی رمز عبور</h2>
+        <TextField label="ایمیل یا شمارهٔ تلفن" name="contact" autoComplete="username" dir="ltr" maxLength={254}
+          required error={fieldError("contact.value")} description="اگر شماره وارد کنید، کد به ایمیل تأییدشدهٔ همان حساب فرستاده می‌شود." />
+        <Button type="submit" disabled={busy}>{busy ? "در حال ارسال…" : "دریافت کد بازیابی"}</Button>
+        <div className={styles.authLinks}><button type="button" disabled={busy} onClick={() => dispatch({ type: "show", screen: { kind: "email" } })}>بازگشت به ورود</button></div>
+      </form>}
+      {screen.kind === "reset-code" && <form className={styles.panel} aria-busy={busy} onSubmit={(event) => {
+        const data = formData(event);
+        void run(async () => {
+          await accountApi.resetPassword(screen.challenge.challengeId, String(data.get("code")), String(data.get("password")), String(data.get("passwordConfirmation")));
+          dispatch({ type: "show", screen: { kind: "email" }, notice: "رمز عبور تغییر کرد. با رمز تازه وارد شوید." });
+        });
+      }}>
+        <h2>تنظیم رمز تازه</h2>
+        <p>اگر حساب فعالی برای <bdi>{screen.contact}</bdi> ثبت شده باشد، کد به ایمیل تأییدشدهٔ حساب ارسال می‌شود.</p>
+        <TextField label="کد شش‌رقمی" name="code" inputMode="numeric" autoComplete="one-time-code" dir="ltr" required error={fieldError("code")} />
+        <TextField label="رمز تازه" name="password" passwordToggle minLength={8} maxLength={128} autoComplete="new-password" dir="ltr" required error={fieldError("password")} />
+        <TextField label="تکرار رمز تازه" name="passwordConfirmation" passwordToggle maxLength={128} autoComplete="new-password" dir="ltr" required error={fieldError("passwordConfirmation")} />
+        <Button type="submit" disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیرهٔ رمز تازه"}</Button>
+        <div className={styles.authLinks}><button type="button" disabled={busy} onClick={() => dispatch({ type: "show", screen: { kind: "reset" } })}>تغییر ایمیل یا درخواست کد تازه</button></div>
+      </form>}
       {screen.kind === "code" && (
         <form className={styles.panel} aria-busy={busy} onSubmit={(event) => {
           const data = formData(event);

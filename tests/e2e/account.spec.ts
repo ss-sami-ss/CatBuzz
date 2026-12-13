@@ -3,6 +3,13 @@ import { expect, test } from "@playwright/test";
 
 test("مسیر حساب از صفحهٔ اصلی برای کاربر مهمان در دسترس است", async ({ page }) => {
   await page.goto("/");
+  const header = page.getByRole("banner");
+  const weatherWidth = await header.locator("summary").evaluate((element) => getComputedStyle(element).width);
+  for (const name of ["ورود", "ثبت‌نام"]) {
+    await expect(header.getByRole("button", { name, exact: true })).toHaveCSS("width", weatherWidth);
+    await expect(header.getByRole("button", { name, exact: true })).toHaveCSS("height", "48px");
+  }
+  await expect(header.getByRole("link", { name: "CatBuzz" })).toHaveCSS("border-top-width", "0px");
   await page.getByRole("button", { name: "ورود", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("dialog", { name: "ورود به CatBuzz" })).toBeVisible();
@@ -10,6 +17,18 @@ test("مسیر حساب از صفحهٔ اصلی برای کاربر مهمان 
   await expect(page.getByLabel("نام کاربری، ایمیل یا شمارهٔ تلفن")).toBeVisible();
   await expect(page.getByRole("button", { name: "ورود با رمز عبور", exact: true })).toBeEnabled();
   await expect(page.getByText("ورود با حساب آزمایشی محلی", { exact: true })).toHaveCount(0);
+  const dialog = page.getByRole("dialog");
+  const passwordInput = dialog.locator('input[name="password"]');
+  await passwordInput.fill("hidden-value");
+  await dialog.getByRole("button", { name: "نمایش رمز", exact: true }).click();
+  await expect(passwordInput).toHaveAttribute("type", "text");
+  await dialog.getByRole("button", { name: "پنهان کردن رمز", exact: true }).click();
+  await expect(passwordInput).toHaveAttribute("type", "password");
+  await dialog.getByRole("button", { name: "رمز عبور را فراموش کرده‌ام" }).click();
+  await expect(dialog.getByLabel("ایمیل یا شمارهٔ تلفن")).toBeVisible();
+  await dialog.getByRole("button", { name: "بازگشت به ورود" }).click();
+  await dialog.getByRole("button", { name: "ثبت‌نام", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "عضویت در CatBuzz" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "ورود", exact: true })).toBeFocused();
@@ -128,7 +147,46 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await page.getByRole("button", { name: "ورود", exact: true }).click();
   const passwordForm = page.getByRole("form", { name: "ورود با رمز عبور" });
   await passwordForm.getByLabel("نام کاربری، ایمیل یا شمارهٔ تلفن").fill(email);
-  await passwordForm.getByLabel("رمز عبور").fill(password);
+  await passwordForm.locator('input[name="password"]').fill(password);
   await passwordForm.getByRole("button", { name: "ورود با رمز عبور" }).click();
   await expect(profileMenu).toBeVisible();
+
+  const authenticated = await page.context().storageState();
+  const recovery = await page.context().browser()!.newContext({ baseURL: new URL(page.url()).origin });
+  try {
+    const reset = await recovery.newPage();
+    await reset.goto("/");
+    await reset.getByRole("button", { name: "ورود", exact: true }).click();
+    await reset.getByRole("button", { name: "رمز عبور را فراموش کرده‌ام" }).click();
+    await reset.getByLabel("ایمیل یا شمارهٔ تلفن").fill(email);
+    const challengeResponse = reset.waitForResponse("**/api/v1/auth/challenges");
+    await reset.getByRole("button", { name: "دریافت کد بازیابی" }).click();
+    const { data: challenge } = await (await challengeResponse).json();
+    let recoveryCode: string | undefined;
+    await expect.poll(async () => {
+      const response = await request.get(`${mailpit}/api/v1/search`, { params: { query: `to:${email}` } });
+      const result = await response.json() as { messages: { Subject: string }[] | null };
+      recoveryCode = result.messages?.find(({ Subject }) => Subject.includes("بازیابی رمز عبور"))?.Subject.match(/\b\d{6}\b/)?.[0];
+      return recoveryCode;
+    }).toBeTruthy();
+    const verification = await reset.request.post("/api/v1/auth/verify", { data: { challengeId: challenge.challengeId, code: recoveryCode } });
+    expect(verification.status()).toBe(422);
+    await reset.getByLabel("کد شش‌رقمی").fill(recoveryCode!);
+    const newPassword = `Reset-${suffix}`;
+    await reset.locator('input[name="password"]').fill(newPassword);
+    await reset.getByLabel("تکرار رمز تازه").fill(newPassword);
+    await reset.getByRole("button", { name: "ذخیرهٔ رمز تازه" }).click();
+    await expect(reset.getByText("رمز عبور تغییر کرد. با رمز تازه وارد شوید.")).toBeVisible();
+    const oldSession = await request.get("/api/v1/me", { headers: {
+      Cookie: authenticated.cookies.map(({ name, value }) => `${name}=${value}`).join("; "),
+    } });
+    expect(oldSession.status()).toBe(401);
+    const resetLogin = reset.getByRole("form", { name: "ورود با رمز عبور" });
+    await resetLogin.getByLabel("نام کاربری، ایمیل یا شمارهٔ تلفن").fill(username);
+    await resetLogin.locator('input[name="password"]').fill(newPassword);
+    await resetLogin.getByRole("button", { name: "ورود با رمز عبور" }).click();
+    await expect(reset.getByRole("button", { name: "منوی پروفایل" })).toBeVisible();
+  } finally {
+    await recovery.close();
+  }
 });

@@ -25,7 +25,7 @@ export const AuthChallengeRequest = z
       z.object({ kind: z.literal("email"), value: z.string().trim().toLowerCase().pipe(z.email()) }),
       z.object({ kind: z.literal("phone"), value: z.string().trim().max(24).transform(toAsciiDigits).pipe(z.string().regex(/^\+?\d{8,15}$/)) }),
     ]),
-    purpose: z.enum(["sign_up", "sign_in"]),
+    purpose: z.enum(["sign_up", "sign_in", "password_reset"]),
     registration: RegistrationInput.optional(),
   })
   .refine((input) => !input.registration || input.purpose === "sign_up")
@@ -46,3 +46,10 @@ export const AuthVerifyRequest = z
       .pipe(z.string().regex(/^\d{6}$/, "کد باید ۶ رقم باشد.")),
   })
   .meta({ id: "AuthVerifyRequest" });
+
+export const PasswordResetInput = AuthVerifyRequest.extend({
+  password: z.string().min(8).max(128),
+  passwordConfirmation: z.string().max(128),
+}).refine((input) => input.password === input.passwordConfirmation, {
+  path: ["passwordConfirmation"], message: "رمز عبور و تکرار آن یکسان نیستند.",
+}).meta({ id: "PasswordResetInput" });

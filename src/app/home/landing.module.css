@@ -157,7 +157,7 @@
 .profileHeading h2, .profilePopup p { margin: 0; font-size: 1rem; }
 .brand { display: inline-flex; align-items: center; gap: .45rem; color: #15312b; font-size: clamp(1rem, 3vw, 1.45rem); font-weight: 800; text-decoration: none; white-space: nowrap; }
 .brand span { display: grid; place-items: center; inline-size: 1.65em; block-size: 1.65em; background: #143d34; color: #e9f292; border-radius: .65em; }
-.header :is(.brand, .profileTrigger, .weather summary) {
+.header :is(.profileTrigger, .weather summary, [data-guest] > [data-auth]) {
   box-sizing: border-box;
   block-size: 48px;
   border: 1px solid #78918a;
@@ -165,13 +165,15 @@
   background: #f8fbf8;
   padding: 0 .55rem;
 }
-.header :is(.profileTrigger, .weather summary) {
+.header :is(.profileTrigger, .weather summary, [data-guest] > [data-auth]) {
   inline-size: clamp(5rem, 24vw, 7rem);
   justify-content: center;
 }
 .header .weather { display: flex; align-items: center; }
 .header .weather summary { display: flex; }
-.header .brand { border: 0; background: transparent; padding-inline: 0; }
+.header .brand { block-size: 48px; }
+.header [data-guest] > .button { border-color: transparent; background: #17483a; }
+.header [data-guest] > .button:hover { background: #10392e; }
 .button, .quiet { display: inline-flex; align-items: center; justify-content: center; min-block-size: 44px; padding: .45rem .85rem; border-radius: 12px; font: inherit; text-decoration: none; cursor: pointer; }
 .button { background: #17483a; color: white; border: 1px solid transparent; font-weight: 700; }
 .button:hover { background: #10392e; }
@@ -350,7 +352,7 @@
   .mobileWorkspace { display: block; }
   .header { gap: .35rem; }
   .headerActions { gap: .35rem; }
-  .header :is(.profileTrigger, .weather summary) {
+  .header :is(.profileTrigger, .weather summary, [data-guest] > [data-auth]) {
     inline-size: clamp(3.75rem, 20vw, 5.5rem);
     padding-inline: .25rem;
     gap: .25rem;

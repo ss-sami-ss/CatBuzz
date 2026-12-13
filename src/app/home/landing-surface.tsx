@@ -67,7 +67,7 @@ export function LandingSurface({ children, className, authenticated }: {
     <AuthPopup.Provider value={{ open: openAccount, authenticated }}>{children}</AuthPopup.Provider>
     <DetailsSurface centered open={purpose !== null} onOpenChange={(open) => { if (!open) closeAccount(); }}
       title={purpose === "sign_up" ? "عضویت در CatBuzz" : "ورود به CatBuzz"}>
-      {purpose && <AccountView key={purpose} purpose={purpose} inDialog onSessionChange={() => {
+      {purpose && <AccountView key={purpose} purpose={purpose} inDialog onOpenSignUp={() => setPurpose("sign_up")} onSessionChange={() => {
         closeAccount();
         router.refresh();
       }} />}
