@@ -348,6 +348,36 @@
   filter: drop-shadow(0 2px 3px #152f2c45);
 }
 .mapPanel .marker[data-point="cat"][hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .mapPanel .marker[data-excited] { z-index: 2; }
+  .marker[data-excited]::before {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+    width: 48px;
+    height: 48px;
+    left: calc(50% - 46px);
+    top: -4px;
+    transform-origin: 46px 42px;
+    mask: url(/cat-tail.svg) center/contain no-repeat;
+    background:
+      linear-gradient(160deg, #fff9 0 24%, transparent 25% 34%, #57351a33 35% 41%, transparent 42% 50%, #57351a33 51% 57%, transparent 58%),
+      var(--cat-color);
+    animation: happyTail 1.26s cubic-bezier(.42, 0, .32, 1) both;
+  }
+}
+@keyframes happyTail {
+  0%, 100% { transform: rotate(32deg) scale(.34); opacity: 0; }
+  9%, 91% { opacity: 1; }
+  18% { transform: rotate(-17deg) scale(1.04); }
+  30% { transform: rotate(13deg); }
+  42% { transform: rotate(-16deg); }
+  54% { transform: rotate(11deg); }
+  66% { transform: rotate(-12deg); }
+  78% { transform: rotate(7deg); }
+  86% { transform: rotate(-5deg); }
+}
 .face {
   display: block;
   width: 50px;

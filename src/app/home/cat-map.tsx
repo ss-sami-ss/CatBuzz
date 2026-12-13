@@ -127,6 +127,14 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
       button.dataset.urgent = String(urgent);
       if (tehran) {
         button.style.setProperty("--cat-color", colors[index]!);
+        button.addEventListener("pointerenter", event => {
+          if (event.pointerType === "mouse" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            button.dataset.excited = "";
+          }
+        });
+        const settle = () => { delete button.dataset.excited; };
+        button.addEventListener("animationend", settle);
+        button.addEventListener("animationcancel", settle);
         const face = document.createElement("span");
         face.className = styles.face!;
         const caption = document.createElement("span");
