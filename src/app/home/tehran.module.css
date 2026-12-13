@@ -80,3 +80,44 @@
 .toolbar :is(select,button) { min-width: 0; padding: .4rem; border: 1px solid #90b6a7; border-radius: 12px; font: inherit; color: #173b33; background: white; min-height: 44px; cursor: pointer; }
 .toolbar button { background: #174c41; color: white; }
 .toolbar small { grid-column: 1/-1; }
+.toggle {
+  position: absolute;
+  inset: .75rem .75rem auto auto;
+  background: #fffdf1ef;
+  color: #193931;
+  border: 1px solid #ffffffad;
+  box-shadow: 0 4px 18px #152e2b33;
+  font: 700 .85rem var(--font-sans);
+  padding: .55rem .9rem;
+  border-radius: 99px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.atmosphere { grid-column: 1/-1; display: grid; grid-template-columns: minmax(0, .9fr) minmax(0,1.1fr); gap: .5rem; }
+.atmosphere select { font-size: .85rem; }
+.sky { background: radial-gradient(ellipse, transparent 41%, #14242c77 110%); }
+.sky i { filter: blur(9px); opacity: .4; }
+.sky[data-sky="ابری"] i, .sky[data-sky="مه‌آلود"] i { scale: 2; opacity: .75; }
+.sky[data-sky="مه‌آلود"] { background: linear-gradient(160deg,#e5eeeed9,#dce5e437,#f7f3e099); }
+.sky[data-sky="بارانی"] { background: #122b4170; }
+.sky[data-sky="برفی"] { background: #dfeaff55; }
+.sky:is([data-sky="بارانی"],[data-sky="برفی"])::after {
+  content: "";
+  position: absolute;
+  inset: -120px 0 0;
+  background: radial-gradient(circle at 22% 35%,white 1.5px,transparent 2px),
+    radial-gradient(circle at 75% 75%,#fff9 2px,transparent 3px);
+  background-size: 61px 60px, 77px 120px;
+}
+.sky[data-sky="بارانی"]::after {
+  background: linear-gradient(109deg,transparent 47%,#dcf5ff99 49% 50%,transparent 52%) 0 0/37px 30px;
+  mask-image: repeating-linear-gradient(#000 0 12px, transparent 15px 30px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sky[data-sky="بارانی"]::after { animation: fall .75s linear infinite; }
+  .sky[data-sky="برفی"]::after { animation: fall 5s linear infinite; }
+}
+@keyframes fall { to { transform: translateY(120px); } }
+.vet { background: #fffdf0; color: #235148; box-shadow: 0 2px 7px #15251fa6; z-index: 1; }
+.sky svg { color: #fffce5; filter: drop-shadow(0 1px 2px #14221c); }
+.toggle { z-index: 3; }

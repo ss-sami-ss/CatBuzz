@@ -308,3 +308,11 @@
   .primaryLink:active, .secondaryLink:active, .page .card:active { transform: none; }
 }
 .mapPanel[data-tehran] .searchArea { inset-block: calc(clamp(19rem, 55vh, 37rem) - 4rem) auto; }
+.mapPanel[data-tehran] [data-point][hidden] { display: none; }
+.mapPanel[data-tehran] .marker { z-index: 1; }
+.mapPanel[data-tehran] .searchArea { z-index: 3; }
+.mapPanel[data-tehran] [data-overview] .marker:not([aria-pressed="true"]) {
+  min-width: 26px;
+  min-height: 26px;
+  font-size: .72rem;
+}

@@ -111,6 +111,7 @@ export function CatMap({ tehran = false, cats, clusters = emptyClusters, selecte
       button.type = "button";
       button.classList.add(styles.marker!);
       button.dataset.catId = cat.id;
+      if (tehran) Object.assign(button.dataset, { point: "cat", lng: cat.center[0], lat: cat.center[1] });
       button.dataset.urgent = String(urgent);
       button.textContent = urgent ? "فوری" : name;
       button.setAttribute("aria-label", urgent ? name + "، فوری" : name);
@@ -123,13 +124,14 @@ export function CatMap({ tehran = false, cats, clusters = emptyClusters, selecte
       for (const marker of markers.current) marker.remove();
       markers.current = [];
     };
-  }, [cats, engine, error, select]);
+  }, [cats, engine, error, select, tehran]);
 
   useEffect(() => {
     if (!engine || error) return;
     const groupMarkers = clusters.map(({ center, count }) => {
       const marker = document.createElement("button");
       marker.type = "button";
+      if (tehran) Object.assign(marker.dataset, { point: "group", lng: center[0], lat: center[1] });
       marker.className = styles.marker + " " + styles.cluster;
       marker.textContent = count.toLocaleString("fa-IR");
       marker.setAttribute("aria-label", `بررسی محدودهٔ گروه ${marker.textContent} گربه`);
@@ -144,7 +146,7 @@ export function CatMap({ tehran = false, cats, clusters = emptyClusters, selecte
       return new engine.Marker({ element: marker }).setLngLat(center).addTo(engine.map);
     });
     return () => { for (const marker of groupMarkers) marker.remove(); };
-  }, [applyBounds, clusters, engine, error, remember]);
+  }, [applyBounds, clusters, engine, error, remember, tehran]);
 
   useEffect(() => {
     for (const marker of markers.current) {

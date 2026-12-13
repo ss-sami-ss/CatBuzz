@@ -121,7 +121,18 @@ test("Tehran overview and veterinary locations", async ({ page }) => {
   const list = page.getByRole("combobox", { name: "دامپزشکی‌های تهران" });
   await expect(list).toBeVisible({ timeout: 18000 });
   await expect(list.locator("option")).toHaveCount(31);
+  await page.getByLabel("فصل نقشه").selectOption("2");
+  await page.getByLabel("هوای نقشه").selectOption("برفی");
+  await expect(page.locator('[data-sky="برفی"]')).toBeVisible();
+  await page.getByRole("button", { name: "نقشهٔ ساده" }).click();
+  await expect(page.locator("[data-sky]")).toHaveCount(0);
+  await page.getByRole("button", { name: "نمای فصلی" }).click();
+  await expect(page.getByLabel("فصل نقشه")).toHaveValue("2");
   await page.getByRole("button", { name: "نمای تهران" }).click();
+  await expect(page.locator("[data-overview]")).toHaveCount(1, { timeout: 12000 });
+  const points = page.locator("[data-point]:visible");
+  expect(await points.count()).toBeGreaterThan(0);
+  expect(await points.count()).toBeLessThanOrEqual(3);
   await list.selectOption({ index: 2 });
   await expect(page.getByRole("button", { name: "دامپزشکی تهران کلینیک" })).toHaveAttribute("aria-pressed", "true");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);

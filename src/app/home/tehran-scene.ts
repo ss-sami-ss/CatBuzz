@@ -1,0 +1,61 @@
+﻿import type { Map as LibreMap } from "maplibre-gl";
+
+export const seasons = ["بهار", "تابستان", "پاییز", "زمستان"];
+const colors = [
+  ["#94ad64", "#49793d", "#254f58"],
+  ["#758941", "#365c34", "#1b4447"],
+  ["#aa8349", "#cc6626", "#244341"],
+  ["#bbc8c4", "#608080", "#477587"],
+];
+
+export function currentSeason() {
+  const month = new Intl.DateTimeFormat("en-US-u-ca-persian", { timeZone: "Asia/Tehran", month: "numeric" }).format(new Date());
+  return Math.floor((Number(month) - 1) / 3);
+}
+
+export function paintScene(map: LibreMap, simple: boolean, season: number) {
+  const [land, trees, lake] = simple ? ["#f7e9cc", "#88d899", "#73cce3"] : colors[season]!;
+  map.setPaintProperty("land", "background-color", land);
+  map.setPaintProperty("gardens", "fill-extrusion-color", trees);
+  map.setPaintProperty("gardens", "fill-extrusion-height", simple ? 0 : 32);
+  map.setPaintProperty("lake", "fill-color", lake);
+  if (map.getLayer("canopy")) map.setLayoutProperty("canopy", "visibility", simple ? "none" : "visible");
+  for (const [id, original] of Object.entries({ street: "#fffaf0", road: "#fffdf6", major: "#ffc576", "road-edge": "#dbc6ac", "major-edge": "#d58f62" })) {
+    const edge = id.endsWith("edge");
+    map.setPaintProperty(id, "line-color", simple ? original : edge ? "#312f26" : "#fff4d2");
+    const start = id === "street" ? 13 : id.startsWith("road") ? 11 : 9;
+    map.setPaintProperty(id, "line-opacity", ["interpolate", ["linear"], ["zoom"], start - 1, 0, start, simple ? 1 : edge ? .35 : .72]);
+    const width = id === "street" ? 3 : id.startsWith("road") ? 6 : 8;
+    const size = (width + (edge ? 2 : 0)) * (simple ? 1 : .46);
+    map.setPaintProperty(id, "line-width", ["interpolate", ["linear"], ["zoom"], 9, size * .22, 13, size, 16, size * 3]);
+  }
+}
+
+// Stable random priority for the lifetime of the map. Work in screen space so
+// nearby points share a slot even when the map is tilted.
+export function arrangePins(map: LibreMap, ranks: WeakMap<HTMLElement, number>) {
+  const host = map.getContainer();
+  const zoom = map.getZoom();
+  const far = zoom < 11;
+  host.toggleAttribute("data-overview", far);
+  const limits = far ? [1, 2] : zoom < 13 ? [2, 4] : zoom < 15 ? [5, 8] : [Infinity, Infinity];
+  const placed: { x: number; y: number }[] = [];
+  const points = Array.from(host.querySelectorAll<HTMLElement>("[data-point]")).map(pin => {
+    if (!ranks.has(pin)) ranks.set(pin, Math.random());
+    const chosen = pin.getAttribute("aria-pressed") === "true";
+    const cat = pin.dataset.point !== "vet";
+    const priority = chosen ? 4 : !far && pin.dataset.urgent === "true" ? 3 : cat ? 2 : 0;
+    return { pin, chosen, index: cat ? 0 : 1, rank: priority + ranks.get(pin)! };
+  });
+  for (const { pin, chosen, index } of points.sort((a,b) => b.rank - a.rank)) {
+    const pt = map.project([Number(pin.dataset.lng), Number(pin.dataset.lat)]);
+    const inside = pt.x >= 0 && pt.y >= 0 && pt.x < host.clientWidth && pt.y < host.clientHeight;
+    const gap = far ? 72 : zoom < 13 ? 58 : zoom < 15 ? 44 : 0;
+    const show = chosen || (inside && limits[index]! > 0 && !placed.some(p => Math.hypot(p.x - pt.x, p.y - pt.y) < gap));
+    pin.hidden = !show;
+    if (show) {
+      placed.push(pt);
+      limits[index] = limits[index]! - 1;
+    }
+  }
+}
