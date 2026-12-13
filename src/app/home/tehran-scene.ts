@@ -1,11 +1,11 @@
-﻿import type { Map as LibreMap } from "maplibre-gl";
+import type { Map as LibreMap } from "maplibre-gl";
 
 export const seasons = ["بهار", "تابستان", "پاییز", "زمستان"];
 const colors = [
   ["#94ad64", "#49793d", "#254f58"],
   ["#758941", "#365c34", "#1b4447"],
-  ["#aa8349", "#cc6626", "#244341"],
-  ["#bbc8c4", "#608080", "#477587"],
+  ["#699846", "#397437", "#244341"],
+  ["#84ad85", "#4f865e", "#477587"],
 ];
 
 export function currentSeason() {
@@ -20,14 +20,17 @@ export function paintScene(map: LibreMap, simple: boolean, season: number) {
   map.setPaintProperty("gardens", "fill-extrusion-height", simple ? 0 : 32);
   map.setPaintProperty("lake", "fill-color", lake);
   if (map.getLayer("canopy")) map.setLayoutProperty("canopy", "visibility", simple ? "none" : "visible");
-  for (const [id, original] of Object.entries({ street: "#fffaf0", road: "#fffdf6", major: "#ffc576", "road-edge": "#dbc6ac", "major-edge": "#d58f62" })) {
-    const edge = id.endsWith("edge");
-    map.setPaintProperty(id, "line-color", simple ? original : edge ? "#312f26" : "#fff4d2");
-    const start = id === "street" ? 13 : id.startsWith("road") ? 11 : 9;
-    map.setPaintProperty(id, "line-opacity", ["interpolate", ["linear"], ["zoom"], start - 1, 0, start, simple ? 1 : edge ? .35 : .72]);
-    const width = id === "street" ? 3 : id.startsWith("road") ? 6 : 8;
-    const size = (width + (edge ? 2 : 0)) * (simple ? 1 : .46);
-    map.setPaintProperty(id, "line-width", ["interpolate", ["linear"], ["zoom"], 9, size * .22, 13, size, 16, size * 3]);
+  for (const [kind, width, original] of [["street", 3, "#fffaf0"], ["road", 6, "#fffdf6"], ["major", 9, "#ffc576"]] as const) {
+    const start = kind === "street" ? 13 : kind === "road" ? 11 : 9;
+    for (const id of [kind + "-edge", kind]) {
+      const edge = id !== kind;
+      const color = simple ? (edge ? "#d6bc9c" : original) : edge ? "#dde1cd" : kind === "street" ? "#aeb3a7" : "#717e80";
+      map.setPaintProperty(id, "line-color", color);
+      map.setPaintProperty(id, "line-opacity", ["interpolate", ["linear"], ["zoom"], start - 1, 0, start, 1]);
+      const size = width + (edge ? 2 : 0);
+      map.setPaintProperty(id, "line-width", ["interpolate", ["linear"], ["zoom"], 9, size * .26, 13, size, 16, size * 2.8]);
+    }
+    if (kind !== "street") map.setLayoutProperty(kind + "-lane", "visibility", simple ? "none" : "visible");
   }
 }
 

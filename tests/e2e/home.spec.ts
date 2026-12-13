@@ -124,6 +124,13 @@ test("Tehran overview and veterinary locations", async ({ page }) => {
   await page.getByLabel("فصل نقشه").selectOption("2");
   await page.getByLabel("هوای نقشه").selectOption("برفی");
   await expect(page.locator('[data-sky="برفی"]')).toBeVisible();
+  const strength = page.getByRole("slider", { name: /شدت بارش/ });
+  await strength.press("End");
+  await expect(strength).toHaveValue("1");
+  await page.getByLabel("هوای نقشه").selectOption("بارانی");
+  await expect(page.locator('canvas[data-sky="بارانی"]')).toBeVisible();
+  await strength.press("Home");
+  await expect(strength).toHaveValue("0.05");
   await page.getByRole("button", { name: "نقشهٔ ساده" }).click();
   await expect(page.locator("[data-sky]")).toHaveCount(0);
   await page.getByRole("button", { name: "نمای فصلی" }).click();

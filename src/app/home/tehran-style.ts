@@ -1,4 +1,4 @@
-﻿import type { StyleSpecification, LineLayerSpecification } from "maplibre-gl";
+import type { StyleSpecification, LineLayerSpecification } from "maplibre-gl";
 
 function road(kind: string, width: number, color: string, shadow = false): LineLayerSpecification {
   return {
@@ -13,6 +13,18 @@ function road(kind: string, width: number, color: string, shadow = false): LineL
   };
 }
 
+function lane(kind: string, zoom: number): LineLayerSpecification {
+  return {
+    id: kind + "-lane", type: "line", source: "tehran", minzoom: zoom,
+    filter: ["==", "kind", kind],
+    paint: {
+      "line-color": kind === "major" ? "#ffe89a" : "#fff",
+      "line-dasharray": [4, 4],
+      "line-width": ["interpolate", ["linear"], ["zoom"], 11, .7, 16, 1.6],
+    },
+  };
+}
+
 export const tehranStyle: StyleSpecification = {
   version: 8,
   sources: { tehran: { type: "geojson", data: "/tehran.geojson" } },
@@ -22,8 +34,8 @@ export const tehranStyle: StyleSpecification = {
       paint: { "fill-extrusion-color": "#88d899", "fill-extrusion-height": 22 } },
     { id: "lake", type: "fill", source: "tehran", filter: ["==", "kind", "water"],
       paint: { "fill-color": "#73cce3" } },
-    road("street", 3, "#fffaf0"),
-    road("road", 7, "#dbc6ac", true), road("road", 6, "#fffdf6"),
-    road("major", 10, "#d58f62", true), road("major", 8, "#ffc576"),
+    road("street", 5, "#dde1cd", true), road("street", 3, "#fffaf0"),
+    road("road", 7, "#dbc6ac", true), road("road", 6, "#fffdf6"), lane("road", 13),
+    road("major", 10, "#d58f62", true), road("major", 8, "#ffc576"), lane("major", 11),
   ],
 };

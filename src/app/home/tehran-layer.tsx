@@ -3,6 +3,7 @@ import type { Map as LibreMap, Marker as LibreMarker } from "maplibre-gl";
 import vets from "./tehran-vets.json";
 import styles from "./tehran.module.css";
 import { cities, loadWeather } from "./weather-data";
+import { MapWeather } from "./map-weather";
 import { arrangePins, currentSeason, paintScene, seasons } from "./tehran-scene";
 
 const skies = ["صاف", "ابری", "مه‌آلود", "بارانی", "برفی"];
@@ -12,15 +13,17 @@ export function TehranLayer({ map, Marker }: { map: LibreMap; Marker: typeof Lib
   const [simple, setSimple] = useState(false);
   const [season, setSeason] = useState("");
   const [preview, setPreview] = useState("");
-  const [weather, setWeather] = useState("");
+  const [weather, setWeather] = useState({ description: "", intensity: 0 });
+  const [strength, setStrength] = useState(.5);
   const activeSeason = season === "" ? currentSeason() : Number(season);
-  const sky = preview || weather;
+  const sky = preview || weather.description;
+  const texture = activeSeason === 2 ? "fall" : activeSeason === 3 ? "frost" : "canopy";
 
   useEffect(() => {
     let alive = true;
-    const refresh = () => loadWeather(cities[0]!).then(({ description }) => {
-      if (alive) setWeather(description === "رعدوبرق" ? "بارانی" : description);
-    }).catch(() => { if (alive) setWeather("ناموجود"); });
+    const refresh = () => loadWeather(cities[0]!).then(({ description, intensity }) => {
+      if (alive) setWeather({ description: description === "رعدوبرق" ? "بارانی" : description, intensity });
+    }).catch(() => { if (alive) setWeather({ description: "ناموجود", intensity: 0 }); });
     void refresh();
     const timer = window.setInterval(refresh, 900000);
     return () => { alive = false; window.clearInterval(timer); };
@@ -28,14 +31,19 @@ export function TehranLayer({ map, Marker }: { map: LibreMap; Marker: typeof Lib
 
   useEffect(() => {
     let alive = true;
-    void map.loadImage("/canopy.png").then(({ data }) => {
-      if (!alive || map.hasImage("foliage")) return;
-      map.addImage("foliage", data, { pixelRatio: 2 });
-      map.addLayer({ id: "canopy", type: "background", layout: { visibility: map.getContainer().hasAttribute("data-simple") ? "none" : "visible" },
-        paint: { "background-pattern": "foliage", "background-opacity": .82 } }, "lake");
-    }).catch(() => { /* Solid seasonal colors remain usable offline. */ });
+    async function load() {
+      if (!map.hasImage(texture)) {
+        const { data } = await map.loadImage("/" + texture + ".png");
+        if (!alive) return;
+        map.addImage(texture, data, { pixelRatio: 2 });
+      }
+      if (map.getLayer("canopy")) map.setPaintProperty("canopy", "background-pattern", texture);
+      else map.addLayer({ id: "canopy", type: "background", layout: { visibility: map.getContainer().hasAttribute("data-simple") ? "none" : "visible" },
+        paint: { "background-pattern": texture, "background-opacity": .94 } }, "gardens");
+    }
+    void load().catch(() => { /* Keep seasonal land colors when the texture is unavailable. */ });
     return () => { alive = false; };
-  }, [map]);
+  }, [map, texture]);
 
   useEffect(() => {
     map.getContainer().toggleAttribute("data-simple", simple);
@@ -77,12 +85,7 @@ export function TehranLayer({ map, Marker }: { map: LibreMap; Marker: typeof Lib
   }, [map, selected]);
 
   return <>
-    {!simple && <div className={styles.sky} data-sky={sky} aria-hidden="true">
-      <i /><i /><i />
-      {[0, 1, 2].map(n => <svg key={n} viewBox="0 0 32 14">
-        <path d="M1 2 Q11 1 16 12 Q21 1 31 2" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-      </svg>)}
-    </div>}
+    {!simple && <MapWeather map={map} sky={sky} intensity={preview ? strength : weather.intensity} />}
     <button type="button" className={styles.toggle} aria-pressed={simple} onClick={() => {
       setSimple(!simple);
       map.easeTo({ pitch: simple ? 26 : 0, duration: 300 });
@@ -94,9 +97,14 @@ export function TehranLayer({ map, Marker }: { map: LibreMap; Marker: typeof Lib
           {seasons.map((name, i) => <option key={name} value={i}>{name}</option>)}
         </select>
         <select aria-label="هوای نقشه" value={preview} onChange={e => setPreview(e.target.value)}>
-          <option value="">هوای تهران · {weather || "در حال دریافت…"}</option>
+          <option value="">هوای تهران · {weather.description || "در حال دریافت…"}</option>
           {skies.map(name => <option key={name} value={name}>آزمایشی · {name}</option>)}
         </select>
+        {(preview === "برفی" || preview === "بارانی") && <label className={styles.strength}>
+          شدت بارش
+          <input type="range" min="0.05" max="1" step="0.05" value={strength} onChange={e => setStrength(e.target.valueAsNumber)} />
+          {strength < .35 ? "ملایم" : strength < .7 ? "متوسط" : "شدید"}
+        </label>}
       </div>}
       <button type="button" onClick={() => {
         select("");
