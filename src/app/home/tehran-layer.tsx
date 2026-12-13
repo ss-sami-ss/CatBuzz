@@ -65,10 +65,9 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
       pin.title = preview ? name + " · تأییدنشده" : name;
       pin.setAttribute("aria-label", name);
       pin.className = styles.vet!;
-      pin.textContent = "✚";
       pin.dataset.id = id;
       pin.onclick = event => { event.stopPropagation(); select(id); };
-      return new Marker({ element: pin }).setLngLat([lng, lat]).addTo(map);
+      return new Marker({ element: pin, anchor: "bottom" }).setLngLat([lng, lat]).addTo(map);
     });
     const ranks = new WeakMap<HTMLElement, number>();
     const resize = () => arrangePins(map, ranks);

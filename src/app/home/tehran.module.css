@@ -4,22 +4,23 @@
   height: var(--map-height);
   overflow: hidden;
   pointer-events: none;
-  background: linear-gradient(#89cde84d, transparent 24%);
+  width: 100%;
+  background: var(--map-tint);
 }
 .vet {
-  border: 2px solid white;
-  background: linear-gradient(#f78278, #c74453);
-  border-radius: 50%;
-  width: 30px;
-  height: 30px;
-  color: white;
-  font: bold 17px/1 sans-serif;
+  border: 0;
+  background: url(/clinic-pin.svg) center/contain no-repeat;
+  border-radius: 50% 50% 45% 45%;
+  width: 44px;
+  height: 47px;
   padding: 0;
-  box-shadow: 0 3px #993944, 0 6px 8px #563b3655;
+  filter: drop-shadow(0 3px 3px #143c364d);
+  z-index: 1;
   cursor: pointer;
 }
-.vet:is(:hover, :focus-visible, [aria-pressed="true"]) { outline: 3px solid #163e39; z-index: 2; }
-[data-overview] .vet { width: 24px; height: 24px; font-size: 14px; }
+.vet:is(:hover, :focus-visible, [aria-pressed="true"]) { filter: drop-shadow(0 3px 5px #00483fa3); z-index: 2; }
+.vet:focus-visible { outline: 3px solid #163e39; }
+[data-overview] .vet { width: 34px; height: 36px; }
 .toolbar { display: grid; grid-template-columns: auto minmax(0,1fr); gap: .5rem; padding: .75rem; }
 .toolbar :is(select,button) { min-width: 0; padding: .4rem; border: 1px solid #90b6a7; border-radius: 12px; font: inherit; color: #173b33; background: white; min-height: 44px; cursor: pointer; }
 .toolbar button { background: #174c41; color: white; }
@@ -39,10 +40,6 @@
 }
 .atmosphere { grid-column: 1/-1; display: grid; grid-template-columns: minmax(0, .9fr) minmax(0,1.1fr); gap: .5rem; }
 .atmosphere select { font-size: .85rem; }
-.vet { background: #fffdf0; color: #235148; box-shadow: 0 2px 7px #15251fa6; z-index: 1; }
-.sky { width: 100%; background: radial-gradient(ellipse, transparent 58%, #0d463632); }
-.sky[data-sky="مه‌آلود"] { background: #edf7ff50; }
-.sky[data-sky="بارانی"] { background: #24406d30; }
 .strength { grid-column: 1/-1; display: flex; align-items: center; gap: .7rem; font-size: .85rem; }
 .strength input { min-width: 0; flex: 1; accent-color: #19644f; }
 .toggle { z-index: 3; }

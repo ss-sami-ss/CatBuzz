@@ -68,8 +68,13 @@
 
 .mapPanel[data-tehran] {
   --map-height: clamp(26rem, 82svh, 62rem);
-  background: var(--map-land, #e3ebdf);
+  --map-tint: transparent;
+  background: linear-gradient(var(--map-tint), var(--map-tint)), var(--map-land, #e3ebdf);
 }
+.mapPanel:has([data-sky="ابری"]) { --map-tint: #49678620; }
+.mapPanel:has([data-sky="مه‌آلود"]) { --map-tint: #edf7ff50; }
+.mapPanel:has([data-sky="بارانی"]) { --map-tint: #24406d30; }
+.mapPanel:has([data-sky="برفی"]) { --map-tint: #f5fbff80; }
 
 .map {
   direction: ltr;
@@ -413,7 +418,7 @@
 .pinInfo button { position: absolute; top: .65rem; left: .65rem; }
 .pinInfo button:hover, .location p button:hover { background: #d1e7dc; }
 .pinInfo .face { width: 62px; flex-shrink: 0; }
-.clinicIcon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px; background: #174c41; color: white; font-size: 1.6rem; }
+.clinicIcon { width: 60px; height: 64px; flex-shrink: 0; background: url(/clinic-pin.svg) center/contain no-repeat; }
 .pinInfo strong { font-size: 1.1rem; }
 .pinInfo small { color: #81500a; }
 .pinInfo p { margin: 0; }

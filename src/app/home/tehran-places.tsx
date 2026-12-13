@@ -101,7 +101,7 @@ export function TehranPlaces({ map, slot }: { map: LibreMap; slot: HTMLElement }
       const width = host.clientWidth, height = host.clientHeight;
       const occupied = Array.from(map.getContainer().querySelectorAll<HTMLElement>("[data-point]:not([hidden])"), pin => {
         const { x, y } = map.project([Number(pin.dataset.lng), Number(pin.dataset.lat)]);
-        return { x, y, half: 21 };
+        return { x, y: pin.dataset.point === "vet" ? y - pin.offsetHeight / 2 : y, half: 21 };
       });
       const names = new Set<string>();
       const fragment = document.createDocumentFragment();

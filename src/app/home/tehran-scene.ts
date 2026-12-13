@@ -68,7 +68,12 @@ export function arrangePins(map: LibreMap, ranks: WeakMap<HTMLElement, number>) 
   });
   for (const { pin, chosen, index } of points.sort((a,b) => b.rank - a.rank)) {
     const pt = map.project([Number(pin.dataset.lng), Number(pin.dataset.lat)]);
-    const inside = pt.x >= 0 && pt.y >= 0 && pt.x < host.clientWidth && pt.y < host.clientHeight;
+    const radius = index === 1 ? (far ? 18 : 23.5) : 0;
+    pt.y -= radius;
+    const underControl = index === 1 && ((pt.x < 54 + radius && pt.y < 140 + radius)
+      || (pt.x > host.clientWidth - 120 - radius && pt.y < 60 + radius));
+    const inside = !underControl && pt.x >= radius && pt.y >= radius
+      && pt.x < host.clientWidth - radius && pt.y < host.clientHeight - radius;
     const gap = far ? 72 : zoom < 13 ? 58 : zoom < 15 ? 44 : 0;
     const show = chosen || (inside && limits[index]! > 0 && !placed.some(p => Math.hypot(p.x - pt.x, p.y - pt.y) < gap));
     pin.hidden = !show;

@@ -249,7 +249,7 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20"><path d="M4 4L16 16M4 16L16 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
             </button>
             {cat ? <span aria-hidden="true" className={styles.face} style={{ backgroundColor: colors[cats.indexOf(cat)] }} />
-              : <span className={styles.clinicIcon} aria-hidden="true">✚</span>}
+              : <span className={styles.clinicIcon} aria-hidden="true" />}
             <strong>{vet?.name ?? cat?.name ?? "گربهٔ بی‌نام"}</strong>
             {vet?.preview && <small>نمای آزمایشی · تأییدنشده</small>}
             {vet ? <><p>نشانی‌ — {vet.address || "ثبت نشده"}</p>

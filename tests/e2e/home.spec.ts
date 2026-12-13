@@ -151,6 +151,10 @@ test("Tehran overview and veterinary locations", async ({ page }) => {
   await expect(strength).toHaveValue("1");
   await page.getByLabel("هوای نقشه").selectOption("بارانی");
   await expect(page.locator('canvas[data-sky="بارانی"]')).toBeVisible();
+  const panel = page.locator("[data-tehran]");
+  const tint = await panel.locator("[data-sky]").evaluate(node => getComputedStyle(node).backgroundColor);
+  expect(tint).not.toBe("rgba(0, 0, 0, 0)");
+  expect(await panel.evaluate(node => getComputedStyle(node).backgroundImage)).toContain(tint);
   await strength.press("Home");
   await expect(strength).toHaveValue("0.05");
   await page.getByRole("button", { name: "نقشهٔ ساده" }).click();
