@@ -30,8 +30,8 @@ export const tehranStyle: StyleSpecification = {
   sources: { tehran: { type: "geojson", data: "/tehran.geojson" } },
   layers: [
     { id: "land", type: "background", paint: { "background-color": "#f7e9cc" } },
-    { id: "gardens", type: "fill-extrusion", source: "tehran", filter: ["==", "kind", "park"],
-      paint: { "fill-extrusion-color": "#88d899", "fill-extrusion-height": 22 } },
+    { id: "gardens", type: "fill", source: "tehran", filter: ["==", "kind", "park"],
+      paint: { "fill-color": "#88d899" } },
     { id: "lake", type: "fill", source: "tehran", filter: ["==", "kind", "water"],
       paint: { "fill-color": "#73cce3" } },
     road("street", 5, "#dde1cd", true), road("street", 3, "#fffaf0"),

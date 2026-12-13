@@ -4,6 +4,7 @@ import vets from "./tehran-vets.json";
 import styles from "./tehran.module.css";
 import { cities, loadWeather } from "./weather-data";
 import { MapWeather } from "./map-weather";
+import { TehranPlaces } from "./tehran-places";
 import { arrangePins, currentSeason, paintScene, seasons } from "./tehran-scene";
 
 const skies = ["صاف", "ابری", "مه‌آلود", "بارانی", "برفی"];
@@ -37,9 +38,10 @@ export function TehranLayer({ map, Marker }: { map: LibreMap; Marker: typeof Lib
         if (!alive) return;
         map.addImage(texture, data, { pixelRatio: 2 });
       }
-      if (map.getLayer("canopy")) map.setPaintProperty("canopy", "background-pattern", texture);
-      else map.addLayer({ id: "canopy", type: "background", layout: { visibility: map.getContainer().hasAttribute("data-simple") ? "none" : "visible" },
-        paint: { "background-pattern": texture, "background-opacity": .94 } }, "gardens");
+      if (map.getLayer("canopy")) map.setPaintProperty("canopy", "fill-pattern", texture);
+      else map.addLayer({ id: "canopy", type: "fill", source: "tehran", filter: ["==", "kind", "park"],
+        layout: { visibility: map.getContainer().hasAttribute("data-simple") ? "none" : "visible" },
+        paint: { "fill-pattern": texture, "fill-opacity": .96 } }, "lake");
     }
     void load().catch(() => { /* Keep seasonal land colors when the texture is unavailable. */ });
     return () => { alive = false; };
@@ -86,6 +88,7 @@ export function TehranLayer({ map, Marker }: { map: LibreMap; Marker: typeof Lib
 
   return <>
     {!simple && <MapWeather map={map} sky={sky} intensity={preview ? strength : weather.intensity} />}
+    <TehranPlaces map={map} />
     <button type="button" className={styles.toggle} aria-pressed={simple} onClick={() => {
       setSimple(!simple);
       map.easeTo({ pitch: simple ? 26 : 0, duration: 300 });

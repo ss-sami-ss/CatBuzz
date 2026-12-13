@@ -63,3 +63,63 @@
 .strength { grid-column: 1/-1; display: flex; align-items: center; gap: .7rem; font-size: .85rem; }
 .strength input { min-width: 0; flex: 1; accent-color: #19644f; }
 .toggle { z-index: 3; }
+.placeLabels {
+  position: absolute;
+  inset: 0 0 auto;
+  height: clamp(19rem, 55vh, 37rem);
+  overflow: hidden;
+  pointer-events: none;
+}
+.placeLabels span {
+  position: absolute;
+  translate: -50% -50%;
+  white-space: nowrap;
+  font: 600 .79rem/1.65 var(--font-sans);
+  color: #344849;
+  text-shadow: 1px 1px 2px white, -1px -1px 2px white, 0 0 4px white;
+  -webkit-text-stroke: 3px #fffffff0;
+  paint-order: stroke fill;
+}
+.placeLabels span[data-kind="0"] { color: #163e34; font-weight: 800; font-size: .97rem; }
+.placeLabels span[data-focus] {
+  background: #134d42;
+  color: white;
+  border-radius: 12px;
+  padding: .32rem .68rem;
+  box-shadow: 0 3px 9px #16382740;
+  text-shadow: none;
+  -webkit-text-stroke: 0;
+  translate: -50% calc(-100% - 10px);
+}
+.placeLabels span[data-focus]::after {
+  content: "";
+  position: absolute;
+  top: 99%;
+  left: calc(50% - 8px);
+  border: 8px solid transparent;
+  border-top-color: #134d42;
+}
+.placeSearch {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: .5rem;
+  padding: .75rem .75rem 0;
+}
+.placeSearch :is(input, button) {
+  font: inherit;
+  border-radius: 12px;
+  border: 1px solid #90b6a7;
+  min-height: 44px;
+  min-width: 0;
+  padding: .35rem .7rem;
+  color: #173b33;
+  background: white;
+}
+.placeSearch button { cursor: pointer; }
+.placeSearch button[type="submit"] { background: #174c41; color: white; }
+.placeSearch button:disabled { opacity: .65; cursor: default; }
+.placeSearch :is(ul, small, .clearPlace) { grid-column: 1/-1; }
+.placeSearch ul { list-style: none; padding: 0; margin: 0; max-height: 13rem; overflow-y: auto; }
+.placeSearch li button { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem; text-align: start; }
+.placeSearch li button:is(:hover, :focus-visible) { background: #deefe4; }
+.placeSearch small { color: #445f55; }

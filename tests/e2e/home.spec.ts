@@ -144,3 +144,20 @@ test("Tehran overview and veterinary locations", async ({ page }) => {
   await expect(page.getByRole("button", { name: "دامپزشکی تهران کلینیک" })).toHaveAttribute("aria-pressed", "true");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+test("Persian map search opens a neighbourhood and then a local street at maximum zoom", async ({ page }) => {
+  await page.goto("/discover");
+  const search = page.getByRole("searchbox", { name: "جست‌وجوی مکان در تهران" });
+  await expect(search).toBeEnabled({ timeout: 20000 });
+  await search.fill("ناموجودآزمایشی");
+  await expect(page.getByText(/مکانی پیدا نشد/)).toBeVisible();
+  await search.fill("یوسف‌آباد");
+  await search.press("Enter");
+  await expect(page.locator("[data-focus]")).toHaveText("یوسف آباد");
+  await expect(page.locator('[data-kind="3"]')).toHaveCount(0);
+  await search.fill("فضل اللهی");
+  await page.getByRole("search", { name: "جست‌وجوی مکان در تهران" }).getByRole("button", { name: /فضل اللهی/ }).first().click();
+  await expect(page.locator('[data-kind="3"][data-focus]')).toBeVisible({ timeout: 12000 });
+  await expect(page.getByRole("button", { name: "بزرگ‌نمایی", exact: true })).toBeDisabled({ timeout: 12000 });
+  await expect(page.locator('[data-kind="3"]:not([data-focus])').first()).toBeVisible();
+});

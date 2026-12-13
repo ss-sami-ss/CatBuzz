@@ -66,7 +66,7 @@ export function CatMap({ tehran = false, cats, clusters = emptyClusters, selecte
         bounds: savedCamera ? undefined : initialBounds,
         fitBoundsOptions: { padding: 28, animate: false },
         minZoom: tehran ? 8 : 10,
-        maxZoom: 16,
+        maxZoom: tehran ? 17 : 16,
         scrollZoom: false,
         dragRotate: false,
         pitchWithRotate: false,

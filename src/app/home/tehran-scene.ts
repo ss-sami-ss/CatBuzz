@@ -2,10 +2,10 @@ import type { Map as LibreMap } from "maplibre-gl";
 
 export const seasons = ["بهار", "تابستان", "پاییز", "زمستان"];
 const colors = [
-  ["#94ad64", "#49793d", "#254f58"],
-  ["#758941", "#365c34", "#1b4447"],
-  ["#699846", "#397437", "#244341"],
-  ["#84ad85", "#4f865e", "#477587"],
+  ["#deebdf", "#49793d", "#58abbc"],
+  ["#e3ebdf", "#365c34", "#56a8b6"],
+  ["#e6eadf", "#397437", "#59a4b4"],
+  ["#e1ebef", "#4f865e", "#639eaf"],
 ];
 
 export function currentSeason() {
@@ -16,8 +16,7 @@ export function currentSeason() {
 export function paintScene(map: LibreMap, simple: boolean, season: number) {
   const [land, trees, lake] = simple ? ["#f7e9cc", "#88d899", "#73cce3"] : colors[season]!;
   map.setPaintProperty("land", "background-color", land);
-  map.setPaintProperty("gardens", "fill-extrusion-color", trees);
-  map.setPaintProperty("gardens", "fill-extrusion-height", simple ? 0 : 32);
+  map.setPaintProperty("gardens", "fill-color", trees);
   map.setPaintProperty("lake", "fill-color", lake);
   if (map.getLayer("canopy")) map.setLayoutProperty("canopy", "visibility", simple ? "none" : "visible");
   for (const [kind, width, original] of [["street", 3, "#fffaf0"], ["road", 6, "#fffdf6"], ["major", 9, "#ffc576"]] as const) {
