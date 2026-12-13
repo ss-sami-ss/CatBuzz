@@ -97,10 +97,18 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   if (mobile) await hamburger.click();
   await expect(workspace.getByRole("link", { name: "نقشه و پرونده‌ها" })).toBeVisible();
   await expect(workspace.getByRole("link", { name: "مأموریت‌های داوطلبی" })).toHaveCount(0);
+  await workspace.getByRole("link", { name: "نقشه و پرونده‌ها" }).click();
+  await expect(page).toHaveURL(/\/discover$/);
+  await expect(page.getByRole("navigation", { name: "مسیر بخش" })).toHaveCount(0);
+  if (mobile) await hamburger.click();
+  const active = workspace.locator('[aria-current="page"]');
+  await expect(active).toHaveText("نقشه و پرونده‌ها");
+  await expect(active).toHaveCSS("background-image", /linear-gradient/);
   if (mobile) {
     await page.keyboard.press("Escape");
     await expect(workspace).toHaveCount(0);
   }
+  await page.goto("/");
   await profileMenu.click();
   await expect(profileMenu).toContainText(username);
   await page.getByRole("button", { name: "ویرایش پروفایل" }).click();

@@ -33,13 +33,13 @@ const details: Record<string, string> = {
   "operations/mission-metrics": "شاخص‌های مأموریت",
 };
 
-export function PageFrame({ children }: { children: ReactNode }) {
+export function PageFrame({ children, hasWorkspace }: { children: ReactNode; hasWorkspace: boolean }) {
   const [root, nested] = (usePathname() ?? "/").split("/").filter(Boolean);
   const section = root ? sections[root] : undefined;
   const detail = nested ? details[`${root}/${nested}`] ?? section?.[1] : undefined;
 
   return <div className={styles.siteBody} data-interior={root ? "" : undefined}>
-    {section && <nav aria-label="مسیر بخش" className={styles.breadcrumbs}>
+    {section && (!hasWorkspace || detail) && <nav aria-label="مسیر بخش" className={styles.breadcrumbs}>
       {detail ? <><Link href={`/${root}`}>{section[0]}</Link><span aria-hidden="true">‹</span><span aria-current="page">{detail}</span></>
         : <span aria-current="page">{section[0]}</span>}
     </nav>}
