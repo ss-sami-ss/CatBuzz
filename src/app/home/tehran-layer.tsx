@@ -26,7 +26,8 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
   const [today, setToday] = useState(currentSeason);
   const activeSeason = season === "" ? today : Number(season);
   const sky = preview || weather.description;
-  const texture = activeSeason === 2 ? "fall" : activeSeason === 3 ? "frost" : "canopy";
+  const surfaceSeason = sky === "برفی" ? 3 : activeSeason;
+  const texture = surfaceSeason === 3 ? "frost" : surfaceSeason === 2 ? "fall" : "canopy";
 
   useEffect(() => {
     let alive = true;
@@ -57,8 +58,8 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
 
   useEffect(() => {
     map.getContainer().toggleAttribute("data-simple", simple);
-    paintScene(map, simple, activeSeason);
-  }, [map, simple, activeSeason]);
+    paintScene(map, simple, surfaceSeason);
+  }, [map, simple, surfaceSeason]);
   useEffect(() => {
     const pins = vets.map(({ id, name, lng, lat, preview }) => {
       const pin = document.createElement("button");
@@ -95,7 +96,7 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
   }, [map, selected, vets]);
 
   return <>
-    {!simple && <><TehranCinema map={map} season={activeSeason}/><TehranLandmarks map={map} Pin={Marker}/></>}
+    {!simple && <><TehranCinema map={map} season={surfaceSeason}/><TehranLandmarks map={map} Pin={Marker}/></>}
     {!simple && <MapWeather map={map} sky={sky} intensity={preview ? strength : weather.intensity} />}
     <TehranPlaces map={map} slot={slot} />
     <button type="button" className={styles.toggle} aria-pressed={simple} onClick={() => {
@@ -130,7 +131,7 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
         {vets.map(v => <option key={v.id} value={v.id}>{v.name}{v.preview ? " · تأییدنشده" : ""}</option>)}
       </select>
       {vets.some(v => v.preview) && <small>نمای آزمایشی شامل مراکز تأییدنشده است.</small>}
-      <small>موقعیت‌ها از <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></small>
+      <small>موقعیت‌ها از <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · ارتفاع از <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles / SRTM</a></small>
     </div>
   </>;
 }

@@ -24,8 +24,14 @@ function sprite(index:number,season:number){
       const t=rand()*6.283,r=Math.sqrt(rand());
       const x=Math.cos(t)*r*5,y=Math.sin(t)*r*7-6;
       c.fillStyle=(gold?["#62331c","#8a4b16","#bf7424","#f9b641"]:["#102630","#13372f","#29503a","#537346"])[Math.max(0,Math.min(3,Math.floor(rand()*2-(x+y+6)*.29)))]!;
-      if(season===3&&y< -9&&rand()<.38)c.fillStyle="#dbe5f3";
+      if(season===3&&y< -3&&rand()<(.48-y*.036))c.fillStyle=(x<0?"#fffaff":"#cbdaf3");
       c.beginPath();c.arc(x,y,.4+rand()*.96,0,7);c.fill();
+    }
+    if(season===3){
+      for(let i=0;i<22;i++){
+        const y=-12+rand()*10,x=(rand()-.5)*7;
+        c.fillStyle="#f8fcff";c.fillRect(x,y,.9,.55);
+      }
     }
     if(index%2)glow(-3,-1,4);
     return canvas;
@@ -36,12 +42,12 @@ function sprite(index:number,season:number){
   c.fillStyle=base<.36?"#b89e8d":base<.7?"#9c9ca5":"#bcb6b0";
   c.fillRect(0,-h,w,h);
   c.save();c.translate(w,0);c.transform(1,-.8,0,1,0,0);
-  c.fillStyle="#565c74";c.fillRect(0,-h,4,h);
+  c.fillStyle="#424860";c.fillRect(0,-h,4,h);
   c.fillStyle="#252e4c";for(let y=-h+1;y<-1;y+=2.6)c.fillRect(1,y,2,1.5);
   c.restore();
   c.save();c.translate(0,-h);c.transform(1,0,-1.25,1,0,0);
   c.fillStyle=season===3?"#ebedf8":"#ded7cf";c.fillRect(0,-3.2,w,3.2);
-  c.fillStyle="#afb1c1";c.fillRect(.45,-2.85,w-.9,2.5);
+  c.fillStyle=season===3?"#dce7ff":"#afb1c1";c.fillRect(.45,-2.85,w-.9,2.5);
   c.fillStyle="#696b80";c.fillRect(2,-2,3,1.3);
   c.fillStyle="#faf3e7";c.fillRect(2,-2.6,3,1);
   c.restore();
@@ -49,8 +55,8 @@ function sprite(index:number,season:number){
     c.fillStyle="#f5eee36b";c.fillRect(0,y-.65,w,.33);
     for(let x=.8;x<w-1;x+=2.3){
       const lit=rand()<.33;
-      c.fillStyle=lit?"#fff5bd":"#424759";c.fillRect(x,y,1.18,1.56);
-      if(lit)glow(x+.55,y+.8,2.35);
+      c.fillStyle=lit?"#fffbd3":"#424759";c.fillRect(x,y,1.18,1.56);
+      if(lit)glow(x+.55,y+.8,3.1);
     }
   }
   if(index%3===0)glow(1,0,4);
@@ -92,7 +98,7 @@ export function cityLights(map:LibreMap,season:number,ctx:CanvasRenderingContext
   function paint(){
     const {clientWidth:w,clientHeight:h}=map.getContainer();
     ctx.clearRect(0,0,w,h);
-    const ratio=Math.min(2,2**(map.getZoom()-zoom));
+    const ratio=Math.min(2,2**(map.getZoom()-zoom))*Math.max(.24,Math.min(1,2**((zoom-12)*.86)));
     for(const item of points){
       const {x,y}=map.project(item.at);
       if(x< -25||y< -16||x>w+25||y>h+36)continue;
@@ -100,7 +106,7 @@ export function cityLights(map:LibreMap,season:number,ctx:CanvasRenderingContext
       ctx.drawImage(atlas[item.icon]!,x-12*s,y-24*s,24*s,32*s);
     }
     const haze=ctx.createLinearGradient(0,0,0,h);
-    haze.addColorStop(0,"#9db7e57a");haze.addColorStop(.32,"#8799d212");haze.addColorStop(1,"#1726570a");
+    haze.addColorStop(0,"#7392d238");haze.addColorStop(.32,"#8799d200");haze.addColorStop(1,"#10183712");
     ctx.fillStyle=haze;ctx.fillRect(0,0,w,h);
   }
   return {paint,prepare};

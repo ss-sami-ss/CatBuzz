@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {onRoute,route} from "@/app/home/tehran-geometry";
+import {inSettlement,onRoute,route} from "@/app/home/tehran-geometry";
 
 it("follows street segments around corners without crossing a block",()=>{
   const street=route([[1,1],[21,1],[21,11],[11,11]],"road");
@@ -10,4 +10,12 @@ it("follows street segments around corners without crossing a block",()=>{
     else if(i<=30)expect(x).toBe(21);
     else expect(y).toBe(11);
   }
+});
+
+it("keeps city blocks near urban lanes and excludes the Alborz and open outskirts",()=>{
+  expect(inSettlement(51.39,35.73)).toBe(true);
+  expect(inSettlement(51.4,35.74)).toBe(true);
+  expect(inSettlement(51.42,35.86)).toBe(false);
+  expect(inSettlement(51.16,35.84)).toBe(false);
+  expect(inSettlement(51.45,36.02)).toBe(false);
 });

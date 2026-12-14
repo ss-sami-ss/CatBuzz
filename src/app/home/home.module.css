@@ -74,7 +74,6 @@
 .mapPanel:has([data-sky="ابری"]) { --map-tint: #49678620; }
 .mapPanel:has([data-sky="مه‌آلود"]) { --map-tint: #edf7ff50; }
 .mapPanel:has([data-sky="بارانی"]) { --map-tint: #24406d30; }
-.mapPanel:has([data-sky="برفی"]) { --map-tint: #f5fbff80; }
 
 .map {
   direction: ltr;
@@ -458,5 +457,5 @@
 @keyframes showPin { from { opacity: 0; transform: translate(-50%,-47%) scale(.97); } }
 
 .mapPanel[data-tehran] .marker[data-point="cat"] {filter:drop-shadow(1px 4px 3px #0a132bae)}
-.marker[data-point="cat"] .face { width:41px; background-image:url(/cat-face.svg),radial-gradient(ellipse at 40% 18%,#fff5,transparent 50%,#5022094d); }
-.marker[data-point="cat"] .caption {font-size:.72rem;padding:0 .42rem;background-image:linear-gradient(#fff4,transparent 50%,#5324153d);box-shadow:0 2px 3px #1117}
+.marker[data-point="cat"] .face { width:34px; background-image:url(/cat-face.svg),radial-gradient(ellipse at 40% 18%,#fff5,transparent 50%,#5022094d); }
+.marker[data-point="cat"] .caption {font-size:.67rem;padding:0 .34rem;background-image:linear-gradient(#fff4,transparent 50%,#5324153d);box-shadow:0 2px 3px #1117}

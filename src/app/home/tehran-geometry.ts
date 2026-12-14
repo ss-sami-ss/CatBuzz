@@ -1,6 +1,11 @@
 import type {Map as LibreMap} from "maplibre-gl";
 import type {Feature,Polygon,Position} from "geojson";
 
+import urban from "./tehran-urban.json";
+
+export function inSettlement(lng:number,lat:number){
+  return urban[Math.floor((lat*1000-35500)/2)]?.[Math.floor((lng*1000-51100)/2)]==="1";
+}
 type XY=[number,number];
 export type Route={points:XY[];lengths:number[];length:number;className:string;seed:number};
 export function route(points:XY[],className:string):Route{
@@ -50,7 +55,7 @@ export function district(map:LibreMap,season:number){
       pen.beginPath();
       for(const [x,y] of points)pen.lineTo(x,y);
       if(road){
-        pen.lineWidth=(id==="major"?14:id==="road"?10:6)*Math.max(.8,Math.min(2.7,1+(zoom-13)*.55));
+        pen.lineWidth=(id==="major"?14:id==="road"?10:6)*(zoom<13?Math.max(.25,1+(zoom-13)*.205):Math.min(2.7,1+(zoom-13)*.55));
         pen.lineCap="round";pen.lineJoin="round";pen.stroke();
         const path=route(points,id);
         if(path.length>28 && points.some(([x,y])=>x>=0&&x<width&&y>=0&&y<height))paths.push(path);
@@ -61,7 +66,7 @@ export function district(map:LibreMap,season:number){
   const blocks:Feature<Polygon>[]=[];
   if(zoom>=10 && width && height){
     const pixels=pen.getImageData(0,0,width,height).data;
-    const step=360/(512*2**Math.floor(zoom))*10.5;
+    const step=360/(512*2**Math.floor(zoom))*(zoom<12?6:10.5);
     const bounds=map.getBounds();
     const rows=height*width/110;
     const palette=[
@@ -80,6 +85,7 @@ export function district(map:LibreMap,season:number){
       const seed=hash(i*77+j*137);
       if(seed<.06)continue;
       const x=i*step,y=j*latStep;
+      if(!inSettlement(x,y))continue;
       const p=map.project([x,y]);
       const px=Math.round(p.x),py=Math.round(p.y);
       if(px<3||py<3||px>=width-3||py>=height-3)continue;

@@ -16,12 +16,18 @@ function traffic(ctx:CanvasRenderingContext2D,paths:Route[],time:number,zoom:num
       const scale=Math.min(1.7,Math.max(.62,.93+(zoom-12)*.16))*(small?.55:1);
       ctx.save();ctx.translate(x,y);ctx.rotate(angle);ctx.scale(scale,scale);
       ctx.globalAlpha=Math.min(1,d/6,(path.length-d)/6);
-      ctx.shadowColor="#ffbf50";ctx.shadowBlur=5;ctx.shadowOffsetY=1;
+      ctx.shadowColor="#0e172d";ctx.shadowBlur=2;ctx.shadowOffsetY=1;
       ctx.fillStyle=colors[(i+Math.floor(path.seed*colors.length))%colors.length]!;
       ctx.beginPath();ctx.roundRect(-4,-1.8,8,3.6,1.3);ctx.fill();
       ctx.shadowBlur=0;ctx.shadowOffsetY=0;ctx.fillStyle="#294051";ctx.fillRect(1,-1.4,1.35,2.8);
-      ctx.fillStyle="#fff3bc";ctx.fillRect(3,-1.2,1.7,2.4);
-      {ctx.fillStyle="#ffd88265";ctx.beginPath();ctx.moveTo(4,0);ctx.lineTo(13,-2);ctx.lineTo(13,2);ctx.fill();}
+      ctx.fillStyle="#ff5134";ctx.fillRect(-4,-1.5,.9,1);ctx.fillRect(-4,.5,.9,1);
+      const beam=ctx.createLinearGradient(3,0,15,0);
+      beam.addColorStop(0,"#fff4c9bf");beam.addColorStop(.35,"#ffb74960");beam.addColorStop(1,"#ff9b3000");
+      for(const side of [-1,1]){
+        ctx.fillStyle=beam;ctx.beginPath();ctx.moveTo(3,side);ctx.lineTo(15,side-2.4);ctx.lineTo(15,side+2.4);ctx.fill();
+        ctx.fillStyle="#fffde1";ctx.shadowColor="#ff991e";ctx.shadowBlur=3;ctx.fillRect(3,side-.55,1.6,1.1);
+        ctx.shadowBlur=0;
+      }
       ctx.restore();
     }
   }
@@ -30,6 +36,13 @@ function traffic(ctx:CanvasRenderingContext2D,paths:Route[],time:number,zoom:num
 export function TehranCinema({map,season}:{map:LibreMap;season:number}){
   useEffect(()=>{
     const host=map.getContainer();
+    const west=50.9765625,east=51.85546875,north=36.17335693522159,south=35.31736632923787;
+    map.addSource("relief",{type:"image",url:"/tehran-relief/"+(season===3?"snow":"rock")+".webp",
+      coordinates:[[west,north],[east,north],[east,south],[west,south]]});
+    map.addLayer({id:"ridges",type:"raster",source:"relief"},"gardens");
+    map.addSource("heights",{type:"raster-dem",tiles:[location.origin+"/tehran-relief/{x}-{y}.png"],
+      tileSize:256,minzoom:11,maxzoom:11,encoding:"terrarium",bounds:[west+.0001,south+.0001,east-.0001,north-.0001]});
+    map.setTerrain({source:"heights",exaggeration:1.35});
     const canvas=document.createElement("canvas");
     canvas.className=styles.traffic!;
     canvas.setAttribute("aria-hidden","true");
@@ -91,6 +104,9 @@ export function TehranCinema({map,season}:{map:LibreMap;season:number}){
       reduced.removeEventListener("change",resume);
       observer.disconnect();pause();canvas.remove();surface.remove();
       map.off("sourcedata",data);map.off("idle",rebuild);map.off("move",changed);map.off("resize",changed);
+      if(map.getSource("heights")){map.setTerrain(null);map.removeSource("heights");}
+      if(map.getLayer("ridges"))map.removeLayer("ridges");
+      if(map.getSource("relief"))map.removeSource("relief");
       if(map.getLayer("city-roofs"))map.removeLayer("city-roofs");
       if(map.getLayer("city-shade"))map.removeLayer("city-shade");
       if(map.getSource(source))map.removeSource(source);
