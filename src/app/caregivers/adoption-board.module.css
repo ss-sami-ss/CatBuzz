@@ -23,3 +23,26 @@
 .cards a {color:#145a48}
 .form :is(input:not([type=checkbox]),textarea,select){width:100%;min-width:0;box-sizing:border-box;padding:.65rem;border:1px solid #99b9aa;border-radius:.8rem;font:inherit;background:white;color:#15312b}
 .form label {min-width:0}
+
+.saved {display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:.6rem;background:#e6f5ed;border-radius:1rem;padding:1rem;margin-block:1rem;overflow-wrap:anywhere}
+.saved p {margin:.2rem 0}
+.tools,.actions {display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
+.tools button,.actions button {font:inherit;font-weight:650;cursor:pointer;background:#fff;color:#165144;border:1px solid #9cbeb2;min-height:44px;min-width:44px;border-radius:.85rem;display:inline-flex;align-items:center;justify-content:center}
+.tools button:last-child{color:#a43a32;background:#fff2ed;border-color:#efc6ba}
+.tools svg {width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.actions {margin-block:1rem 2rem}
+.actions button {padding:.75rem 1.2rem}
+.actions button:first-child{background:#174e42;color:white}
+.actions button:hover,.tools button:hover{box-shadow:0 4px 12px #13543a24}
+.page.page > h1:first-child,.page.page > section > h2:first-child {text-align:right;margin-block:.5rem}
+.portfolio {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1rem;margin-block:1.25rem}
+.person {--tint:#cbefe0;--ink:#136953;padding:1rem;border-radius:1.45rem;background:linear-gradient(135deg,var(--tint),#ffffffed 78%);border:1px solid color-mix(in srgb,var(--ink) 25%,white);box-shadow:0 9px 24px #193c310c;display:flex;flex-direction:column;gap:.8rem;overflow-wrap:anywhere}
+.person:nth-child(3n+2){--tint:#ffe2ba;--ink:#8b4821}
+.person:nth-child(3n+3){--tint:#e1dcff;--ink:#58419c}
+.person header{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem}
+.person header strong {flex:1;font-size:1.1rem}
+.person svg {width:3rem;height:3rem;color:var(--ink);background:#ffffffad;border-radius:50%}
+.person b,.person small {font-size:.82rem;color:var(--ink);background:#fff9;border-radius:2rem;padding:.25rem .7rem}
+.person p {margin:0;line-height:1.85}
+.person footer {margin-top:auto;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
+.person a{color:var(--ink)}

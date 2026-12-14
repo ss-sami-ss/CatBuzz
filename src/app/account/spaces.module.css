@@ -17,3 +17,7 @@
 .panel button,.action {justify-self:start; display:inline-block; padding:.7rem 1.3rem;border-radius:.8rem;background:#154b40;color:white!important;font:inherit;cursor:pointer;border:none;text-decoration:none}
 .panel button:disabled {opacity:.6}
 @media(prefers-reduced-motion:reduce){.group,.tile{transition:none}}
+
+.toggle {display:flex;gap:3px;align-items:center;padding:3px;background:#e2eee7;border-radius:.85rem;grid-column:1/-1}
+.toggle button {flex:1;white-space:nowrap;font:inherit;font-size:.88rem;font-weight:700;min-height:42px;cursor:pointer;border:none;border-radius:.7rem;color:#21453d;background:none;padding-inline:.85rem}
+.toggle button[aria-pressed=true]{background:#174c40;color:white;box-shadow:0 2px 6px #173e3328}

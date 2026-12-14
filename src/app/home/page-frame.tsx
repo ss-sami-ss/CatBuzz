@@ -25,6 +25,7 @@ const sections: Record<string, [string, string?]> = {
   sample: ["نمونهٔ طراحی", "فرم‌های نمونه"],
 };
 const details: Record<string, string> = {
+  "account/stays": "پیگیری نگهداری",
   "account/care": "سرپرستی من",
   "account/lost": "آگهی‌های گمشدهٔ من",
   "cats/new": "ثبت گربه",

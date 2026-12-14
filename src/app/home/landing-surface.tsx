@@ -2,10 +2,21 @@
 
 import { createContext, useContext, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { DetailsSurface } from "@/components/motion/details-surface";
 import { AccountView } from "../account/account-view";
 
+const AdoptionBoard=dynamic(()=>import("../caregivers/adoption-board").then(m=>m.AdoptionBoard),{loading:()=><p>در حال بارگذاری…</p>});
+const MyListings=dynamic(()=>import("../caregivers/my-listings").then(m=>m.MyListings),{loading:()=><p>در حال بارگذاری…</p>});
+const LostFound=dynamic(()=>import("../caregivers/lost-found").then(m=>m.LostFound),{loading:()=><p>در حال بارگذاری…</p>});
+const titles={care:"اعلام سرپرستی گربه",listing:"گربه نیازمند سرپرست",lost:"گربه‌های گمشده و پیداشدهٔ من"};
+type FormKey=keyof typeof titles;
+const Forms=createContext<(key:FormKey)=>void>(()=>{});
+export function FormButton({form,children,beforeOpen,className}:{form:FormKey;children:ReactNode;beforeOpen?:()=>void;className?:string}){
+  const open=useContext(Forms);
+  return <button className={className} type="button" onClick={()=>{beforeOpen?.();open(form);}} aria-haspopup="dialog">{children}</button>;
+}
 type Purpose = "sign_in" | "sign_up";
 const AuthPopup = createContext<{ authenticated: boolean; open: (purpose: Purpose, trigger: HTMLButtonElement) => void }>({
   authenticated: false, open: () => {},
@@ -36,6 +47,7 @@ export function LandingSurface({ children, className, authenticated }: {
   const touched = useRef<HTMLElement | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const router = useRouter();
+  const [form,setForm]=useState<FormKey|null>(null);
   const [purpose, setPurpose] = useState<Purpose | null>(null);
 
   function openAccount(mode: Purpose, button: HTMLButtonElement) {
@@ -64,9 +76,16 @@ export function LandingSurface({ children, className, authenticated }: {
 
   return <div className={className} onPointerMove={pointAtSurface} onPointerDown={press}
     onPointerUp={release} onPointerCancel={release}>
-    <AuthPopup.Provider value={{ open: openAccount, authenticated }}>{children}</AuthPopup.Provider>
-    <DetailsSurface centered open={purpose !== null} onOpenChange={(open) => { if (!open) closeAccount(); }}
-      title={purpose === "sign_up" ? "عضویت در CatBuzz" : "ورود به CatBuzz"}>
+    <AuthPopup.Provider value={{ open: openAccount, authenticated }}>
+      <Forms.Provider value={key=>{setForm(key);if(!authenticated)setPurpose("sign_in");}}>{children}</Forms.Provider>
+    </AuthPopup.Provider>
+    <DetailsSurface centered open={authenticated && !!form && !purpose} title={form?titles[form]:"پنل کاربری"} onOpenChange={next=>{
+      if(!next){setForm(null);router.refresh();}
+    }}>
+      {authenticated && !purpose && (form==="care"?<AdoptionBoard personal/>:form==="listing"?<MyListings/>:form==="lost"?<LostFound/>:null)}
+    </DetailsSurface>
+    <DetailsSurface centered open={purpose !== null} onOpenChange={(open) => { if (!open) {setForm(null);closeAccount();} }}
+      title={purpose === "sign_up" ? "عضویت در CatBuzz" : form?"ابتدا وارد شوید":"ورود به CatBuzz"}>
       {purpose && <AccountView key={purpose} purpose={purpose} inDialog onOpenSignUp={() => setPurpose("sign_up")} onSessionChange={() => {
         closeAccount();
         router.refresh();

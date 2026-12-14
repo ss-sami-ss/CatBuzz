@@ -16,6 +16,39 @@ async function run(){
  await page.context().addCookies([{name:"catbuzz_session",value:token,url:"http://localhost:3000"}]);
  for(const width of [1440,360]){
  await page.setViewportSize({width,height:800});
+ if(process.argv.includes("--panels")){
+   await page.goto("/caregivers");
+   const account=page.getByRole("button",{name:/منوی پروفایل/});
+   const dialog=page.getByRole("dialog");
+   const close=async()=>{await page.keyboard.press("Escape");await expect(dialog).toHaveCount(0);};
+   await account.click();
+   await page.getByRole("button",{name:"پروفایل",exact:true}).click();
+   await expect(dialog.getByText("مشخصات حساب")).toBeVisible();
+   await close();
+   await account.click();
+   await page.getByRole("button",{name:"خروج از حساب"}).click();
+   await dialog.getByText("انصراف").click();
+   await expect(dialog).toHaveCount(0);
+   await account.click();
+   await page.getByRole("button",{name:"پنل کاربری"}).click();
+   await dialog.getByRole("button",{name:"سرپرستی گربه",exact:true}).click();
+   await expect(dialog.getByLabel("نوع نگهداری")).toBeVisible({timeout:18000});
+   await expect(dialog.getByText("گربه‌های نیازمند سرپرست")).toHaveCount(0);
+   await close();
+   await page.getByRole("button",{name:"گربه نیازمند سرپرست",exact:true}).click();
+   await expect(dialog.getByText("ثبت پروندهٔ جدید گربه")).toBeVisible({timeout:18000});
+   await close();
+   if(width===360)await page.getByRole("button",{name:"منوی امکانات"}).click();
+   await page.getByRole("button",{name:"منوی من",exact:true}).click();
+   await page.getByRole("button",{name:"اعلام سرپرستی",exact:true}).click();
+   await expect(dialog.getByLabel("نوع نگهداری")).toBeVisible({timeout:15000});
+   await close();
+   await expect(page).toHaveURL(/caregivers$/);
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+   if(width!==360)await page.getByRole("button",{name:"پیش‌فرض",exact:true}).click();
+   console.log(width,"panels");
+   continue;
+ }
  if(process.argv.includes("--notices")){
    await page.goto("/account/care");
    await expect(page.getByRole("form",{name:"اعلام آمادگی برای سرپرستی"})).toBeVisible({timeout:15000});
@@ -57,6 +90,7 @@ async function run(){
  await expect(page.getByLabel("توانمندی")).toBeVisible();
  for(const key of spaceIds){
  await page.getByRole("button",{name:/منوی پروفایل/}).click();
+ await page.getByRole("button",{name:"پنل کاربری"}).click();
  await page.getByRole("button",{name:"پیش‌نمایش نقش‌ها"}).click();
  await page.locator('a[href="/workspace/preview-'+key+'"]').click({timeout:5000});
  await expect(page.locator("main h1")).toHaveText(spaces[key][0],{timeout:12000});

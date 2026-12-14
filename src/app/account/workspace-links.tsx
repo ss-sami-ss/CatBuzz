@@ -2,15 +2,28 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { FormButton } from "../home/landing-surface";
+import { useState, useSyncExternalStore } from "react";
 import { spaces, spaceIds, type Space } from "./spaces";
 import styles from "./spaces.module.css";
 
 export type WorkspaceRoles = { available: readonly Space[]; reviewer: boolean; preview: boolean };
+const event="catbuzz-menu-change";
+function subscribe(callback:()=>void){
+  window.addEventListener(event,callback);
+  return ()=>window.removeEventListener(event,callback);
+}
+function preference(){return window.sessionStorage.getItem("catbuzz-menu")==="custom";}
 type Item = [string,string];
 export function WorkspaceLinks({ available, preview, className, onNavigate }: WorkspaceRoles & {
   className?: string; onNavigate?: () => void;
 }) {
+  const custom=useSyncExternalStore(subscribe,preference,()=>false);
+  function choose(value:string){
+    sessionStorage.setItem("catbuzz-menu",value);
+    window.dispatchEvent(new Event(event));
+    setOpen("");
+  }
   const path = usePathname();
   const [,root,segment,tab] = path.split("/");
   const current = root==="workspace" && spaceIds.find(id=>segment===id && available.includes(id) || preview && segment==="preview-"+id);
@@ -27,7 +40,17 @@ export function WorkspaceLinks({ available, preview, className, onNavigate }: Wo
   const match = groups.find(([,items])=>items.some(([href])=>section===href||section.startsWith(href+"/")));
   const expanded = groups.find(([label])=>label===open);
   return <nav className={className} aria-label="فضای کار شما" onKeyDown={e=>{if(e.key==="Escape" && open){e.stopPropagation();setOpen("");}}}>
-    {current ? <>
+    <div className={styles.toggle} role="group" aria-label="انتخاب منو">
+      <button type="button" aria-pressed={!custom} onClick={()=>choose("default")}>پیش‌فرض</button>
+      <button type="button" aria-pressed={custom} onClick={()=>choose("custom")}>منوی من</button>
+    </div>
+    {custom ? <>
+      <Link href="/caregivers" aria-current={root==="caregivers"?"page":undefined} onClick={close}>سرپرستی گربه</Link>
+      <FormButton form="care" className={styles.group} beforeOpen={close}>اعلام سرپرستی</FormButton>
+      <FormButton form="listing" className={styles.group} beforeOpen={close}>گربه نیازمند سرپرست</FormButton>
+      <Link href="/lost" aria-current={root==="lost"?"page":undefined} onClick={close}>گربه‌های گمشده</Link>
+      <FormButton form="lost" className={styles.group} beforeOpen={close}>ثبت و مدیریت گزارش</FormButton>
+    </> : current ? <>
       {spaces[current].slice(1).map((label,i)=><Link key={label} href={"/workspace/"+segment+"/"+i}
         aria-current={Number(tab??0)===i?"page":undefined} onClick={close}>{label}</Link>)}
       <Link href="/discover" onClick={close}>فضای شخصی</Link>

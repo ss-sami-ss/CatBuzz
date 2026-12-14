@@ -111,7 +111,7 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await page.goto("/");
   await profileMenu.click();
   await expect(profileMenu).toContainText(username);
-  await page.getByRole("button", { name: "ویرایش پروفایل" }).click();
+  await page.getByRole("button", { name: "پروفایل", exact:true }).click();
   await expect(page.getByRole("dialog", { name: "ویرایش پروفایل" })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "ویرایش پروفایل" })).toHaveCSS("scrollbar-width", "none");
   await expect(page).toHaveURL(/\/$/);
@@ -134,7 +134,7 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
 
   await page.reload();
   await profileMenu.click();
-  await page.getByRole("button", { name: "ویرایش پروفایل" }).click();
+  await page.getByRole("button", { name: "پروفایل", exact:true }).click();
   await expect(page.getByLabel("نام کاربری عمومی")).toHaveValue(`test_${suffix}`);
   await expect(feeding).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "جابه‌جایی" })).toBeChecked();
@@ -151,6 +151,7 @@ test("حساب جدید با کد ایمیل فعال می‌شود و تغیی�
   await profileMenu.click();
   await expect(page.getByRole("dialog").locator('img[src^="data:image/jpeg;base64,"]')).toHaveCount(1);
   await page.getByRole("button", { name: "خروج از حساب" }).click();
+  await page.getByRole("button",{name:"تأیید خروج"}).click();
   await expect(profileMenu).toHaveCount(0);
   expect((await page.request.get("/api/v1/me")).status()).toBe(401);
   await page.getByRole("button", { name: "ورود", exact: true }).click();

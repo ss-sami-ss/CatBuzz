@@ -1,5 +1,6 @@
 "use client";
 
+import { FormButton } from "./landing-surface";
 import { Popover } from "@base-ui/react/popover";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -15,6 +16,8 @@ import styles from "./landing.module.css";
 
 export function ProfileMenu({ roles, name, username, avatar }: { roles: WorkspaceRoles; name: string; username: string | null; avatar: string | null }) {
   const path = usePathname();
+  const [panel,setPanel]=useState(false);
+  const [exit,setExit]=useState(false);
   const [picker, setPicker] = useState(false);
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
@@ -34,6 +37,7 @@ export function ProfileMenu({ roles, name, username, avatar }: { roles: Workspac
     setError("");
     try {
       await accountApi.logout();
+      setExit(false);
       router.refresh();
     } catch (cause) {
       setSigningOut(false);
@@ -49,20 +53,38 @@ export function ProfileMenu({ roles, name, username, avatar }: { roles: Workspac
       <Popover.Positioner className={styles.profilePositioner} sideOffset={8} align="end" collisionPadding={12}>
         <Popover.Popup className={styles.profilePopup}>
           <div className={styles.profileHeading}>{picture(44)}<Popover.Title>{name}</Popover.Title></div>
-          {roles.preview && <button type="button" onClick={()=>{setMenu(false); setPicker(true);}}>پیش‌نمایش نقش‌ها</button>}
-          {roles.available.map(id=><Link key={id} href={id==="personal"?"/discover":"/workspace/"+id} onClick={()=>setMenu(false)}>{id==="personal"?"فضای شخصی":spaces[id][0]}</Link>)}
-          {roles.reviewer && <Link href="/operations" onClick={()=>setMenu(false)}>پنل عملیات</Link>}
-          <Link href="/account/care" onClick={()=>setMenu(false)}>سرپرستی و نگهداری من</Link>
-          <Link href="/account/lost" onClick={()=>setMenu(false)}>اعلام گربهٔ گمشده و آگهی‌های من</Link>
-          <Link href="/join" onClick={()=>setMenu(false)}>همکاری با CatBuzz</Link>
-          <Link href="/account/activity" onClick={()=>setMenu(false)}>سابقهٔ فعالیت</Link>
-          <button type="button" onClick={() => { setMenu(false); setEditing(true); }}>ویرایش پروفایل</button>
-          <button type="button" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? "در حال خروج…" : "خروج از حساب"}</button>
-          {error && <p role="alert">{error}</p>}
+          <button type="button" onClick={()=>{setMenu(false);setEditing(true);}}>پروفایل</button>
+          <button type="button" onClick={()=>{setMenu(false);setPanel(true);}}>پنل کاربری</button>
+          <button type="button" onClick={()=>{setMenu(false);setExit(true);setError("");}}>خروج از حساب</button>
         </Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>
   </Popover.Root>
+    <DetailsSurface centered open={exit} title="خروج از حساب" onOpenChange={setExit}>
+      <p>از حساب <bdi>{name}</bdi> خارج می‌شوید؟</p>
+      <div className={styles.roleGrid}>
+        <button disabled={signingOut} onClick={signOut}>{signingOut?"در حال خروج…":"تأیید خروج"}</button>
+        <button onClick={()=>setExit(false)}>انصراف</button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </DetailsSurface>
+    <DetailsSurface centered open={panel} title="پنل کاربری" onOpenChange={setPanel}>
+      <h3>آگهی‌های من</h3>
+      <div className={styles.roleGrid}>
+        <FormButton form="care" beforeOpen={()=>setPanel(false)}>سرپرستی گربه</FormButton>
+        <FormButton form="listing" beforeOpen={()=>setPanel(false)}>گربه نیازمند سرپرست</FormButton>
+        <FormButton form="lost" beforeOpen={()=>setPanel(false)}>گربه‌های گمشده و پیداشده</FormButton>
+      </div>
+      <h3>فضاهای کاری و فعالیت‌ها</h3>
+      <div className={styles.roleGrid}>
+        {roles.preview && <button onClick={()=>{setPanel(false);setPicker(true);}}>پیش‌نمایش نقش‌ها</button>}
+        {roles.available.map(id=><Link key={id} href={id==="personal"?"/discover":"/workspace/"+id} onClick={()=>setPanel(false)}>{id==="personal"?"فضای شخصی":spaces[id][0]}</Link>)}
+        {roles.reviewer && <Link href="/operations" onClick={()=>setPanel(false)}>پنل عملیات</Link>}
+        <Link href="/account/stays" onClick={()=>setPanel(false)}>پیگیری نگهداری موقت</Link>
+        <Link href="/join" onClick={()=>setPanel(false)}>همکاری با CatBuzz</Link>
+        <Link href="/account/activity" onClick={()=>setPanel(false)}>سابقهٔ فعالیت</Link>
+      </div>
+    </DetailsSurface>
     {roles.preview && <DetailsSurface centered hideScrollbar open={picker} title="پیش‌نمایش نقش‌ها" onOpenChange={setPicker}>
       <p>فقط برای حساب آزمایشی علی • دسترسی‌های واقعی تغییر نمی‌کنند.</p>
       <div className={styles.roleGrid}>{spaceIds.map(id=>{

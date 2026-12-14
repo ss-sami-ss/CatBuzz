@@ -18,7 +18,7 @@ async function reportPhoto(value:string | null | undefined) {
 
 type Params = { id: string };
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-const publicCat = and(eq(cats.custody, "street"), eq(cats.lifecycle, "active"), isNull(cats.archivedAt), isNotNull(cats.publicCellId));
+export const publicCat = and(eq(cats.custody, "street"), eq(cats.lifecycle, "active"), isNull(cats.archivedAt), isNotNull(cats.publicCellId));
 const listingFields = { id: adoptionListings.id, catId: adoptionListings.catId, kind: adoptionListings.kind,
   description: adoptionListings.description, createdAt: adoptionListings.createdAt };
 const localDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tehran", year: "numeric", month: "2-digit", day: "2-digit" });

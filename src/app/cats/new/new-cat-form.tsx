@@ -27,7 +27,7 @@ function reducer(model: Model, intent: Intent): Model {
   }
 }
 
-export function NewCatForm() {
+export function NewCatForm({onCreated}:{onCreated?:(id:string)=>void}={}) {
   const [model, dispatch] = useReducer(reducer, { lng: "", lat: "", showMap: false, progress: null, error: null });
   const inFlight = useRef(false);
   const uploaded = useRef(new Map<File, string>());
@@ -68,7 +68,8 @@ export function NewCatForm() {
         publishPhotos: form.get("publishPhotos") === "on",
         observation: { observedAt: observedAt.toISOString(), location: { lng, lat }, precision: "approximate" },
       });
-      router.replace("/cats/" + id);
+      if(onCreated) onCreated(id);
+      else router.replace("/cats/" + id);
     } catch (error) {
       inFlight.current = false;
       dispatch({ type: "error", message: error instanceof Error ? error.message : "ثبت پرونده انجام نشد." });

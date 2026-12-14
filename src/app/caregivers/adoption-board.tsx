@@ -1,6 +1,8 @@
 "use client";
 
 import type {ReadinessProfile} from "@/shared/contracts/adoption";
+import {useState} from "react";
+import {AdTools} from "./ad-tools";
 import Link from "next/link";
 import { useEffect, useReducer, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -32,6 +34,8 @@ function reduce(state: State, intent: Intent): State {
 }
 
 export function AdoptionBoard({ personal=false }:{personal?:boolean}) {
+  const [editing,setEditing]=useState(false);
+  const [formKey,reset]=useState(0);
   const [state, dispatch] = useReducer(reduce, initial);
   const { listings, readiness } = state;
   useEffect(() => {
@@ -62,6 +66,7 @@ export function AdoptionBoard({ personal=false }:{personal?:boolean}) {
     try {
       const value = await api<Readiness>("me/adoption-readiness", write("PUT", input));
       dispatch({ type: "saved", value });
+      setEditing(false); reset(n=>n+1);
     } catch (error) {
       dispatch({ type: "failure", text: message(error) });
     }
@@ -103,8 +108,18 @@ export function AdoptionBoard({ personal=false }:{personal?:boolean}) {
       {readiness.kind === "guest" && <p><Link href="/account">وارد حساب CatBuzz شوید</Link> تا آمادگی‌تان را ثبت کنید.</p>}
       {readiness.kind === "forbidden" && <p>ثبت آمادگی به حساب فعال نیاز دارد.</p>}
       {readiness.kind === "error" && <><p role="alert">{readiness.text}</p><Button onClick={() => dispatch({ type: "retry" })}>دوباره دریافت وضعیت آمادگی</Button></>}
-      {readiness.kind==="ready" && selectedKind(readiness.value) && <p>وضعیت ذخیره‌شده • {readiness.value.foster?"نگهداری موقت":"سرپرستی دائم"} · {readiness.value.profile?.published?"عمومی":"خصوصی"}</p>}
-      {readiness.kind === "ready" && <form key={String(!!selectedKind(readiness.value))} className={`${styles.form} ${board.form}`} onSubmit={save} aria-label="اعلام آمادگی برای سرپرستی">
+      {readiness.kind==="ready" && selectedKind(readiness.value) && <>
+        <h3>آگهی من</h3>
+        <article className={board.saved}>
+          <div><strong>{readiness.value.foster?"نگهداری موقت":"سرپرستی دائم"} · {readiness.value.profile?.published?"عمومی":"خصوصی"}</strong>
+            <p>{readiness.value.profile?.city} {readiness.value.profile?.district} {readiness.value.profile && " · ظرفیت "+readiness.value.profile.capacity}</p>
+            {readiness.value.foster && <p>{readiness.value.fromDate} تا {readiness.value.toDate}</p>}
+          </div>
+          <AdTools busy={state.saving} edit={()=>{setEditing(true);document.getElementById("care-form")?.scrollIntoView({block:"nearest"});}}
+            remove={()=>void update({permanent:false,foster:false,fromDate:null,toDate:null})}/>
+        </article>
+      </>}
+      {readiness.kind === "ready" && <form id="care-form" key={formKey} className={`${styles.form} ${board.form}`} onSubmit={save} aria-label="اعلام آمادگی برای سرپرستی">
         <fieldset disabled={state.saving}>
           <label>نوع نگهداری
             <select name="kind" required value={state.selected} onChange={(event) => dispatch({
@@ -131,8 +146,7 @@ export function AdoptionBoard({ personal=false }:{personal?:boolean}) {
         </fieldset>
         <div className={styles.coords}>
           <Button type="submit" disabled={state.saving}>{state.saving ? "در حال ذخیره…" : selectedKind(readiness.value) ? "ذخیرهٔ تغییرات" : "ذخیرهٔ آمادگی"}</Button>
-          {selectedKind(readiness.value) && <Button type="button" variant="secondary" disabled={state.saving} onClick={() =>
-            void update({ permanent: false, foster: false, fromDate: null, toDate: null })}>حذف اعلام آمادگی</Button>}
+          {editing && <Button type="button" variant="secondary" onClick={()=>{setEditing(false);reset(n=>n+1);dispatch({type:"select",value:selectedKind(readiness.value)});}}>انصراف از ویرایش</Button>}
         </div>
         <p className={state.failed ? styles.error : board.feedback} role={state.failed ? "alert" : "status"}>{state.feedback}</p>
       </form>}

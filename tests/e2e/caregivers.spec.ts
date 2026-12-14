@@ -1,14 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-test.use({ launchOptions: { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
 test("guest can open the caregiver directory", async ({ page }) => {
   await page.goto("/caregivers");
-  await expect(page.getByRole("heading", { name: "سرپرستی گربه‌ها" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "سرپرستی گربه", exact:true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "گربه‌های نیازمند سرپرست" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "افراد آمادهٔ سرپرستی" })).toBeVisible();
-  await expect(page.getByRole("form", { name: "جست‌وجوی نگهدارنده" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "وارد حساب کاربری شوید" })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByRole("form",{name:"جست‌وجوی نگهدارنده"})).toHaveCount(0);
+  await expect(page.getByRole("main").getByText("گربه‌های گمشده")).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -56,47 +55,23 @@ test("shows adoption listings and lets a user save and clear readiness", async (
   await expect(form.getByLabel("از تاریخ")).toHaveValue("2026-12-15");
   await expect(form.getByLabel("تا تاریخ")).toHaveValue("2026-12-20");
   expect(await form.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await form.getByRole("button", { name: "حذف اعلام آمادگی" }).click();
+  await page.getByRole("button",{name:"حذف آگهی"}).click();
+  await page.getByRole("button",{name:"تأیید حذف"}).click();
   await expect(form.getByRole("status")).toHaveText("آمادگی شما لغو شد.");
   expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem("test-readiness")!))).toEqual({ permanent: false, foster: false, fromDate: null, toDate: null });
 });
 
-test("searches the caregiver map with active filters and paginates public cells", async ({ page }) => {
-  const first = "00000000-0000-4000-8000-000000000001";
-  const second = "00000000-0000-4000-8000-000000000002";
-  const viewportRequests: URLSearchParams[] = [];
-  await page.route(/\/api\/v1\/caregivers(?:\?|$)/, (route) => {
-    const query = new URL(route.request().url()).searchParams;
-    if (!query.has("bbox")) return route.fulfill({ json: { data: [] } });
-    viewportRequests.push(query);
-    const next = query.has("cursor");
-    return route.fulfill({ json: { data: [{
-      id: next ? second : first, username: next ? "sample_second" : "sample_first",
-      publicArea: { cellId: "g0.01:5140:3572", label: "محلهٔ آزمایشی", center: [51.405, 35.725], approximate: true },
-      pricing: { type: "free" }, trust: { averageRating: null },
-    }], meta: { nextCursor: next ? null : "sample-next" } } });
-  });
+test("opens sign in then registration for both adoption forms without navigating",async({page})=>{
   await page.goto("/caregivers");
-  await page.getByLabel("نوع نگهداری").selectOption("foster");
-  await page.getByLabel("از تاریخ").fill("2026-12-10");
-  await page.getByLabel("تا تاریخ").fill("2026-12-12");
-  await page.getByRole("button", { name: "جست‌وجو روی نقشه" }).click();
-  const map = page.getByRole("region", { name: "نقشهٔ نگهدارندگان" });
-  await map.getByRole("button", { name: "جست‌وجو در این محدوده" }).click({ timeout: 25_000 });
-  await expect(map.getByRole("button", { name: "محلهٔ آزمایشی", exact: true })).toBeVisible();
-  expect(viewportRequests[0]?.get("kind")).toBe("foster");
-  expect(viewportRequests[0]?.get("from")).toBe("2026-12-10");
-  expect(viewportRequests[0]?.get("to")).toBe("2026-12-12");
-  expect(viewportRequests[0]?.has("area")).toBe(false);
-  await page.getByRole("button", { name: "نگهدارندگان بیشتر" }).click();
-  await map.getByRole("button", { name: /محلهٔ آزمایشی، .* نگهدارنده/ }).click();
-  const group = page.getByRole("list", { name: "نگهدارندگان محدودهٔ انتخابی" });
-  await expect(group.getByRole("link", { name: "sample_first" })).toHaveAttribute("href", "/caregivers/" + first);
-  await expect(group.getByRole("link", { name: "sample_second" })).toHaveAttribute("href", "/caregivers/" + second);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await page.getByRole("button", { name: "بستن نقشه" }).click();
-  await expect(map).toHaveCount(0);
-  await expect(page.getByText("نگهدارنده‌ای با این شرایط پیدا نشد.")).toBeVisible();
+  for(const name of ["اعلام سرپرستی گربه","گربه نیازمند سرپرست"]){
+    await page.getByRole("button",{name,exact:true}).click();
+    const dialog=page.getByRole("dialog",{name:"ابتدا وارد شوید"});
+    await dialog.getByRole("button",{name:"ثبت‌نام",exact:true}).click();
+    await expect(page.getByRole("dialog",{name:"عضویت در CatBuzz"})).toBeVisible();
+    await expect(page).toHaveURL(/caregivers$/);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
 });
 
 test("shows private foster instructions and clears them after a denied refresh", async ({ page }) => {
