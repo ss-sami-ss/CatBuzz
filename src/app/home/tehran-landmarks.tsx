@@ -28,7 +28,7 @@ export function TehranLandmarks({map,Pin}:{map:LibreMap;Pin:typeof Marker}){
     function update(){
       const zoom=map.getZoom();
       for(const {site,el} of pins){
-        const width=site.size*Math.max(.6,Math.min(1.6,.8+(zoom-12)*.17));
+        const width=.76*site.size*Math.max(.6,Math.min(1.6,.8+(zoom-12)*.17));
         el.hidden=zoom<site.min;
         el.style.width=width+"px";
       }

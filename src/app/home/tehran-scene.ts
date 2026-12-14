@@ -2,10 +2,10 @@ import type { Map as LibreMap } from "maplibre-gl";
 
 export const seasons = ["بهار", "تابستان", "پاییز", "زمستان"];
 const colors: [string, string, string][] = [
-  ["#a8bca4", "#49793d", "#58abbc"],
-  ["#babe9b", "#365c34", "#56a8b6"],
-  ["#968b68", "#397437", "#59a4b4"],
-  ["#768fa7", "#4f865e", "#639eaf"],
+  ["#506566", "#49793d", "#58abbc"],
+  ["#566261", "#365c34", "#56a8b6"],
+  ["#625962", "#397437", "#59a4b4"],
+  ["#525e78", "#4f865e", "#639eaf"],
 ];
 
 export function currentSeason() {
@@ -24,7 +24,7 @@ export function paintScene(map: LibreMap, simple: boolean, season: number) {
     const start = kind === "street" ? 13 : kind === "road" ? 11 : 9;
     for (const id of [kind + "-edge", kind]) {
       const edge = id !== kind;
-      const color = simple ? (edge ? "#d6bc9c" : original) : edge ? (season===3?"#f5c577":"#e8dbc4") : kind === "street" ? "#9b9e92" : season===3?"#304257":kind==="major"?"#455562":"#63717a";
+      const color = simple ? (edge ? "#d6bc9c" : original) : edge ? "#c4a087" : kind==="street" ? "#596176" : kind==="major"?"#303b56":"#414c65";
       map.setPaintProperty(id, "line-color", color);
       map.setPaintProperty(id, "line-opacity", ["interpolate", ["linear"], ["zoom"], start - 1, 0, start, 1]);
       const size = width + (edge ? 2 : 0);
@@ -72,8 +72,7 @@ export function arrangePins(map: LibreMap, ranks: WeakMap<HTMLElement, number>) 
     pt.y -= radius;
     const underControl = index === 1 && ((pt.x < 54 + radius && pt.y < 140 + radius)
       || (pt.x > host.clientWidth - 120 - radius && pt.y < 60 + radius));
-    const skyline=!host.hasAttribute("data-simple") && zoom<14.5 && pt.y<host.clientHeight*.18;
-    const inside = !skyline && !underControl && pt.x >= radius && pt.y >= radius
+    const inside = !underControl && pt.x >= radius && pt.y >= radius
       && pt.x < host.clientWidth - radius && pt.y < host.clientHeight - radius;
     const gap = far ? 90 : zoom < 13 ? 80 : zoom < 15 ? 92 : 0;
     const show = chosen || (inside && limits[index]! > 0 && !placed.some(p => Math.hypot(p.x - pt.x, p.y - pt.y) < gap));

@@ -114,7 +114,7 @@ export function TehranPlaces({ map, slot }: { map: LibreMap; slot: HTMLElement }
         const { x, y } = map.project([lng, lat]);
         const half = 12 + name.length * (kind ? 3.7 : 4.8);
         if(!focus && !map.getContainer().hasAttribute("data-simple")){
-          if(y<height*.20 && zoom<14.5)return;
+          if(kind && zoom<13.5)return;
           for(const site of landmarks){
             if(zoom<site.min)continue;
             const anchor=map.project([site.lng,site.lat]);
@@ -147,7 +147,7 @@ export function TehranPlaces({ map, slot }: { map: LibreMap; slot: HTMLElement }
       groups.forEach((group, kind) => {
         if (zoom < thresholds[kind]!) return;
         for (const place of group) {
-          if (names.size >= Math.ceil(width * height / (zoom < 14 ? 56000 : 23500))) break;
+          if (names.size >= Math.ceil(width * height / (zoom < 14 ? (host.hasAttribute("data-simple") ? 56000 : 180000) : 23500))) break;
           placeLabel(place);
         }
       });

@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { Map as LibreMap } from "maplibre-gl";
 import styles from "./tehran.module.css";
 
@@ -27,12 +27,12 @@ function flights(ctx: CanvasRenderingContext2D, map: LibreMap, time: number, clo
         const point = (dx: number, dy: number) => map.project([(x + dx) * span, (y + dy) * span * .8]);
         const drift = time * .052 + phase;
         const cloud = point(.24 + .52 * hash(seed + 4) + .32 * Math.sin(drift), .24 + .52 * hash(seed + 7) + .13 * Math.cos(drift));
-        if (cloud.x > -150 && cloud.x < width + 150 && cloud.y > -80 && cloud.y < height + 80) {
+        if (hash(seed+17)>.64 && cloud.x > -150 && cloud.x < width + 150 && cloud.y > -80 && cloud.y < height + 80) {
           ctx.save();
           ctx.translate(cloud.x, cloud.y);
           ctx.rotate(-.3 + hash(seed + 1) * .5);
           ctx.scale(1.3, .62);
-          ctx.globalAlpha = opacity * (cloudy ? .47 : .21);
+          ctx.globalAlpha = opacity * (cloudy ? .25 : .12);
           for (let k = 0; k < 6; k++) {
             const cx = 92 * hash(seed + k) - 46;
             const cy = 52 * hash(seed + k + 8) - 26;
@@ -46,14 +46,14 @@ function flights(ctx: CanvasRenderingContext2D, map: LibreMap, time: number, clo
         }
         const angle = time * (.12 + .08 * hash(seed + 10)) + phase;
         const bird = point(.5 + .44 * Math.cos(angle), .5 + .32 * Math.sin(angle * 1.3 + phase));
-        if (bird.x < -60 || bird.y < -60 || bird.x > width + 60 || bird.y > height + 60) continue;
+        if (hash(seed+77)<.88 || bird.x < -60 || bird.y < -60 || bird.x > width + 60 || bird.y > height + 60) continue;
         ctx.save();
         ctx.globalAlpha = opacity;
         ctx.translate(bird.x, bird.y);
         ctx.rotate(Math.atan2(-.44 * Math.sin(angle), .416 * Math.cos(angle * 1.3 + phase)));
         ctx.lineCap = "round";
         ctx.lineWidth = 2;
-        ctx.strokeStyle = "#fffefa";
+        ctx.strokeStyle = "#233649";
         ctx.shadowColor = "#193926";
         ctx.shadowOffsetY = 2;
         ctx.shadowBlur = 2;

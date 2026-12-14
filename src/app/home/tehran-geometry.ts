@@ -57,10 +57,11 @@ export function district(map:LibreMap,season:number){
       }else pen.fill();
     }
   }
+  const shrubs:{at:XY;seed:number}[]=[];
   const blocks:Feature<Polygon>[]=[];
   if(zoom>=10 && width && height){
     const pixels=pen.getImageData(0,0,width,height).data;
-    const step=360/(512*2**Math.floor(zoom))*10;
+    const step=360/(512*2**Math.floor(zoom))*10.5;
     const bounds=map.getBounds();
     const rows=height*width/110;
     const palette=[
@@ -77,7 +78,7 @@ export function district(map:LibreMap,season:number){
     const candidates:Feature<Polygon>[]=[];
     for(let i=w;i<=e;i+=stride)for(let j=s;j<=n;j+=stride){
       const seed=hash(i*77+j*137);
-      if(seed<.2)continue;
+      if(seed<.06)continue;
       const x=i*step,y=j*latStep;
       const p=map.project([x,y]);
       const px=Math.round(p.x),py=Math.round(p.y);
@@ -91,7 +92,11 @@ export function district(map:LibreMap,season:number){
         if(pixels[(Math.round(point.y)*width+Math.round(point.x))*4+3]){clear=false;break;}
         ring.push([lng,lat]);
       }
-      if(!clear||pixels[(py*width+px)*4+3])continue;
+      if(pixels[(py*width+px)*4+3])continue;
+      if(!clear){
+        if(shrubs.length<1800)shrubs.push({at:[x,y],seed});
+        continue;
+      }
       ring.push(ring[0]!);
       const elevation=Math.min(140,step*88000*(0.25+.54*hash(i*5+j*2)+(seed>.976?.54:0)));
       candidates.push({type:"Feature",geometry:{type:"Polygon",coordinates:[ring]},
@@ -107,5 +112,5 @@ export function district(map:LibreMap,season:number){
     const choices=paths.filter(p=>p.className===kind).sort((a,b)=>b.length*(1+b.seed)-a.length*(1+a.seed));
     cars.push(...choices.slice(0,Math.round(total*count)));
   }
-  return {cars,blocks};
+  return {cars,blocks,paths,shrubs};
 }
