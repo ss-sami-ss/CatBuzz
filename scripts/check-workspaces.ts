@@ -16,6 +16,28 @@ async function run(){
  await page.context().addCookies([{name:"catbuzz_session",value:token,url:"http://localhost:3000"}]);
  for(const width of [1440,360]){
  await page.setViewportSize({width,height:800});
+ if(process.argv.includes("--notices")){
+   await page.goto("/account/care");
+   await expect(page.getByRole("form",{name:"اعلام آمادگی برای سرپرستی"})).toBeVisible({timeout:15000});
+   await expect(page.getByText("گربه‌های نیازمند سرپرست")).toHaveCount(0);
+   if(width===360){
+     await page.getByRole("button",{name:"منوی امکانات"}).click();
+     const drawer=page.getByRole("dialog",{name:"امکانات CatBuzz"});
+     await expect(drawer).toBeVisible();
+     await expect.poll(async()=>Math.round(await drawer.evaluate(e=>e.getBoundingClientRect().right))).toBe(width);
+     expect((await drawer.boundingBox())!.height).toBe(800);
+     await drawer.getByRole("link",{name:"گربه‌های گمشده"}).click();
+     await expect(drawer).toHaveCount(0);
+   }else await page.goto("/lost");
+   await page.getByRole("link",{name:"اعلام گربهٔ گمشده یا پیداشده"}).click();
+   await expect(page.getByLabel("نوع گزارش")).toBeVisible({timeout:15000});
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+   await page.goto("/caregivers");
+   await expect(page.getByRole("heading",{name:"افراد آمادهٔ سرپرستی"})).toBeVisible();
+   await expect(page.getByRole("form",{name:"اعلام آمادگی برای سرپرستی"})).toHaveCount(0);
+   console.log(width,"notices");
+   continue;
+ }
  if(process.argv.includes("--visits")){
    await page.goto("/veterinary");
    await page.getByRole("link",{name:"درخواست ویزیت حضوری",exact:true}).click();

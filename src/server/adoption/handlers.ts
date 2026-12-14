@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import { Uuid } from "@/shared/contracts/common";
-import { AdoptionApplicationInput, AdoptionDecision, AdoptionInput, AdoptionPlacementInput, AdoptionReadinessInput, ClaimInput, LostFoundInput, OwnershipDecision } from "@/shared/contracts/adoption";
+import { sanitizeImage } from "../media/image";
+import { EditLostFound, AdoptionApplicationInput, AdoptionDecision, AdoptionInput, AdoptionPlacementInput, AdoptionReadinessInput, ClaimInput, LostFoundInput, OwnershipDecision } from "@/shared/contracts/adoption";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { getDb, type Db } from "../db/client";
@@ -8,6 +9,12 @@ import { adoptionApplications, adoptionListings, adoptionReadiness, auditLogs, c
 import { ApiError } from "../http/api-error";
 import { getMediaStorage } from "../media/storage";
 import { ok, parseJson, withApi } from "../http/respond";
+
+async function reportPhoto(value:string | null | undefined) {
+  if (!value) return value;
+  const image=await sanitizeImage(Buffer.from(value.slice(value.indexOf(",")+1),"base64"),value.slice(5,value.indexOf(";")),560);
+  return image.toString("base64");
+}
 
 type Params = { id: string };
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -107,15 +114,20 @@ export function createAdoptionHandlers(db: () => Db, session: (request: Request)
     readiness: withApi(async (request, ctx) => {
       const userId = await active(request);
       const [saved] = await db().select({ permanent: adoptionReadiness.permanent, foster: adoptionReadiness.foster,
-        fromDate: adoptionReadiness.fromDate, toDate: adoptionReadiness.toDate })
+        profile:adoptionReadiness.profile, fromDate: adoptionReadiness.fromDate, toDate: adoptionReadiness.toDate })
         .from(adoptionReadiness).where(eq(adoptionReadiness.userId, userId));
       return ok(ctx, saved ?? { permanent: false, foster: false, fromDate: null, toDate: null });
     }),
     saveReadiness: withApi(async (request, ctx) => {
       const userId = await active(request);
       const input = await parseJson(request, AdoptionReadinessInput);
-      await db().insert(adoptionReadiness).values({ userId, ...input })
-        .onConflictDoUpdate({ target: adoptionReadiness.userId, set: input });
+      if (!input.foster && !input.permanent) {
+        await db().delete(adoptionReadiness).where(eq(adoptionReadiness.userId,userId));
+      } else {
+        const saved={...input,profile:input.profile ?? null};
+        await db().insert(adoptionReadiness).values({userId,...saved})
+          .onConflictDoUpdate({target:adoptionReadiness.userId,set:saved});
+      }
       return ok(ctx, input);
     }),
     create: withApi(async (request, ctx) => {
@@ -294,6 +306,7 @@ export function createAdoptionHandlers(db: () => Db, session: (request: Request)
     lostFound: withApi(async (request, ctx) => {
       const actor = await active(request);
       const input = await parseJson(request, LostFoundInput);
+      const photo=await reportPhoto(input.photo);
       const lastSeenAt = input.lastSeenAt ? new Date(input.lastSeenAt) : undefined;
       if (lastSeenAt && lastSeenAt > new Date()) throw new ApiError("VALIDATION_FAILED");
       const [saved] = await db().transaction(async (tx) => {
@@ -303,17 +316,48 @@ export function createAdoptionHandlers(db: () => Db, session: (request: Request)
           )).for("share");
           if (!cat) throw new ApiError("NOT_FOUND");
         }
-        return tx.insert(lostFoundReports).values({ ...input, lastSeenAt, reporterId: actor })
+        return tx.insert(lostFoundReports).values({ ...input, photo, lastSeenAt, reporterId: actor })
           .returning({ id: lostFoundReports.id, status: lostFoundReports.status });
       });
       return ok(ctx, saved, { status: 201 });
     }),
+    editLostFound: withApi<Params>(async(request,ctx)=>{
+      const actor=await active(request);
+      const id=idFrom(ctx.params);
+      const input=await parseJson(request,EditLostFound);
+      const lastSeenAt=input.lastSeenAt?new Date(input.lastSeenAt):null;
+      if(lastSeenAt && lastSeenAt>new Date()) throw new ApiError("VALIDATION_FAILED");
+      const photo=await reportPhoto(input.photo);
+      await db().transaction(async tx=>{
+        const [current]=await tx.select({version:lostFoundReports.version}).from(lostFoundReports)
+          .where(and(eq(lostFoundReports.id,id),eq(lostFoundReports.reporterId,actor))).for("update");
+        if(!current) throw new ApiError("NOT_FOUND");
+        if(current.version!==input.version) throw new ApiError("CONFLICT");
+        if(input.catId){
+          const [cat]=await tx.select({id:cats.id}).from(cats).where(and(eq(cats.id,input.catId),isNull(cats.archivedAt),
+            or(eq(cats.custody,"street"),eq(cats.ownerUserId,actor)))).for("share");
+          if(!cat) throw new ApiError("NOT_FOUND");
+        }
+        await tx.update(lostFoundReports).set({...input,notice:input.notice??null,catId:input.catId??null,
+          photo,lastSeenAt,version:input.version+1}).where(eq(lostFoundReports.id,id));
+      });
+      return ok(ctx,{id});
+    }),
+    deleteLostFound: withApi<Params>(async(request,ctx)=>{
+      const actor=await active(request);
+      const id=idFrom(ctx.params);
+      const [deleted]=await db().delete(lostFoundReports).where(and(eq(lostFoundReports.id,id),eq(lostFoundReports.reporterId,actor)))
+        .returning({id:lostFoundReports.id});
+      if(!deleted) throw new ApiError("NOT_FOUND");
+      return ok(ctx,deleted);
+    }),
     ownLostFound: withApi(async (request, ctx) => {
       const actor = await active(request);
       const rows = await db().select({ id: lostFoundReports.id, type: lostFoundReports.type, status: lostFoundReports.status,
+        notice:lostFoundReports.notice,photo:lostFoundReports.photo,catId:lostFoundReports.catId,version:lostFoundReports.version,
         description: lostFoundReports.description, lastSeenAt: lostFoundReports.lastSeenAt, createdAt: lostFoundReports.createdAt,
       }).from(lostFoundReports).where(eq(lostFoundReports.reporterId, actor))
-        .orderBy(desc(lostFoundReports.createdAt), desc(lostFoundReports.id)).limit(50);
+        .orderBy(desc(lostFoundReports.createdAt), desc(lostFoundReports.id));
       return ok(ctx, rows);
     }),
   };

@@ -1,3 +1,4 @@
+import type { LostNotice, ReadinessProfile } from "@/shared/contracts/adoption";
 import { sql } from "drizzle-orm";
 import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, smallint, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { createdAt, daterange, id, privatePoint, tstz, updatedAt, version } from "./_shared";
@@ -23,6 +24,7 @@ import { media } from "./media";
 
 export const adoptionReadiness = pgTable("adoption_readiness", {
   userId: uuid().primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  profile: jsonb().$type<ReadinessProfile>(),
   permanent: boolean().notNull(),
   foster: boolean().notNull(),
   fromDate: date(),
@@ -315,6 +317,9 @@ export const contactGrants = pgTable(
 
 export const lostFoundReports = pgTable("lost_found_reports", {
   id: id(),
+  notice: jsonb().$type<LostNotice>(),
+  photo: text(),
+  version: version(),
   type: lostFoundType().notNull(),
   catId: uuid().references(() => cats.id),
   reporterId: uuid()

@@ -15,3 +15,11 @@
 }
 .feedback { margin: 0; }
 .feedback:empty { display: none; }
+
+.cards {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:1rem;margin-block:1.2rem}
+.cards article {align-content:start;overflow-wrap:anywhere;line-height:1.8}
+.cards img {width:100%;height:auto;max-height:19rem;object-fit:contain;border-radius:1rem;background:#eff6f1}
+.cards strong {color:#194c3f;font-size:1.1rem}
+.cards a {color:#145a48}
+.form :is(input:not([type=checkbox]),textarea,select){width:100%;min-width:0;box-sizing:border-box;padding:.65rem;border:1px solid #99b9aa;border-radius:.8rem;font:inherit;background:white;color:#15312b}
+.form label {min-width:0}

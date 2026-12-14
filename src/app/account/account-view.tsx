@@ -169,6 +169,11 @@ export function AccountView({ purpose = "sign_in", inDialog = false, profileOnly
       )}
       {screen.kind === "account" && (
         <>
+          {!inDialog && <nav className={styles.panel} aria-label="آگهی‌های من">
+            <h2>آگهی‌های من</h2>
+            <Link href="/account/care">اعلام آمادگی و مدیریت سرپرستی</Link>
+            <Link href="/account/lost">اعلام گربهٔ گمشده و مدیریت گزارش‌ها</Link>
+          </nav>}
           <form id="edit-profile" className={styles.panel} key={screen.account.me.version} aria-busy={busy} onSubmit={(event) => {
             const data = formData(event);
             void run(async () => {

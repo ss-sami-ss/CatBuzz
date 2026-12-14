@@ -52,6 +52,8 @@ export function ProfileMenu({ roles, name, username, avatar }: { roles: Workspac
           {roles.preview && <button type="button" onClick={()=>{setMenu(false); setPicker(true);}}>پیش‌نمایش نقش‌ها</button>}
           {roles.available.map(id=><Link key={id} href={id==="personal"?"/discover":"/workspace/"+id} onClick={()=>setMenu(false)}>{id==="personal"?"فضای شخصی":spaces[id][0]}</Link>)}
           {roles.reviewer && <Link href="/operations" onClick={()=>setMenu(false)}>پنل عملیات</Link>}
+          <Link href="/account/care" onClick={()=>setMenu(false)}>سرپرستی و نگهداری من</Link>
+          <Link href="/account/lost" onClick={()=>setMenu(false)}>اعلام گربهٔ گمشده و آگهی‌های من</Link>
           <Link href="/join" onClick={()=>setMenu(false)}>همکاری با CatBuzz</Link>
           <Link href="/account/activity" onClick={()=>setMenu(false)}>سابقهٔ فعالیت</Link>
           <button type="button" onClick={() => { setMenu(false); setEditing(true); }}>ویرایش پروفایل</button>

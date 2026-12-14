@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { DetailsSurface } from "@/components/motion/details-surface";
+import { Dialog } from "@base-ui/react/dialog";
 import { WorkspaceLinks, type WorkspaceRoles } from "../account/workspace-links";
 import styles from "./landing.module.css";
 
@@ -14,11 +14,14 @@ export function MobileWorkspaceMenu({ roles }: { roles: WorkspaceRoles }) {
       aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
       <span aria-hidden="true" />
     </button>
-    <DetailsSurface centered hideScrollbar title="امکانات CatBuzz" open={open} onOpenChange={(next) => {
-      setOpen(next);
-      if (!next) requestAnimationFrame(() => trigger.current?.focus());
-    }}>
-      <WorkspaceLinks {...roles} className={styles.mobileWorkspaceLinks} onNavigate={() => setOpen(false)} />
-    </DetailsSurface>
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className={styles.sideShade}/>
+        <Dialog.Popup dir="rtl" className={styles.sideMenu} finalFocus={trigger}>
+          <div><Dialog.Title>امکانات CatBuzz</Dialog.Title><Dialog.Close aria-label="بستن">×</Dialog.Close></div>
+          <WorkspaceLinks {...roles} className={styles.mobileWorkspaceLinks} onNavigate={() => setOpen(false)} />
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   </div>;
 }

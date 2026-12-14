@@ -8,7 +8,6 @@ import type { PublicCaregiverSummary } from "@/shared/contracts/caregivers";
 import { api, apiPage, Failure, message, value, write } from "./data";
 import styles from "../cats/cats.module.css";
 import type { Bounds } from "../home/discovery";
-import { LostFound } from "./lost-found";
 import { OwnStays } from "./own-stays";
 
 const CaregiverMap = dynamic(() => import("./caregiver-map").then((module) => module.CaregiverMap), {
@@ -83,7 +82,7 @@ function ProfileEditor({ profile, disabled, submit }: {
   </form>;
 }
 
-export function CaregiverDirectory() {
+export function CaregiverDirectory({ personal=false }:{personal?:boolean}) {
   const [state, dispatch] = useReducer(reduce, initial);
   const [showMap, setShowMap] = useState(false);
   const searchForm = useRef<HTMLFormElement>(null);
@@ -91,6 +90,7 @@ export function CaregiverDirectory() {
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
+    if (personal) return;
     const query = new URLSearchParams(state.query);
     if (state.cursor) query.set("cursor", state.cursor);
     void apiPage<PublicCaregiverSummary[]>("caregivers?" + query, options).then(
@@ -98,7 +98,7 @@ export function CaregiverDirectory() {
       (error: unknown) => { if (!controller.signal.aborted) dispatch({ type: "error", area: "searchError", text: message(error) }); },
     );
     return () => controller.abort();
-  }, [state.query, state.cursor, state.revision]);
+  }, [state.query, state.cursor, state.revision, personal]);
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
@@ -154,7 +154,7 @@ export function CaregiverDirectory() {
 
   return <>
     {state.notice && <p role="status">{state.notice}</p>}
-    <section aria-labelledby="caregiver-search">
+    {!personal && <section aria-labelledby="caregiver-search">
       <h2 id="caregiver-search">جست‌وجوی نگهدارنده</h2>
       <form ref={searchForm} className={styles.form} onSubmit={search} aria-label="جست‌وجوی نگهدارنده">
         <label>کد محدودهٔ تقریبی <input name="area" dir="ltr" placeholder="g0.01:5138:3569" /></label>
@@ -195,13 +195,12 @@ export function CaregiverDirectory() {
       {state.next && !state.searchError && <Button variant="secondary" onClick={() => {
         if (state.next) dispatch({ type: "more", cursor: state.next });
       }}>نگهدارندگان بیشتر</Button>}
-    </section>
+    </section>}
     {state.gate === 401 ? <p>برای ثبت درخواست یا پروفایل <Link href="/account">وارد حساب کاربری شوید</Link>.</p> :
       state.gate === 403 ? <p role="alert">این عملیات به حساب فعال نیاز دارد.</p> :
       state.accountError ? <p role="alert">{state.accountError} <Button onClick={() => dispatch({ type: "query", query: state.query })}>تلاش دوباره</Button></p> :
-      !state.account ? <p role="status">در حال دریافت اطلاعات حساب…</p> : <>
+      !state.account ? <p role="status">در حال دریافت اطلاعات حساب…</p> : personal && <>
       <OwnStays revision={state.revision} />
-      <LostFound cats={state.account.cats} />
       <section aria-labelledby="own-requests">
         <h2 id="own-requests">درخواست‌های من</h2>
         {state.account.requests.length ? <ul className={styles.fundingList}>{state.account.requests.map((row) => <li key={row.id} className={styles.card}>

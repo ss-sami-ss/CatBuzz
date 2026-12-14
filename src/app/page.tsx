@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { LandingAuthButton } from "./home/landing-surface";
 import { InteractiveMap } from "./home/interactive-map";
 import styles from "./home/landing.module.css";
@@ -12,6 +13,10 @@ export default function HomePage() {
         </div>
         <InteractiveMap />
       </section>
+      <nav className={styles.workspaceLinks} aria-label="آگهی‌های عمومی">
+        <Link href="/caregivers">سرپرستی گربه‌ها</Link>
+        <Link href="/lost">گربه‌های گمشده و پیداشده</Link>
+      </nav>
       <section className={styles.features} aria-label="امکانات CatBuzz">
         <article data-reactive><span aria-hidden="true">⌖</span><h2>مشاهده و گزارش</h2><p>مشاهده‌ای از محله ثبت کنید و وقتی گربه‌ای کمک می‌خواهد، موضوع را به داوطلب‌ها اطلاع دهید.</p></article>
         <article data-reactive><span aria-hidden="true">⌂</span><h2>خانهٔ امن</h2><p>برای نگهداری موقت یا سرپرستی دائمی اعلام آمادگی کنید و درخواست‌های خود را دنبال کنید.</p></article>

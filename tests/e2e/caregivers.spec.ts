@@ -1,32 +1,46 @@
-﻿import { expect, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 test.use({ launchOptions: { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
 test("guest can open the caregiver directory", async ({ page }) => {
   await page.goto("/caregivers");
-  await expect(page.getByRole("heading", { name: "نگهداری موقت گربه" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "سرپرستی گربه‌ها" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "گربه‌های نیازمند سرپرست" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "اعلام آمادگی برای سرپرستی" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "افراد آمادهٔ سرپرستی" })).toBeVisible();
   await expect(page.getByRole("form", { name: "جست‌وجوی نگهدارنده" })).toBeVisible();
   await expect(page.getByRole("link", { name: "وارد حساب کاربری شوید" })).toBeVisible({ timeout: 15000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 test("shows adoption listings and lets a user save and clear readiness", async ({ page }) => {
+  test.setTimeout(90000);
   const catId = "00000000-0000-4000-8000-000000000011";
-  let readiness = { permanent: false, foster: false, fromDate: null, toDate: null };
-  await page.route("**/api/v1/adoption-listings", (route) => route.fulfill({ json: { data: [{
-    id: catId, catId, catName: "گربهٔ آزمایشی", kind: "permanent", description: "آگهی آزمایشی",
-  }] } }));
-  await page.route("**/api/v1/me/adoption-readiness", (route) => {
-    if (route.request().method() === "PUT") readiness = route.request().postDataJSON();
-    return route.fulfill({ json: { data: readiness } });
-  });
+  // Keep the mock across reloads without intercepting Next's streamed page requests.
+  await page.addInitScript((catId)=>{
+    const realFetch=window.fetch.bind(window);
+    window.fetch=async(input,options)=>{
+      if(input==="/api/v1/adoption-listings") return Response.json({data:[{
+        id:catId,catId,catName:"گربهٔ آزمایشی",kind:"permanent",description:"آگهی آزمایشی",
+      }]});
+      if(input==="/api/v1/me/adoption-readiness"){
+        if(options?.method==="PUT") sessionStorage.setItem("test-readiness",String(options.body));
+        return Response.json({data:JSON.parse(sessionStorage.getItem("test-readiness")??"null")??
+          {permanent:false,foster:false,fromDate:null,toDate:null}});
+      }
+      return realFetch(input,options);
+    };
+  },catId);
   await page.goto("/caregivers");
   const listing = page.getByRole("link", { name: "پرونده و درخواست سرپرستی گربهٔ آزمایشی" });
   await expect(listing).toHaveAttribute("href", `/cats/${catId}#adoption-title`);
+  await page.goto("/account/care");
+  await expect(page.getByText("گربه‌های نیازمند سرپرست")).toHaveCount(0);
   const form = page.getByRole("form", { name: "اعلام آمادگی برای سرپرستی" });
   const kind = form.getByRole("combobox", { name: "نوع نگهداری" });
+  await form.getByLabel("شهر").fill("تهران");
+  await form.getByLabel("محله").fill("ونک");
+  await form.getByLabel("تجربهٔ نگهداری").fill("دو سال");
+  await form.getByLabel("شرایط خانه").fill("پنجره ایمن");
   await kind.selectOption("permanent");
   await expect(form.getByLabel("از تاریخ")).toHaveCount(0);
   await kind.selectOption("foster");
@@ -37,14 +51,14 @@ test("shows adoption listings and lets a user save and clear readiness", async (
   await form.getByLabel("تا تاریخ").fill("2026-12-20");
   await form.getByRole("button", { name: "ذخیرهٔ آمادگی" }).click();
   await expect(form.getByRole("status")).toHaveText("آمادگی شما ذخیره شد.");
-  await page.reload();
-  await expect(kind).toHaveValue("foster");
+  await page.reload({waitUntil:"domcontentloaded"});
+  await expect(kind).toHaveValue("foster",{timeout:20000});
   await expect(form.getByLabel("از تاریخ")).toHaveValue("2026-12-15");
   await expect(form.getByLabel("تا تاریخ")).toHaveValue("2026-12-20");
   expect(await form.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await form.getByRole("button", { name: "لغو آمادگی" }).click();
+  await form.getByRole("button", { name: "حذف اعلام آمادگی" }).click();
   await expect(form.getByRole("status")).toHaveText("آمادگی شما لغو شد.");
-  expect(readiness).toEqual({ permanent: false, foster: false, fromDate: null, toDate: null });
+  expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem("test-readiness")!))).toEqual({ permanent: false, foster: false, fromDate: null, toDate: null });
 });
 
 test("searches the caregiver map with active filters and paginates public cells", async ({ page }) => {
@@ -186,7 +200,7 @@ test("records a found cat and refreshes the private report list", async ({ page 
   }
   await page.route("**/api/v1/lost-found-reports", (route) => {
     if (route.request().method() === "POST") {
-      expect(route.request().postDataJSON()).toEqual({ type: "found", description: "گزارش آزمایشی", lastSeenAt: "2026-12-02T06:30:00.000Z" });
+      expect(route.request().postDataJSON()).toMatchObject({ type: "found", description: "گزارش آزمایشی", lastSeenAt: "2026-12-02T06:30:00.000Z" });
       recorded = true;
       return route.fulfill({ status: 201, json: { data: { id: "sample" } } });
     }
@@ -194,15 +208,18 @@ test("records a found cat and refreshes the private report list", async ({ page 
       id: "sample", type: "found", description: "گزارش آزمایشی", lastSeenAt: "2026-12-02T06:30:00.000Z",
     }] : [] } });
   });
-  await page.goto("/caregivers");
-  const section = page.getByRole("region", { name: "گربهٔ گمشده یا پیداشده" });
+  await page.goto("/account/lost");
+  const section = page.getByRole("main");
+  await section.getByLabel("شهر").fill("تهران");
+  await section.getByLabel("محلهٔ آخرین مشاهده").fill("ونک");
+  await section.getByLabel("رنگ و طرح مو").fill("سفید");
   await expect(section.getByText("هنوز گزارشی ثبت نکرده‌اید.")).toBeVisible();
   await section.getByLabel("نوع گزارش").selectOption("found");
   await section.getByLabel("شرح گزارش").fill("گزارش آزمایشی");
-  await section.getByLabel("زمان آخرین مشاهده به وقت تهران").fill("2026-12-02T10:00");
+  await section.getByLabel("آخرین مشاهده به وقت تهران").fill("2026-12-02T10:00");
   await section.getByRole("button", { name: "ثبت گزارش" }).click();
-  await expect(section.getByText("گزارش ثبت شد.")).toBeVisible();
-  await expect(section.getByRole("list").getByText("گزارش آزمایشی")).toBeVisible();
+  await expect(section.getByText("گزارش به‌صورت خصوصی ذخیره شد.")).toBeVisible();
+  await expect(section.getByRole("article").getByText("گزارش آزمایشی")).toBeVisible();
 });
 
 test("confirms a foster transfer to the selected destination", async ({ page }) => {

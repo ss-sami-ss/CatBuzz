@@ -19,7 +19,7 @@ export const destinations: Record<Space, string[]> = {
   counselor: ["","/calendar","/messages"],
   clinic: ["","","",""],
   volunteer: ["/missions","/missions/report","/calendar"],
-  foster: ["/caregivers#own-stays-title","/caregivers#adoption-readiness-title","/calendar"],
+  foster: ["/account/care#own-stays-title","/account/care#adoption-readiness-title","/calendar"],
   vet_technician: ["/calendar","/clinics","/messages"],
   coordinator: ["/missions/review","/operations/mission-metrics","/operations"],
   admin: ["/operations","/operations/clinics","/operations/education","/operations/mission-metrics"],

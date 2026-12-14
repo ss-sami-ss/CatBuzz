@@ -127,7 +127,16 @@
   cursor: pointer;
 }
 .workspaceToggle span { inline-size: 18px; block-size: 2px; background: currentColor; box-shadow: 0 -6px currentColor, 0 6px currentColor; }
-.mobileWorkspaceLinks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .35rem; }
+.mobileWorkspaceLinks { display:grid; gap:.55rem; }
+.mobileWorkspaceLinks > :is(button,a) { width:100%;justify-content:flex-start; padding-inline:1rem; }
+.sideShade {position:fixed;inset:0;z-index:1500;background:#0a2e2659;transition:opacity 180ms ease-out}
+.sideMenu {position:fixed;top:0;right:0;z-index:1501;width:min(21rem,87vw);height:100dvh;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;padding:1.1rem;background:#fafffb;color:#15312b;box-shadow:-12px 0 44px #0e30282e;transition:transform 230ms cubic-bezier(.22,1,.36,1)}
+.sideMenu > div:first-child {display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem}
+.sideMenu h2 {font-size:1.15rem}
+.sideMenu > div button {font:inherit;font-size:1.5rem;border:1px solid #abcabd;border-radius:12px;background:#eff8f3;color:inherit;width:44px;height:44px;cursor:pointer}
+.sideMenu:is([data-starting-style],[data-ending-style]) { transform:translateX(100%) }
+.sideShade:is([data-starting-style],[data-ending-style]) { opacity:0 }
+@media(prefers-reduced-motion:reduce){.sideMenu,.sideShade{transition:none}}
 .mobileWorkspaceLinks a { background: #eef6ef; padding-inline: .6rem; overflow-wrap: anywhere; }
 .profileTrigger { border: 1px solid #78918a; background: #f8fbf8; cursor: pointer; }
 .profileUsername { min-inline-size: 0; font-size: 1.08rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -35,6 +35,7 @@ import { conversationRealtimeChannel, groupRealtimeChannel } from "@/server/grou
 import { requireGroupRole } from "@/server/auth/access-policy";
 import { createHelpHandlers } from "@/server/help/handlers";
 import { createCareHandlers } from "@/server/care/handlers";
+import { publicReports, publicGuardians } from "@/server/adoption/notices";
 import { createVeterinaryHandlers } from "@/server/care/veterinary-requests";
 import { createCatHandlers } from "@/server/cats/handlers";
 import { ApiError } from "@/server/http/api-error";
@@ -1676,6 +1677,33 @@ describe("T31 non-cash support and mother-child records", () => {
 });
 
 describe("T28 adoption and claims", () => {
+  it("limits editing and removing missing cat reports to the author",async()=>{
+    const owner=await newUser("notice_author");
+    const other=await newUser("notice_other");
+    const handlers=(userId:string)=>createAdoptionHandlers(()=>db,async()=>({userId,sessionId:userId,status:"active"}));
+    const req=(body:object)=>new Request("http://localhost/lost",{method:"POST",body:JSON.stringify(body)});
+    const input={type:"lost",description:"private test"};
+    const {data}=await (await handlers(owner).lostFound(req(input))).json();
+    const ctx={params:Promise.resolve({id:data.id})};
+    expect((await publicReports(db)).some(r=>r.id===data.id)).toBe(false);
+    const update={...input,version:0,lastSeenAt:"2024-05-01T10:00:00.000Z",description:"public test",
+      notice:{name:"test",color:"white",district:"sample",city:"test",marks:"",sex:"unknown",age:"",published:true}};
+    expect((await handlers(other).editLostFound(req(update),ctx)).status).toBe(404);
+    expect((await handlers(other).deleteLostFound(req({}),ctx)).status).toBe(404);
+    expect((await handlers(owner).editLostFound(req(update),ctx)).status).toBe(200);
+    expect((await publicReports(db)).find(r=>r.id===data.id)?.description).toBe("public test");
+    expect((await handlers(owner).editLostFound(req(update),ctx)).status).toBe(409);
+    expect((await (await handlers(owner).ownLostFound(req({}))).json()).data[0]).toMatchObject({description:"public test",version:1});
+    expect((await handlers(owner).deleteLostFound(req({}),ctx)).status).toBe(200);
+    expect((await publicReports(db)).some(r=>r.id===data.id)).toBe(false);
+    const profile={city:"test",district:"sample",experience:"test",conditions:"sample",capacity:1};
+    for(const published of [false,true,false]){
+      const ready={permanent:true,foster:false,fromDate:null,toDate:null,profile:{...profile,published}};
+      expect((await handlers(owner).saveReadiness(req(ready))).status).toBe(200);
+      expect((await publicGuardians(db)).some(r=>r.id===owner)).toBe(published);
+    }
+    expect((await (await handlers(owner).ownLostFound(req({}))).json()).data).toEqual([]);
+  });
   it("persists and clears readiness independently for each active account", async () => {
     const first = await newUser("sample_readiness_first");
     const second = await newUser("sample_readiness_second");

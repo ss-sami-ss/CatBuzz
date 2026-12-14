@@ -18,10 +18,9 @@ export function WorkspaceLinks({ available, preview, className, onNavigate }: Wo
   const close = ()=>{setOpen(""); onNavigate?.();};
   const groups: [string,Item[]][] = [
     ["نقشه و پرونده‌ها",[["/discover","نقشه و پرونده‌ها"]]],
-    ["سرپرستی",[["/caregivers","سرپرستی"],["/caregivers#own-stays-title","مدیریت نگهداری و واگذاری"]]],
     ["خدمات",[["/clinics","کلینیک‌ها"],["/veterinary","ویزیت آنلاین"],["/veterinary?visit=local","درخواست ویزیت حضوری"],["/counseling","درخواست مشاوره"],["/join","همکاری با CatBuzz"]]],
     ["جامعه",[["/community","جامعه"],["/groups","گروه‌ها"],["/education","آموزش"]]],
-    ["کارهای من",[["/calendar","تقویم"],["/messages","پیام‌ها"],["/account/activity","سابقهٔ فعالیت"],
+    ["کارهای من",[["/account/care","سرپرستی من"],["/account/lost","گزارش‌های گمشدهٔ من"],["/calendar","تقویم"],["/messages","پیام‌ها"],["/account/activity","سابقهٔ فعالیت"],
       ...(available.includes("volunteer")?[["/missions","مأموریت‌های داوطلبی"] as Item]:[])]],
   ];
   const section = root==="cats"?"/discover":path;
@@ -34,6 +33,8 @@ export function WorkspaceLinks({ available, preview, className, onNavigate }: Wo
       <Link href="/discover" onClick={close}>فضای شخصی</Link>
     </> : <>
       <Link href="/discover" aria-current={section==="/discover"?"page":undefined} onClick={close}>نقشه و پرونده‌ها</Link>
+      <Link href="/caregivers" aria-current={root==="caregivers"?"page":undefined} onClick={close}>سرپرستی</Link>
+      <Link href="/lost" aria-current={root==="lost"?"page":undefined} onClick={close}>گربه‌های گمشده</Link>
       {groups.slice(1).map(([label])=><button key={label} type="button" className={styles.group} data-active={match?.[0]===label}
         aria-expanded={open===label} onClick={()=>setOpen(open===label?"":label)}>{label}<span aria-hidden="true">⌄</span></button>)}
       {expanded && <div className={styles.sub}>{expanded[1].map(([href,label])=>
