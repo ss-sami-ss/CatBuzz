@@ -1,6 +1,7 @@
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Map as LibreMap, GeoJSONSource } from "maplibre-gl";
+import { landmarks } from "./tehran-landmarks";
 import laneIndex from "./tehran-lane-index.json";
 import styles from "./tehran.module.css";
 
@@ -53,6 +54,8 @@ export function TehranPlaces({ map, slot }: { map: LibreMap; slot: HTMLElement }
     void fetch("/tehran-places.json", { signal }).then(async response => {
       if (!response.ok) throw new Error();
       const rows = await response.json() as Place[];
+      for(const site of landmarks)rows.unshift([site.name,site.lng,site.lat,0]);
+      rows.unshift(["برج آزادی",51.33722,35.69972,0]);
       if (!signal.aborted) setIndex(indexPlaces(rows));
     }).catch(() => { if (!signal.aborted) setFailed(true); });
     let version = 0;
@@ -110,6 +113,14 @@ export function TehranPlaces({ map, slot }: { map: LibreMap; slot: HTMLElement }
         if (names.has(name) || !bounds.contains([lng, lat])) return;
         const { x, y } = map.project([lng, lat]);
         const half = 12 + name.length * (kind ? 3.7 : 4.8);
+        if(!focus && !map.getContainer().hasAttribute("data-simple")){
+          if(y<height*.20 && zoom<14.5)return;
+          for(const site of landmarks){
+            if(zoom<site.min)continue;
+            const anchor=map.project([site.lng,site.lat]);
+            if(Math.abs(x-anchor.x)<half+54 && Math.abs(y-anchor.y+(site.icon==="milad"?62:0))<87)return;
+          }
+        }
         if (x < half || x > width - half || y < 25 || y > height - 26) return;
         if (!focus && ((y < 150 && x-half < 55) || (y < 68 && x+half > width-125))) return;
         if (!focus && occupied.some(p => Math.abs(x-p.x) < half+p.half+14 && Math.abs(y-p.y) < 34)) return;
@@ -123,7 +134,7 @@ export function TehranPlaces({ map, slot }: { map: LibreMap; slot: HTMLElement }
         label.style.top = y + "px";
         fragment.append(label);
       }
-      if (selected) placeLabel([...selected], true);
+      if (selected && (map.getContainer().hasAttribute("data-simple") || !landmarks.some(l=>l.name===selected[0]))) placeLabel([...selected], true);
       const groups = thresholds.map(() => [] as Place[]);
       groups[0] = index.areas.slice();
       if (zoom >= 13) {
@@ -136,7 +147,7 @@ export function TehranPlaces({ map, slot }: { map: LibreMap; slot: HTMLElement }
       groups.forEach((group, kind) => {
         if (zoom < thresholds[kind]!) return;
         for (const place of group) {
-          if (names.size >= Math.ceil(width * height / (zoom < 13 ? 38000 : 11500))) break;
+          if (names.size >= Math.ceil(width * height / (zoom < 14 ? 56000 : 23500))) break;
           placeLabel(place);
         }
       });
@@ -169,7 +180,7 @@ export function TehranPlaces({ map, slot }: { map: LibreMap; slot: HTMLElement }
     const score = (s: string) => s === term ? 0 : s.startsWith(term) ? 1 : 2;
     hits.sort((a, b) => score(a.key) - score(b.key));
     return hits.slice(0, 8).map(({ place }) => ({
-      place, detail: place[3] ? kinds[place[3]] + " · نزدیک " + nearby(place, index.areas) : "محله",
+      place, detail: landmarks.some(l=>l.name===place[0])?"نشان تهران":place[3] ? kinds[place[3]] + " · نزدیک " + nearby(place, index.areas) : "محله",
     }));
   }, [index, query]);
 

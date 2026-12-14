@@ -34,7 +34,9 @@
 .actions button {padding:.75rem 1.2rem}
 .actions button:first-child{background:#174e42;color:white}
 .actions button:hover,.tools button:hover{box-shadow:0 4px 12px #13543a24}
-.page.page > h1:first-child,.page.page > section > h2:first-child {text-align:right;margin-block:.5rem}
+.page.page > h1:first-child {text-align:left;margin-block:.5rem}
+.page.page .actions {justify-content:flex-end}
+.page.page > section > h2:first-child {text-align:right;margin-block:.5rem}
 .portfolio {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr));gap:1rem;margin-block:1.25rem}
 .person {--tint:#cbefe0;--ink:#136953;padding:1rem;border-radius:1.45rem;background:linear-gradient(135deg,var(--tint),#ffffffed 78%);border:1px solid color-mix(in srgb,var(--ink) 25%,white);box-shadow:0 9px 24px #193c310c;display:flex;flex-direction:column;gap:.8rem;overflow-wrap:anywhere}
 .person:nth-child(3n+2){--tint:#ffe2ba;--ink:#8b4821}
@@ -46,3 +48,10 @@
 .person p {margin:0;line-height:1.85}
 .person footer {margin-top:auto;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
 .person a{color:var(--ink)}
+
+.lostHead {display:grid;justify-items:end;text-align:left}
+.lostHead h1 {margin:0;font-size:clamp(1.35rem,3vw,2.2rem)}
+.person footer button,.cards button {font:inherit;font-weight:650;background:#ffffffcb;color:var(--ink,#164c41);border:1px solid #87ab9a70;border-radius:.8rem;min-height:44px;cursor:pointer;padding:.4rem .75rem}
+.person footer button:hover,.cards button:hover{background:#def1e5}
+.services{display:grid;gap:.75rem;line-height:1.8;overflow-wrap:anywhere}
+.services p{margin:0}

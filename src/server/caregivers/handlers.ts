@@ -154,7 +154,8 @@ export function createCaregiverHandlers(deps: Dependencies) {
         .orderBy(asc(caregiverProfiles.updatedAt), asc(caregiverProfiles.id)).limit(50);
       return ok(ctx, rows);
     }),
-    detail: withApi<{ id: string }>(async (_request, ctx) => {
+    detail: withApi<{ id: string }>(async (request, ctx) => {
+      await active(request);
       const id = Uuid.safeParse(ctx.params.id);
       if (!id.success) throw new ApiError("NOT_FOUND");
       const [row] = await publicProfiles(deps.db()).where(and(eq(caregiverProfiles.id, id.data),
@@ -164,6 +165,7 @@ export function createCaregiverHandlers(deps: Dependencies) {
       return ok(ctx, dto);
     }),
     reviews: withApi<{ id: string }>(async (request, ctx) => {
+      await active(request);
       const id = Uuid.safeParse(ctx.params.id);
       if (!id.success) throw new ApiError("NOT_FOUND");
       const { cursor, limit } = parseQuery(request, PageQuery);

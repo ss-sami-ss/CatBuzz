@@ -71,7 +71,8 @@
   background: linear-gradient(154deg, #fcfffaeb, #f2f8f1db);
   box-shadow: 0 18px 42px #244c3b14;
 }
-.siteBody[data-interior] > main > :is(h1, h2),
+.siteBody[data-interior] > main > h1:first-of-type { text-align:left; }
+.siteBody[data-interior] > main > h2,
 .siteBody[data-interior] > main > section > h2 { text-align: center; }
 .siteBody[data-interior] > main > p { max-inline-size: 64ch; margin-inline: auto; text-align: center; }
 .siteBody :where(a, button, summary):focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }

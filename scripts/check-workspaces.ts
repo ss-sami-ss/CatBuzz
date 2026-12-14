@@ -16,6 +16,19 @@ async function run(){
  await page.context().addCookies([{name:"catbuzz_session",value:token,url:"http://localhost:3000"}]);
  for(const width of [1440,360]){
  await page.setViewportSize({width,height:800});
+ if(process.argv.includes("--contact")){
+   await page.goto("/caregivers");
+   await page.getByRole("button",{name:"مشاهدهٔ خدمات"}).first().click();
+   await expect(page.getByRole("dialog",{name:/خدمات/})).toBeVisible();
+   await expect(page).toHaveURL(/caregivers$/);
+   await page.keyboard.press("Escape");
+   await page.goto("/lost");
+   await page.getByRole("button",{name:"اعلام گربه گمشده"}).click();
+   await expect(page.getByLabel("نوع گزارش")).toBeVisible({timeout:14000});
+   await expect(page).toHaveURL(/lost$/);
+   console.log(width,"contact");
+   continue;
+ }
  if(process.argv.includes("--panels")){
    await page.goto("/caregivers");
    const account=page.getByRole("button",{name:/منوی پروفایل/});

@@ -4,6 +4,8 @@ import type { MapClinic } from "@/shared/contracts/clinics";
 import styles from "./tehran.module.css";
 import { cities, loadWeather } from "./weather-data";
 import { MapWeather } from "./map-weather";
+import { TehranCinema } from "./tehran-cinema";
+import { TehranLandmarks } from "./tehran-landmarks";
 import { TehranPlaces } from "./tehran-places";
 import { arrangePins, currentSeason, paintScene, seasons } from "./tehran-scene";
 
@@ -82,7 +84,7 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
       map.off("resize", resize);
       pins.forEach(pin => pin.remove());
     };
-  }, [map, Marker, select, vets]);
+  }, [map, Marker, select, vets, simple]);
 
   useEffect(() => {
     const vet = vets.find(v => v.id === selected);
@@ -93,11 +95,12 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
   }, [map, selected, vets]);
 
   return <>
+    {!simple && <><TehranCinema map={map} season={activeSeason}/><TehranLandmarks map={map} Pin={Marker}/></>}
     {!simple && <MapWeather map={map} sky={sky} intensity={preview ? strength : weather.intensity} />}
     <TehranPlaces map={map} slot={slot} />
     <button type="button" className={styles.toggle} aria-pressed={simple} onClick={() => {
       setSimple(!simple);
-      map.easeTo({ pitch: simple ? 26 : 0, duration: 300 });
+      map.easeTo({ pitch: simple ? 47 : 0, duration: 300 });
     }}>{simple ? "نمای فصلی" : "نقشهٔ ساده"}</button>
     <div className={styles.toolbar}>
       <small>تهران · {seasons[today]} · {weather.description || "در حال دریافت هوا…"}

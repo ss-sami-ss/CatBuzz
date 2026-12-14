@@ -105,3 +105,13 @@
 .placeSearch small { color: #445f55; }
 .toggle, .placeSearch button[type="submit"]:disabled { background: #174c41; color: #fff; opacity: 1; border: 0; border-radius: 12px; }
 .placeSearch button[type="submit"]:disabled { cursor: default; }
+
+.traffic,.horizon {position:absolute;top:0;left:0;pointer-events:none;width:100%}
+.traffic {height:var(--map-height)}
+.horizon {height:calc(var(--map-height)*.26);background:url(/alborz.png) center 38%/max(122%,640px) 128% no-repeat;mask-image:linear-gradient(#000 0 42%,transparent 100%)}
+.horizon[data-season="2"]{filter:sepia(.45) saturate(1.25)}
+.horizon[data-season="3"]{filter:brightness(.82) saturate(.95)}
+.monument {z-index:1;pointer-events:none;text-align:center;filter:drop-shadow(3px 5px 4px #182d424d)}
+.monument img {width:100%;display:block}
+.monument span {position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;line-height:1.8;font-family:inherit;font-size:12px;font-weight:bold;border-radius:20px;background:#fffdf1ed;color:#173a31;padding:1px 9px;box-shadow:0 2px 7px #25372633}
+.monument[hidden]{display:none}

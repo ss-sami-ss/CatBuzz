@@ -53,8 +53,9 @@ export default async function CaregiversPage(){
           {p.dates && <span>{p.dates}</span>}<p>{p.about}</p>
           <footer>
             {p.sample?<small>نمونهٔ آزمایشی</small>:viewer===p.id?<FormButton form="care">مدیریت آگهی</FormButton>:
-              <Link prefetch={false} href={viewer?"/messages?recipient="+p.id:"/account"}>{viewer?"پیام خصوصی":"ورود برای ارسال پیام"}</Link>}
-            {p.profileId && <Link href={"/caregivers/"+p.profileId}>مشاهدهٔ خدمات</Link>}
+              <FormButton form={{kind:"chat",recipient:p.id,name:p.name}}>پیام خصوصی</FormButton>}
+            <FormButton form={{kind:"services",profileId:p.profileId,recipient:p.sample?undefined:p.id,name:p.name,
+              sample:p.sample,area:p.area,capacity:p.capacity,term:p.kind,about:p.about,dates:p.dates}}>مشاهدهٔ خدمات</FormButton>
           </footer>
         </article>)}</div>}
     </section>

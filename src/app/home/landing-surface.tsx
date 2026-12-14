@@ -10,8 +10,10 @@ import { AccountView } from "../account/account-view";
 const AdoptionBoard=dynamic(()=>import("../caregivers/adoption-board").then(m=>m.AdoptionBoard),{loading:()=><p>در حال بارگذاری…</p>});
 const MyListings=dynamic(()=>import("../caregivers/my-listings").then(m=>m.MyListings),{loading:()=><p>در حال بارگذاری…</p>});
 const LostFound=dynamic(()=>import("../caregivers/lost-found").then(m=>m.LostFound),{loading:()=><p>در حال بارگذاری…</p>});
+import type {Contact} from "../caregivers/contact-panel";
+const ContactPanel=dynamic(()=>import("../caregivers/contact-panel"),{loading:()=><p>در حال بارگذاری…</p>});
 const titles={care:"اعلام سرپرستی گربه",listing:"گربه نیازمند سرپرست",lost:"گربه‌های گمشده و پیداشدهٔ من"};
-type FormKey=keyof typeof titles;
+type FormKey=keyof typeof titles | Contact;
 const Forms=createContext<(key:FormKey)=>void>(()=>{});
 export function FormButton({form,children,beforeOpen,className}:{form:FormKey;children:ReactNode;beforeOpen?:()=>void;className?:string}){
   const open=useContext(Forms);
@@ -41,8 +43,8 @@ function pointAtSurface(event: PointerEvent<HTMLDivElement>) {
   return target;
 }
 
-export function LandingSurface({ children, className, authenticated }: {
-  children: ReactNode; className?: string; authenticated: boolean;
+export function LandingSurface({ children, className, authenticated,viewer }: {
+  children: ReactNode; className?: string; authenticated: boolean;viewer:string|null;
 }) {
   const touched = useRef<HTMLElement | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -79,10 +81,10 @@ export function LandingSurface({ children, className, authenticated }: {
     <AuthPopup.Provider value={{ open: openAccount, authenticated }}>
       <Forms.Provider value={key=>{setForm(key);if(!authenticated)setPurpose("sign_in");}}>{children}</Forms.Provider>
     </AuthPopup.Provider>
-    <DetailsSurface centered open={authenticated && !!form && !purpose} title={form?titles[form]:"پنل کاربری"} onOpenChange={next=>{
-      if(!next){setForm(null);router.refresh();}
+    <DetailsSurface centered open={authenticated && !!form && !purpose} title={!form?"پنل کاربری":typeof form==="string"?titles[form]:(form.kind==="chat"?"گفت‌وگو با ":"خدمات ")+form.name} onOpenChange={next=>{
+      if(!next){setForm(null);if(typeof form==="string")router.refresh();}
     }}>
-      {authenticated && !purpose && (form==="care"?<AdoptionBoard personal/>:form==="listing"?<MyListings/>:form==="lost"?<LostFound/>:null)}
+      {authenticated && !purpose && (form==="care"?<AdoptionBoard personal/>:form==="listing"?<MyListings/>:form==="lost"?<LostFound/>:form && viewer?<ContactPanel key={form.kind} target={form} viewer={viewer} chat={()=>setForm({...form,kind:"chat"})}/>:form?<p>حساب فعال لازم است.</p>:null)}
     </DetailsSurface>
     <DetailsSurface centered open={purpose !== null} onOpenChange={(open) => { if (!open) {setForm(null);closeAccount();} }}
       title={purpose === "sign_up" ? "عضویت در CatBuzz" : form?"ابتدا وارد شوید":"ورود به CatBuzz"}>

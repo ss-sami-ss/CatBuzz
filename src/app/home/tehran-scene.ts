@@ -2,10 +2,10 @@ import type { Map as LibreMap } from "maplibre-gl";
 
 export const seasons = ["بهار", "تابستان", "پاییز", "زمستان"];
 const colors: [string, string, string][] = [
-  ["#deebdf", "#49793d", "#58abbc"],
-  ["#e3ebdf", "#365c34", "#56a8b6"],
-  ["#e6eadf", "#397437", "#59a4b4"],
-  ["#e1ebef", "#4f865e", "#639eaf"],
+  ["#a8bca4", "#49793d", "#58abbc"],
+  ["#babe9b", "#365c34", "#56a8b6"],
+  ["#968b68", "#397437", "#59a4b4"],
+  ["#768fa7", "#4f865e", "#639eaf"],
 ];
 
 export function currentSeason() {
@@ -20,11 +20,11 @@ export function paintScene(map: LibreMap, simple: boolean, season: number) {
   map.setPaintProperty("gardens", "fill-color", trees);
   map.setPaintProperty("lake", "fill-color", lake);
   if (map.getLayer("canopy")) map.setLayoutProperty("canopy", "visibility", simple ? "none" : "visible");
-  for (const [kind, width, original] of [["street", 3, "#fffaf0"], ["road", 6, "#fffdf6"], ["major", 9, "#ffc576"]] as const) {
+  for (const [kind, width, original] of [["street", 3, "#fffaf0"], ["road", simple?6:7, "#fffdf6"], ["major", simple?9:12, "#ffc576"]] as const) {
     const start = kind === "street" ? 13 : kind === "road" ? 11 : 9;
     for (const id of [kind + "-edge", kind]) {
       const edge = id !== kind;
-      const color = simple ? (edge ? "#d6bc9c" : original) : edge ? "#dde1cd" : kind === "street" ? "#aeb3a7" : "#717e80";
+      const color = simple ? (edge ? "#d6bc9c" : original) : edge ? (season===3?"#f5c577":"#e8dbc4") : kind === "street" ? "#9b9e92" : season===3?"#304257":kind==="major"?"#455562":"#63717a";
       map.setPaintProperty(id, "line-color", color);
       map.setPaintProperty(id, "line-opacity", ["interpolate", ["linear"], ["zoom"], start - 1, 0, start, 1]);
       const size = width + (edge ? 2 : 0);
@@ -57,7 +57,7 @@ export function arrangePins(map: LibreMap, ranks: WeakMap<HTMLElement, number>) 
   const zoom = map.getZoom();
   const far = zoom < 11;
   host.toggleAttribute("data-overview", far);
-  const limits = far ? [1, 2] : zoom < 13 ? [2, 4] : zoom < 15 ? [5, 8] : [Infinity, Infinity];
+  const limits = far ? [1, 2] : zoom < 13 ? [2, 3] : zoom < 14 ? [4, 4] : zoom < 15 ? [5, 6] : [Infinity, Infinity];
   const placed: { x: number; y: number }[] = [];
   const points = Array.from(host.querySelectorAll<HTMLElement>("[data-point]")).map(pin => {
     if (!ranks.has(pin)) ranks.set(pin, Math.random());
@@ -72,9 +72,10 @@ export function arrangePins(map: LibreMap, ranks: WeakMap<HTMLElement, number>) 
     pt.y -= radius;
     const underControl = index === 1 && ((pt.x < 54 + radius && pt.y < 140 + radius)
       || (pt.x > host.clientWidth - 120 - radius && pt.y < 60 + radius));
-    const inside = !underControl && pt.x >= radius && pt.y >= radius
+    const skyline=!host.hasAttribute("data-simple") && zoom<14.5 && pt.y<host.clientHeight*.18;
+    const inside = !skyline && !underControl && pt.x >= radius && pt.y >= radius
       && pt.x < host.clientWidth - radius && pt.y < host.clientHeight - radius;
-    const gap = far ? 72 : zoom < 13 ? 58 : zoom < 15 ? 44 : 0;
+    const gap = far ? 90 : zoom < 13 ? 80 : zoom < 15 ? 92 : 0;
     const show = chosen || (inside && limits[index]! > 0 && !placed.some(p => Math.hypot(p.x - pt.x, p.y - pt.y) < gap));
     pin.hidden = !show;
     if (show) {

@@ -29,7 +29,7 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
     "COUNSELING_REVIEWER_IDS", "CAREGIVER_REVIEWER_IDS", "FINANCE_REVIEWER_IDS"].some((key) =>
     process.env[key]?.split(",").some((id) => id.trim().toLowerCase() === userId));
   const roles = { available, reviewer, preview: previewAllowed(userId) };
-  return <LandingSurface className={styles.site} authenticated={Boolean(session)}>
+  return <LandingSurface viewer={userId} className={styles.site} authenticated={Boolean(session)}>
     <div aria-hidden="true" className={styles.siteMotifs}>
       <span /><span /><span /><span /><span /><span /><span /><span />
     </div>
