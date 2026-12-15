@@ -21,3 +21,26 @@
 .toggle {display:flex;gap:3px;align-items:center;padding:3px;background:#e2eee7;border-radius:.85rem;grid-column:1/-1}
 .toggle button {flex:1;white-space:nowrap;font:inherit;font-size:.88rem;font-weight:700;min-height:42px;cursor:pointer;border:none;border-radius:.7rem;color:#21453d;background:none;padding-inline:.85rem}
 .toggle button[aria-pressed=true]{background:#174c40;color:white;box-shadow:0 2px 6px #173e3328}
+
+.group.careTrigger {justify-content:space-between;gap:1rem;max-width:8rem;justify-self:start;padding-inline:.85rem .55rem}
+.careTrigger svg {flex:none}
+.carePosition {z-index:1550}
+.carePopup {
+  display:grid;gap:4px;box-sizing:border-box;width:min(13rem,calc(100vw - 8rem - 2.75rem),var(--available-width));padding:6px;
+  border:1px solid #bad9cc;border-radius:1rem;background:#f7fffbf5;
+  backdrop-filter:blur(14px);box-shadow:0 12px 32px #103f3426,0 2px 5px #103f3412;
+  transform-origin:var(--transform-origin);
+}
+.carePopup :is(a,button) {
+  display:flex;align-items:center;min-height:44px;padding:.5rem .75rem;
+  font:600 .88rem/1.6 var(--font-sans);color:#143f35;border:0;border-radius:.7rem;
+  text-align:start;text-decoration:none;cursor:pointer;background:transparent;
+}
+.carePopup [aria-current=page] {background:#e3f4eb}
+.carePopup :is(a,button):is(:hover,:focus-visible) {background:#cceee0}
+@media(prefers-reduced-motion:no-preference){
+  .carePopup {transition:opacity 140ms ease-out,transform 140ms ease-out}
+  .carePopup:is([data-starting-style],[data-ending-style]) {opacity:0;transform:scale(.96)}
+  .careTrigger svg {transition:transform 140ms ease-out}
+  .careTrigger:hover svg {transform:translateX(-2px)}
+}

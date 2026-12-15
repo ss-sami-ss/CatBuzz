@@ -1,5 +1,6 @@
 "use client";
 
+import { Popover } from "@base-ui/react/popover";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { FormButton } from "../home/landing-surface";
@@ -45,15 +46,24 @@ export function WorkspaceLinks({ available, preview, className, onNavigate }: Wo
       <button type="button" aria-pressed={custom} onClick={()=>choose("custom")}>منوی من</button>
     </div>
     {custom ? <>
-      <button type="button" className={styles.group} data-active={root==="caregivers"}
-        aria-expanded={open==="care"} onClick={()=>setOpen(open==="care"?"":"care")}>
-        سرپرستی<span aria-hidden="true">⌄</span>
-      </button>
-      {open==="care" && <div className={styles.sub}>
-        <Link href="/caregivers" aria-current={root==="caregivers"?"page":undefined} onClick={close}>سرپرستی گربه</Link>
-        <FormButton form="care" className={styles.group} beforeOpen={close}>اعلام سرپرستی</FormButton>
-        <FormButton form="listing" className={styles.group} beforeOpen={close}>گربه نیازمند سرپرست</FormButton>
-      </div>}
+      <Popover.Root open={open==="care"} onOpenChange={visible=>setOpen(visible?"care":"")}>
+        <Popover.Trigger className={styles.group+" "+styles.careTrigger} data-active={root==="caregivers"}
+          openOnHover delay={160} closeDelay={180}>
+          سرپرستی
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m15 5-7 7 7 7"/>
+          </svg>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner side="left" align="center" sideOffset={9} collisionPadding={8} className={styles.carePosition}>
+            <Popover.Popup dir="rtl" className={styles.carePopup} aria-label="گزینه‌های سرپرستی">
+              <Link href="/caregivers" aria-current={root==="caregivers"?"page":undefined} onClick={close}>سرپرستی گربه</Link>
+              <FormButton form="care" beforeOpen={close}>اعلام سرپرستی</FormButton>
+              <FormButton form="listing" beforeOpen={close}>گربه نیازمند سرپرست</FormButton>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
       <Link href="/lost" aria-current={root==="lost"?"page":undefined} onClick={close}>گربه‌های گمشده</Link>
     </> : current ? <>
       {spaces[current].slice(1).map((label,i)=><Link key={label} href={"/workspace/"+segment+"/"+i}

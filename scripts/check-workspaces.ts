@@ -120,7 +120,15 @@ async function run(){
    const careMenu=page.getByRole("button",{name:"سرپرستی",exact:true});
    await expect(careMenu).toHaveAttribute("aria-expanded","false");
    await expect(page.getByRole("button",{name:"ثبت و مدیریت گزارش"})).toHaveCount(0);
-   await careMenu.click();
+   if(width===1440) await careMenu.locator("svg").hover();
+   else await careMenu.click();
+   const submenu=page.getByRole("dialog",{name:"گزینه‌های سرپرستی"});
+   await expect(submenu).toBeVisible();
+   const anchor=(await careMenu.boundingBox())!;
+   const flyout=(await submenu.boundingBox())!;
+   console.log(width,anchor,flyout);
+   expect(flyout.x).toBeGreaterThanOrEqual(0);
+   expect(flyout.x+flyout.width).toBeLessThanOrEqual(anchor.x+1);
    await expect(page.getByRole("link",{name:"سرپرستی گربه",exact:true}).first()).toBeVisible();
    await expect(page.getByRole("button",{name:"گربه نیازمند سرپرست",exact:true}).first()).toBeVisible();
    await page.getByRole("button",{name:"اعلام سرپرستی",exact:true}).click();
