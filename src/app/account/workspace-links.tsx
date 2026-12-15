@@ -46,20 +46,29 @@ export function WorkspaceLinks({ available, preview, className, onNavigate }: Wo
       <button type="button" aria-pressed={custom} onClick={()=>choose("custom")}>منوی من</button>
     </div>
     {custom ? <>
-      <Popover.Root open={open==="care"} onOpenChange={visible=>setOpen(visible?"care":"")}>
-        <Popover.Trigger className={styles.group+" "+styles.careTrigger} data-active={root==="caregivers"}
+      <Popover.Root open={open==="services"} onOpenChange={visible=>setOpen(visible?"services":"")}>
+        <Popover.Trigger className={styles.group+" "+styles.careTrigger} data-active={["caregivers","clinics","veterinary"].includes(root??"")}
           openOnHover delay={160} closeDelay={180}>
-          سرپرستی
+          خدمات
           <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round">
             <path d="m15 5-7 7 7 7"/>
           </svg>
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Positioner side="left" align="center" sideOffset={9} collisionPadding={8} className={styles.carePosition}>
-            <Popover.Popup dir="rtl" className={styles.carePopup} aria-label="گزینه‌های سرپرستی">
-              <Link href="/caregivers" aria-current={root==="caregivers"?"page":undefined} onClick={close}>سرپرستی گربه</Link>
-              <FormButton form="care" beforeOpen={close}>اعلام سرپرستی</FormButton>
-              <FormButton form="listing" beforeOpen={close}>گربه نیازمند سرپرست</FormButton>
+            <Popover.Popup dir="rtl" className={styles.carePopup} aria-label="گزینه‌های خدمات">
+              <Link href="/clinics" aria-current={root==="clinics"?"page":undefined} onClick={close}>کلینیک‌ها</Link>
+              <details name="service-branch">
+                <summary>سرپرستی</summary>
+                <Link href="/caregivers" aria-current={root==="caregivers"?"page":undefined} onClick={close}>سرپرستی گربه</Link>
+                <FormButton form="care" beforeOpen={close}>اعلام سرپرستی</FormButton>
+                <FormButton form="listing" beforeOpen={close}>گربه نیازمند سرپرست</FormButton>
+              </details>
+              <details name="service-branch">
+                <summary>درخواست ویزیت</summary>
+                <Link href="/veterinary" onClick={close}>ویزیت آنلاین</Link>
+                <Link href="/veterinary?visit=local" onClick={close}>ویزیت حضوری</Link>
+              </details>
             </Popover.Popup>
           </Popover.Positioner>
         </Popover.Portal>

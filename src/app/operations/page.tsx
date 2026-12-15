@@ -64,6 +64,7 @@ function Queue({ profiles }: { profiles: boolean }) {
 
 export default function OperationsPage() {
   return <main className={styles.page}>
+    <h1>پنل عملیات</h1>
     <nav className={styles.nav} aria-label="عملیات">
       <Link href="/operations/clinics">بررسی دامپزشکی‌ها</Link>
       <Link href="/account">حساب کاربری</Link>
@@ -71,7 +72,6 @@ export default function OperationsPage() {
       <Link href="/operations/mission-metrics">شاخص‌های مأموریت</Link>
       <Link href="/operations/education">بازبینی آموزش و خطرها</Link>
     </nav>
-    <h1>پنل عملیات</h1>
     <section aria-labelledby="care-operations">
       <h2 id="care-operations">رسیدگی به نگهداری موقت</h2>
       <Queue profiles /><Queue profiles={false} />

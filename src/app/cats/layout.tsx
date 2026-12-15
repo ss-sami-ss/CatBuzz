@@ -5,11 +5,11 @@ import styles from "./cats.module.css";
 export default function CatsLayout({ children }: { children: ReactNode }) {
   return (
     <main className={styles.page}>
+      {children}
       <nav className={styles.nav} aria-label="پروندهٔ گربه‌ها">
         <Link href="/cats">فهرست پرونده‌ها</Link>
         <Link href="/cats/new">ثبت گربه</Link>
       </nav>
-      {children}
     </main>
   );
 }

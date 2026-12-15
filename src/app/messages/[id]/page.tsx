@@ -14,10 +14,10 @@ export default async function ConversationPage({ params }: { params: Promise<{ i
   const session = token ? await resolveSession({ db: getDb(), now: () => new Date() }, token) : null;
   const local = process.env.APP_ORIGIN === "http://localhost:3000" ? "ws://localhost:3001" : null;
   return <main className={styles.page}>
-    <nav aria-label="مسیر صفحه"><Link href="/messages">پیام‌های خصوصی</Link></nav>
     <h1>گفت‌وگوی خصوصی</h1>
     {session?.status === "active"
       ? <MessageRoom key={id.data} id={id.data} viewer={session.userId} realtimeUrl={process.env.CATBUZZ_REALTIME_URL || local} />
       : <p>برای مشاهدهٔ گفتگو، <Link href="/account">وارد حساب فعال شوید</Link>.</p>}
+    <nav aria-label="مسیر صفحه"><Link href="/messages">پیام‌های خصوصی</Link></nav>
   </main>;
 }

@@ -5,9 +5,9 @@ import styles from "../cats/cats.module.css";
 
 export default function EducationPage() {
   return <main className={styles.page}>
-    <nav className={styles.nav} aria-label="مسیر صفحه"><Link href="/community">جامعه</Link></nav>
     <h1>آموزش و خطرهای محیطی</h1>
     <EducationLibrary />
     <Hazards />
+    <nav className={styles.nav} aria-label="مسیر صفحه"><Link href="/community">جامعه</Link></nav>
   </main>;
 }

@@ -46,23 +46,6 @@
 .siteMotifs span:nth-child(even) { inset-inline: auto calc(var(--gutter) * .15); animation-duration: 10s; }
 @keyframes motifDrift { 0%, 100% { transform: translateY(0) rotate(-12deg); } 50% { transform: translate(2px, -13px) rotate(1deg); } }
 .siteBody { flex: 1; min-inline-size: 0; }
-.breadcrumbs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .75rem;
-  inline-size: fit-content;
-  max-inline-size: calc(100% - 2rem);
-  min-block-size: 44px;
-  margin: .4rem auto .75rem;
-  padding: .45rem .95rem;
-  border: 1px solid #b4cfc0;
-  border-radius: 999px;
-  background: #f6fcf5;
-  font-size: .9rem;
-  font-weight: 700;
-}
-.breadcrumbs a { color: var(--color-primary); }
 .siteBody[data-interior] > main {
   inline-size: calc(100% - 2 * var(--gutter));
   margin-inline: auto;
@@ -71,7 +54,7 @@
   background: linear-gradient(154deg, #fcfffaeb, #f2f8f1db);
   box-shadow: 0 18px 42px #244c3b14;
 }
-.siteBody[data-interior] > main > h1:first-of-type { text-align:left; }
+.siteBody[data-interior] main h1 { text-align:right; }
 .siteBody[data-interior] > main > h2,
 .siteBody[data-interior] > main > section > h2 { text-align: center; }
 .siteBody[data-interior] > main > p { max-inline-size: 64ch; margin-inline: auto; text-align: center; }

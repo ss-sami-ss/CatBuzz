@@ -51,7 +51,7 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
     {userId && <div className={styles.workspaceBar}>
       <WorkspaceLinks className={styles.workspaceLinks} {...roles} />
     </div>}
-    <PageFrame hasWorkspace={Boolean(userId)}>{children}</PageFrame>
+    <PageFrame>{children}</PageFrame>
     <footer className={styles.footer}>
       <div className={styles.footerPanel} data-reactive>
         <div className={styles.footerIdentity}>

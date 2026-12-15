@@ -22,7 +22,6 @@ export default async function CaregiverPage({ params }: { params: Promise<{ id: 
   const { data: profile } = await detail.json() as { data: PublicCaregiverSummary };
   const feedback = reviews.ok ? (await reviews.json() as { data: { id: string; rating: number; body: string | null }[] }).data : null;
   return <main className={styles.page}>
-    <nav className={styles.nav} aria-label="نگهدارنده"><Link href="/caregivers">بازگشت به سرپرستی</Link></nav>
     <h1><bdi>{profile.username}</bdi></h1>
     <p>{profile.publicArea.label}</p>
     <p>اعتبار این پروفایل از نظر درخواست‌دهندگان پیشین می‌آید. بررسی CatBuzz فقط برای محتوای پروفایل است.</p>
@@ -34,5 +33,6 @@ export default async function CaregiverPage({ params }: { params: Promise<{ id: 
     <h2>نظر درخواست‌دهندگان پیشین</h2>
     {!feedback ? <p role="alert">نظرها بارگذاری نشدند.</p> : feedback.length ? <ul className={styles.fundingList}>{feedback.map((review) =>
       <li key={review.id} className={styles.card}><strong>{new Intl.NumberFormat("fa-IR").format(review.rating)} از ۵</strong>{review.body && <p>{review.body}</p>}</li>)}</ul> : <p>هنوز نظری منتشر نشده است.</p>}
+    <nav className={styles.nav} aria-label="نگهدارنده"><Link href="/caregivers">بازگشت به سرپرستی</Link></nav>
   </main>;
 }

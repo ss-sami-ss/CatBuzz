@@ -141,14 +141,35 @@ test("both map tools attract nearby groups and leave distant cats alone", async 
   }
 });
 
-test("internal pages have centered content and section breadcrumbs", async ({ page }) => {
-  await page.goto("/caregivers");
-  await expect(page.getByRole("navigation", { name: "مسیر بخش" })).toContainText("سرپرستی و نگهداری");
-  const content = page.getByRole("main");
-  await expect(content.getByRole("link", { name: "CatBuzz", exact: true })).toHaveCount(0);
-  await expect(content.getByRole("heading", { level: 1 })).toHaveCSS("text-align", "center");
-  await page.goto("/cats/new");
-  const breadcrumb = page.getByRole("navigation", { name: "مسیر بخش" });
-  await expect(breadcrumb.getByRole("link", { name: "پروندهٔ گربه‌ها" })).toHaveAttribute("href", "/cats");
-  await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("ثبت گربه");
+test("internal titles align right without section breadcrumbs", async ({page})=>{
+  for(const path of ["/caregivers","/cats/new","/veterinary","/clinics"]){
+    await page.goto(path);
+    await expect(page.getByRole("navigation",{name:"مسیر بخش"})).toHaveCount(0);
+    await expect(page.locator("main h1").first()).toHaveCSS("text-align","right");
+  }
+});
+
+test("clinic filters, pictures and details stay on the same page",async({page})=>{
+  await page.goto("/clinics");
+  const main=page.getByRole("main");
+  await expect(main.getByText("فهرست کلینیک‌ها")).toHaveCount(0);
+  await main.getByRole("combobox",{name:"شهر",exact:true}).selectOption("تهران");
+  await main.getByRole("combobox",{name:"منطقه",exact:true}).selectOption("3");
+  await main.getByRole("combobox",{name:"محله",exact:true}).selectOption("ونک");
+  await main.getByRole("combobox",{name:"نوع خدمات و امکانات",exact:true}).selectOption("سی‌تی‌اسکن");
+  const card=main.getByRole("button",{name:/کلینیک پنجهٔ مهر/});
+  await expect(card).toBeVisible();
+  await expect.poll(()=>card.locator("img").evaluate(el=>(el as HTMLImageElement).naturalWidth)).toBeGreaterThan(500);
+  await card.click();
+  const detail=page.getByRole("dialog",{name:"کلینیک پنجهٔ مهر"});
+  await expect(detail).toContainText("آندوسکوپی");
+  await expect(detail).toContainText("ساعات کاری");
+  await expect(page).toHaveURL(/clinics$/);
+  await detail.getByLabel("بستن جزئیات").click();
+  await expect(detail).toBeHidden();
+  await main.getByRole("combobox",{name:"نوع خدمات و امکانات",exact:true}).selectOption("پانسیون");
+  await expect(main.getByText("مرکزی با این مشخصات پیدا نشد.")).toBeVisible();
+  await main.getByText("پاک کردن فیلترها").click();
+  await expect(main.getByText("کلینیک خانهٔ آرام")).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });

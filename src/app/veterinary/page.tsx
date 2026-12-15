@@ -23,7 +23,6 @@ export default async function VeterinaryPage({searchParams}:{searchParams:Promis
     }
   }
   return <main className={styles.page}>
-    <nav className={styles.nav} aria-label="دامپزشکی"><Link href="/clinics">کلینیک‌ها</Link></nav>
     <h1>درخواست دامپزشکی</h1>
     {active ? <VeterinaryView key={String(local)} local={local} canOffer={canOffer} />
       : <p><Link href="/account">برای ثبت یا پیگیری درخواست وارد حساب فعال شوید</Link></p>}

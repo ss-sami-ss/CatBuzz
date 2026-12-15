@@ -11,8 +11,8 @@ export default async function DiscoverPage() {
   const vets = await Promise.all([approvedLocations(getDb()), localClinicPreview(getDb())])
     .then(([approved, preview]) => [...approved, ...preview]).catch(() => null);
   return <main className={styles.page}>
-    <nav aria-label="ناوبری جست‌وجو" className={styles.nav}><Link href="/cats">پروندهٔ گربه‌ها</Link></nav>
     <h1>نقشه و جست‌وجو</h1>
     <HomeExplorer vets={vets} />
+    <nav aria-label="ناوبری جست‌وجو" className={styles.nav}><Link href="/cats">پروندهٔ گربه‌ها</Link></nav>
   </main>;
 }

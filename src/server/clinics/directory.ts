@@ -46,3 +46,11 @@ export async function approvedLocations(db: Db) {
       ...row, lng: location.x, lat: location.y,
     })));
 }
+
+// Filter the complete public directory, not just the first API cursor page.
+export async function publicDirectory(db: Db) {
+  const rows=await db.select().from(clinics)
+    .where(notInArray(clinics.verifiedStatus,["pending","rejected"]))
+    .orderBy(asc(clinics.name),asc(clinics.id));
+  return rows.map(publicClinic);
+}
