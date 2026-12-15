@@ -131,6 +131,7 @@ async function run(){
    continue;
  }
  if(process.argv.includes("--panels")){
+   await page.emulateMedia({colorScheme:"dark"});
    await page.goto("/caregivers");
    const account=page.getByRole("button",{name:/منوی پروفایل/});
    const dialog=page.getByRole("dialog");
@@ -170,8 +171,18 @@ async function run(){
    const arrow=(await serviceMenu.locator("svg").boundingBox())!;
    expect(arrow.x-anchor.x).toBeLessThan(22);
    await expect(submenu.getByRole("link",{name:"کلینیک‌ها"})).toHaveAttribute("href","/clinics");
+   await submenu.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+   const initial=(await submenu.boundingBox())!;
    await submenu.locator("summary svg").hover();
    await expect(submenu.getByText("ویزیت آنلاین")).toBeVisible();
+   await submenu.evaluate(()=>new Promise<void>(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+   const after=(await submenu.boundingBox())!;
+   console.log(width,initial,after);
+   expect(after.y).toBeCloseTo(initial.y,0);
+   expect(after.height).toBeGreaterThan(initial.height);
+   await expect(submenu.locator("summary")).toHaveCSS("color","rgb(230, 255, 246)");
+   await expect(page.locator("header a[href='/']").first()).toHaveCSS("color","rgb(242, 255, 249)");
+   await expect(page.locator("header a[href='/messages']").first()).toHaveCSS("color","rgb(181, 245, 222)");
    await expect(submenu.getByText("ویزیت حضوری")).toHaveAttribute("href","/veterinary/in-person");
    await expect(submenu.getByText("ویزیت آنلاین")).toHaveAttribute("href","/veterinary/online");
    await expect(submenu.getByText("سرپرستی",{exact:true})).toHaveCount(0);

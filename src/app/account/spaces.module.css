@@ -59,3 +59,19 @@
   .careTrigger:hover svg,.carePopup summary:hover svg {transform:translateX(-3px);color:#098264}
   .careTrigger svg,.carePopup summary svg {transition:transform 140ms ease-out}
 }
+
+:global(html[data-theme=dark]) :is(.toggle,.carePopup details[open]) {background:#102421}
+:global(html[data-theme=dark]) .carePopup {border-color:#547e71;box-shadow:0 12px 32px #0005}
+:global(html[data-theme=dark]) :is(nav[aria-label="فضای کار شما"],.carePopup) :is(button,a,summary) {
+  background:#233e39!important;
+  color:#e6fff6!important;
+  box-shadow:none;
+}
+:global(html[data-theme=dark]) :is(nav[aria-label="فضای کار شما"],.carePopup) :is(button,a,summary):is(:hover,:focus-visible) {
+  background:#31584f!important;
+}
+:global(html[data-theme=dark]) :is(nav[aria-label="فضای کار شما"],.carePopup) :is([aria-current=page],[aria-pressed=true],[aria-expanded=true],[data-active=true],details[open]>summary) {
+  background:#16634f!important;
+  box-shadow:inset 0 0 0 1px #6dcead;
+}
+:global(html[data-theme=dark]) :is(.group,.carePopup summary) svg {color:#a8efd9}

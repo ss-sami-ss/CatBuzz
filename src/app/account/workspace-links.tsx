@@ -59,7 +59,7 @@ export function WorkspaceLinks({ available, preview, className, onNavigate }: Wo
             {label}<LeftArrow/>
           </Popover.Trigger>
           <Popover.Portal>
-            <Popover.Positioner side="left" align="center" sideOffset={9} collisionPadding={8} className={styles.carePosition}>
+            <Popover.Positioner side="left" align="start" sideOffset={9} collisionPadding={8} className={styles.carePosition}>
               <Popover.Popup dir="rtl" className={styles.carePopup} aria-label={"گزینه‌های "+label}>
                 {label==="سرپرستی"?<>
                   <Link href="/caregivers" aria-current={root==="caregivers"?"page":undefined} onClick={close}>سرپرستی گربه</Link>
