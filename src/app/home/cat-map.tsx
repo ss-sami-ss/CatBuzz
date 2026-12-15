@@ -24,7 +24,8 @@ function readViewport(map: LibreMap): Bounds {
   return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
 }
 
-export function CatMap({ tehran = false, vets, live = false, cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, alwaysShowSearch = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+export function CatMap({ compact = false, tehran = false, vets, live = false, cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, alwaysShowSearch = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+  compact?: boolean;
   tehran?: boolean;
   live?: boolean;
   vets?: MapClinic[] | null;
@@ -207,9 +208,10 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
       window.clearTimeout(timer);
       timer = window.setTimeout(() => applyBounds(readViewport(map), map.getZoom()), 300);
     }
+    if (compact) update();
     map.on("moveend", update);
     return () => { window.clearTimeout(timer); map.off("moveend", update); };
-  }, [engine, tehran, live, applyBounds]);
+  }, [engine, tehran, live, applyBounds, compact]);
 
   const cat = detail?.kind === "cat" ? cats.find(v => v.id === detail.id) : undefined;
   const vet = detail?.kind === "vet" ? vets?.find(v => v.id === detail.id) : undefined;
@@ -252,7 +254,7 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
         <p className={styles.mapNotice} role="status">در حال آماده‌سازی نقشه…</p>
       ) : (
         <>
-          {tehran && slot && <TehranLayer {...engine} slot={slot} vets={vets ?? null}
+          {tehran && slot && <TehranLayer compact={compact} {...engine} slot={slot} vets={vets ?? null}
             selected={vet?.id ?? ""} select={chooseVet} />}
           {tehran && (cat || vet) && <aside role="dialog" aria-label="اطلاعات نشان" className={styles.pinInfo}>
             <button type="button" aria-label="بستن اطلاعات نشان" onClick={() => setDetail(null)}>

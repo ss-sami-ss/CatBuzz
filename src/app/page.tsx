@@ -3,7 +3,11 @@ import { LandingAuthButton } from "./home/landing-surface";
 import { InteractiveMap } from "./home/interactive-map";
 import styles from "./home/landing.module.css";
 
-export default function HomePage() {
+import { activeId } from "@/server/account/workspaces";
+import { MemberHome } from "./home/member-home";
+
+export default async function HomePage() {
+  if (await activeId()) return <MemberHome />;
   return <main className={styles.content}>
       <section className={styles.hero} data-reactive>
         <div className={styles.heroCopy}>

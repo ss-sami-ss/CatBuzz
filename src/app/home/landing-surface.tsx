@@ -90,6 +90,7 @@ export function LandingSurface({ children, className, authenticated,viewer }: {
       title={purpose === "sign_up" ? "عضویت در CatBuzz" : form?"ابتدا وارد شوید":"ورود به CatBuzz"}>
       {purpose && <AccountView key={purpose} purpose={purpose} inDialog onOpenSignUp={() => setPurpose("sign_up")} onSessionChange={() => {
         closeAccount();
+        if(!form && window.location.pathname!=="/")router.push("/");
         router.refresh();
       }} />}
     </DetailsSurface>

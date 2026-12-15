@@ -6,7 +6,7 @@ async function run(){
  const url=process.env.DATABASE_URL!;
  if(!["localhost","127.0.0.1"].includes(new URL(url).hostname)) throw Error("Only local");
  const {db,sql}=createDb(url);
- const browser=await chromium.launch();
+ const browser=await chromium.launch({args:["--enable-unsafe-swiftshader"]});
  const deps={db,now:()=>new Date()};
  const {token}=await createUserSession(db,"00000000-0000-4000-8000-00000000a110",new Date(),"CatBuzz local workspace QA");
  try{
@@ -16,6 +16,27 @@ async function run(){
  await page.context().addCookies([{name:"catbuzz_session",value:token,url:"http://localhost:3000"}]);
  for(const width of [1440,360]){
  await page.setViewportSize({width,height:800});
+ if(process.argv.includes("--member-home")){
+   await page.goto("/");
+   await expect(page.getByRole("heading",{name:"خانهٔ من"})).toBeVisible();
+   await expect(page.locator("canvas[data-buildings]")).toBeVisible({timeout:45000});
+   await expect(page.getByRole("region",{name:"گربه‌های نیازمند نگهداری"})).toBeVisible();
+   await expect(page.getByRole("region",{name:"آمادهٔ سرپرستی"})).toBeVisible();
+   const slides=page.locator("[aria-roledescription]");
+   await expect(slides.locator("[aria-current]")).toHaveCount(1);
+   await slides.getByLabel("توقف اسلایدها").click();
+   await slides.getByLabel(/نکتهٔ ۸،/).click();
+   await slides.getByLabel("نکتهٔ بعدی").click();
+   await expect(slides.getByRole("heading")).toHaveText("یک کاسه آب تازه");
+   await slides.getByLabel("نکتهٔ قبلی").click();
+   await expect(slides.getByRole("heading")).toHaveText("آب در روزهای سرد");
+   await page.getByRole("button",{name:/درخواست امداد/}).click();
+   await expect(page.getByRole("dialog").getByText("پیگیری گزارش‌های من")).toHaveAttribute("href","/missions/reports");
+   await page.keyboard.press("Escape");
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+   console.log(width,"member-home");
+   continue;
+ }
  if(process.argv.includes("--contact")){
    await page.goto("/caregivers");
    await page.getByRole("button",{name:"مشاهدهٔ خدمات"}).first().click();

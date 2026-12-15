@@ -50,12 +50,12 @@ function CatList({ cats, selectedId, select, live, groupedCount }: {
   );
 }
 
-export function HomeExplorer({ vets }: { vets: MapClinic[] | null }) {
+export function HomeExplorer({ vets, compact = false }: { vets: MapClinic[] | null; compact?: boolean }) {
   const [model, dispatch] = useReducer(reduceDiscovery, initialModel);
   const cameraMemory = useRef<MapCamera | null>(null);
   const restoreCamera = useCallback(() => cameraMemory.current, []);
   const saveCamera = useCallback((camera: MapCamera) => { cameraMemory.current = camera; }, []);
-  const [live, setLive] = useState(false);
+  const [live, setLive] = useState(compact);
   const [retry, retryMap] = useState(0);
   const [result, setResult] = useState<{ key: string; items: MapItem[] | null }>();
   const { query, need, bounds, zoom, selectedId, view } = model;
@@ -79,6 +79,16 @@ export function HomeExplorer({ vets }: { vets: MapClinic[] | null }) {
   const select = useCallback((id: string) => dispatch({ type: "select", id }), []);
   const applyBounds = useCallback((value: Bounds, zoom: number) => dispatch({ type: "area", value, zoom }), []);
 
+  if (compact) return <>
+    <CatMap tehran compact vets={vets} cats={cats} clusters={clusters} selectedId={selectedId} select={select}
+      applyBounds={applyBounds} allowLocation live={live} />
+    <div className={styles.mapNote}>
+      <span role="status">{!live ? "گربه‌های نمونهٔ آزمایشی" : !current ? "در حال دریافت نشان‌ها…" :
+        current.items === null ? "دریافت نشان‌ها ممکن نشد." : !current.items.length ? "در این محدوده گربه‌ای ثبت نشده است." : "موقعیت تقریبی گربه‌های ثبت‌شده"}</span>
+      {live && current?.items === null && <button onClick={()=>retryMap(n=>n+1)}>تلاش دوباره</button>}
+      {process.env.NODE_ENV==="development" && <button onClick={()=>setLive(v=>!v)}>{live?"دیدن نمونه‌ها":"بازگشت به داده‌های واقعی"}</button>}
+    </div>
+  </>;
   return (
     <>
       <div className={styles.intro} id="discover">

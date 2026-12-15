@@ -13,7 +13,8 @@ const skies = ["صاف", "ابری", "مه‌آلود", "بارانی", "برف�
 
 const empty: MapClinic[] = [];
 
-export function TehranLayer({ map, Marker, slot, selected, select, vets: locations }: {
+export function TehranLayer({ compact, map, Marker, slot, selected, select, vets: locations }: {
+  compact?: boolean;
   map: LibreMap; Marker: typeof LibreMarker; slot: HTMLElement; selected: string;
   select: (id: string) => void; vets: MapClinic[] | null;
 }) {
@@ -85,10 +86,10 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
       setSimple(!simple);
       map.easeTo({ pitch: simple ? 47 : 0, duration: 300 });
     }}>{simple ? "نمای فصلی" : "نقشهٔ ساده"}</button>
-    <div className={styles.toolbar}>
+    <div className={styles.toolbar} data-compact-toolbar={compact||undefined}>
       <small>تهران · {seasons[today]} · {weather.description || "در حال دریافت هوا…"}
         {weather.temperature !== undefined && " · " + weather.temperature.toLocaleString("fa-IR") + " درجه"}</small>
-      {!simple && <div className={styles.atmosphere}>
+      {!compact && <>{!simple && <div className={styles.atmosphere}>
         <small>پیش‌نمایش آزمایشی فصل و بارش</small>
         <select aria-label="فصل نقشه" value={season} onChange={e => setSeason(e.target.value)}>
           <option value="">فصل فعلی · {seasons[currentSeason()]}</option>
@@ -112,6 +113,7 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
         <option value="">{!locations ? "خطا در دریافت دامپزشکی‌ها" : vets.length ? vets.length.toLocaleString("fa-IR") + " دامپزشکی" : "بدون مرکز مجاز برای نمایش"}</option>
         {vets.map(v => <option key={v.id} value={v.id}>{v.name}{v.preview ? " · تأییدنشده" : ""}</option>)}
       </select>
+      </>}
       {vets.some(v => v.preview) && <small>نمای آزمایشی شامل مراکز تأییدنشده است.</small>}
       <small>موقعیت‌ها از <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · ارتفاع از <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles / SRTM</a></small>
     </div>
