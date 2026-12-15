@@ -24,6 +24,11 @@ async function run(){
    await expect(page.getByRole("heading",{name:"خانهٔ من"})).toHaveCount(0);
    for(const name of ["پیام‌ها","اعلان‌ها"])await expect(page.locator("header").getByRole("link",{name,exact:true})).toBeVisible();
    const weather=page.locator("header summary").filter({has:page.locator("bdi")});
+   const weatherLeft=(await weather.boundingBox())!.x;
+   for(const name of ["پیام‌ها","اعلان‌ها"]){
+     const icon=(await page.locator("header").getByRole("link",{name,exact:true}).boundingBox())!;
+     expect(icon.x+icon.width).toBeLessThanOrEqual(weatherLeft);
+   }
    await weather.click();
    const gps=page.getByRole("button",{name:"استفاده از موقعیت من"});
    await expect(gps).toBeVisible();
