@@ -319,7 +319,7 @@
 .mapPanel[data-tehran] [data-point][hidden] { display: none; }
 .mapPanel[data-tehran] .marker { z-index: 1; }
 .mapPanel[data-tehran] [data-overview] .marker:not([aria-pressed="true"]) {
-  min-width: 26px;
+  min-width: 24px;
   min-height: 26px;
   font-size: .72rem;
 }
@@ -354,11 +354,11 @@
     position: absolute;
     pointer-events: none;
     z-index: -1;
-    width: 48px;
-    height: 48px;
-    left: calc(50% - 46px);
-    top: -4px;
-    transform-origin: 46px 42px;
+    width: 36px;
+    height: 36px;
+    left: calc(50% - 35px);
+    top: -2px;
+    transform-origin: 35px 32px;
     mask: url(/cat-tail.svg) center/contain no-repeat;
     background:
       linear-gradient(160deg, #fff9 0 24%, transparent 25% 34%, #57351a33 35% 41%, transparent 42% 50%, #57351a33 51% 57%, transparent 58%),
@@ -459,3 +459,14 @@
 .mapPanel[data-tehran] .marker[data-point="cat"] {filter:drop-shadow(1px 4px 3px #0a132bae)}
 .marker[data-point="cat"] .face { width:34px; background-image:url(/cat-face.svg),radial-gradient(ellipse at 40% 18%,#fff5,transparent 50%,#5022094d); }
 .marker[data-point="cat"] .caption {font-size:.67rem;padding:0 .34rem;background-image:linear-gradient(#fff4,transparent 50%,#5324153d);box-shadow:0 2px 3px #1117}
+
+.mapPanel .marker[data-point="cat"][data-compact] {
+  min-width: 24px;
+  min-height: 24px;
+  width: 24px;
+  height: 24px;
+}
+.marker[data-compact] .face { max-width: 20px; }
+.mapPanel .marker[data-compact] .caption { max-width: 24px; font-size: 8px; line-height: 1.4; padding: 0 2px; margin-top: -2px; }
+
+.results[data-view="map"] .list { max-height: min(92svh,68rem); overflow-y: auto; padding: 4px; }

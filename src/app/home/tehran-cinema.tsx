@@ -86,8 +86,10 @@ export function TehranCinema({map,season}:{map:LibreMap;season:number}){
       lights.prepare(scene);
       lights.paint();
       cars=scene.cars;
+      canvas.dataset.zoom=String(Math.round(map.getZoom()));
       canvas.dataset.routes=String(cars.length);
-      canvas.dataset.buildings=String(scene.blocks.length);
+      canvas.dataset.buildings=String(scene.sites.filter(s=>s.kind===0).length);
+      canvas.dataset.parkTrees=String(scene.sites.filter(s=>s.kind===2).length);
       map.getSource<GeoJSONSource>(source)?.setData({type:"FeatureCollection",features:scene.blocks});
       resume();
     }

@@ -19,7 +19,7 @@ export function paintScene(map: LibreMap, simple: boolean, season: number) {
   map.getContainer().closest<HTMLElement>("[data-tehran]")?.style.setProperty("--map-land", land);
   map.setPaintProperty("gardens", "fill-color", trees);
   map.setPaintProperty("lake", "fill-color", lake);
-  if (map.getLayer("canopy")) map.setLayoutProperty("canopy", "visibility", simple ? "none" : "visible");
+  if(!simple) map.setPaintProperty("gardens","fill-color",["#294837","#1f4034","#434532","#637985"][season]!);
   for (const [kind, width, original] of [["street", 3, "#fffaf0"], ["road", simple?6:7, "#fffdf6"], ["major", simple?9:12, "#ffc576"]] as const) {
     const start = kind === "street" ? 13 : kind === "road" ? 11 : 9;
     for (const id of [kind + "-edge", kind]) {
@@ -58,26 +58,36 @@ export function arrangePins(map: LibreMap, ranks: WeakMap<HTMLElement, number>) 
   const far = zoom < 11;
   host.toggleAttribute("data-overview", far);
   const limits = far ? [1, 2] : zoom < 13 ? [2, 3] : zoom < 14 ? [4, 4] : zoom < 15 ? [5, 6] : [Infinity, Infinity];
+  const center=map.getCenter();
+  const nearbyCats: {lng:number;lat:number}[]=[];
   const placed: { x: number; y: number }[] = [];
   const points = Array.from(host.querySelectorAll<HTMLElement>("[data-point]")).map(pin => {
     if (!ranks.has(pin)) ranks.set(pin, Math.random());
     const chosen = pin.getAttribute("aria-pressed") === "true";
     const cat = pin.dataset.point !== "vet";
-    const priority = chosen ? 4 : !far && pin.dataset.urgent === "true" ? 3 : cat ? 2 : 0;
+    // Reserve one slot around the camera focus before sampling the rest of the city.
+    const focused=cat && Math.hypot((Number(pin.dataset.lng)-center.lng)*90500,(Number(pin.dataset.lat)-center.lat)*111000)<180;
+    const priority = chosen ? 5 : focused ? 4 : !far && pin.dataset.urgent === "true" ? 3 : cat ? 2 : 0;
     return { pin, chosen, index: cat ? 0 : 1, rank: priority + ranks.get(pin)! };
   });
   for (const { pin, chosen, index } of points.sort((a,b) => b.rank - a.rank)) {
-    const pt = map.project([Number(pin.dataset.lng), Number(pin.dataset.lat)]);
+    const lng=Number(pin.dataset.lng),lat=Number(pin.dataset.lat);
+    const pt=map.project([lng,lat]);
     const radius = index === 1 ? (far ? 18 : 23.5) : 0;
     pt.y -= radius;
     const underControl = index === 1 && ((pt.x < 54 + radius && pt.y < 140 + radius)
       || (pt.x > host.clientWidth - 120 - radius && pt.y < 60 + radius));
     const inside = !underControl && pt.x >= radius && pt.y >= radius
       && pt.x < host.clientWidth - radius && pt.y < host.clientHeight - radius;
-    const gap = far ? 90 : zoom < 13 ? 80 : zoom < 15 ? 92 : 0;
-    const show = chosen || (inside && limits[index]! > 0 && !placed.some(p => Math.hypot(p.x - pt.x, p.y - pt.y) < gap));
+    const gap = far ? 90 : zoom < 13 ? 80 : zoom < 16 ? 72 : 0;
+    const cat=pin.dataset.point==="cat";
+    const crowded=cat && zoom<16 && nearbyCats.some(p=>Math.hypot((p.lng-lng)*90500,(p.lat-lat)*111000)<230);
+    pin.toggleAttribute("data-compact",cat && zoom>=16 && zoom<17);
+    const show = chosen || (inside && !crowded && limits[index]! > 0 && !placed.some(p => Math.hypot(p.x - pt.x, p.y - pt.y) < gap));
     pin.hidden = !show;
     if (show) {
+      if(cat && inside)nearbyCats.push({lng,lat});
+      if(!inside)continue;
       placed.push(pt);
       limits[index] = limits[index]! - 1;
     }

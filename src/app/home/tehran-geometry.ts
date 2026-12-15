@@ -1,6 +1,7 @@
 import type {Map as LibreMap} from "maplibre-gl";
 import type {Feature,Polygon,Position} from "geojson";
 
+import layout from "./tehran-layout.json";
 import urban from "./tehran-urban.json";
 
 export function inSettlement(lng:number,lat:number){
@@ -29,88 +30,72 @@ function hash(n:number){
   return v-Math.floor(v);
 }
 
-// Sample the rendered streets on the same projection as MapLibre. Keep synthetic
-// footprints away from streets, water and parks, including dynamically loaded lanes.
+// The camera only selects rows of a fixed city plan. Codes pack the column
+// and kind (building, street tree, park tree) into one integer per site.
+export function citySites(west:number,south:number,east:number,north:number){
+  const sites:{at:XY;seed:number;kind:number}[]=[];
+  const first=Math.max(0,Math.floor((south-35.5)*4000));
+  const last=Math.min(layout.length-1,Math.ceil((north-35.5)*4000));
+  for(let row=first;row<=last;row++){
+    const lat=35.5+row/4000;
+    if(lat<south||lat>north)continue;
+    for(const code of layout[row]!){
+      const col=Math.floor(code/3),lng=51.1+col/5000;
+      if(lng<west)continue;
+      if(lng>east)break;
+      sites.push({at:[lng,lat],seed:hash(col+row*3000),kind:code%3});
+    }
+  }
+  return sites;
+}
+
 export function district(map:LibreMap,season:number){
   const zoom=map.getZoom(),host=map.getContainer();
   const width=host.clientWidth,height=host.clientHeight;
-  const mask=document.createElement("canvas");
-  mask.width=width;mask.height=height;
-  const pen=mask.getContext("2d",{willReadFrequently:true})!;
   const paths:Route[]=[];
-  const layers=["major","road","street","lanes","gardens","lake"].filter(l=>map.getLayer(l));
+  const layers=["major","road","street","lanes"].filter(l=>map.getLayer(l));
   const features=map.queryRenderedFeatures({layers});
   for(const feature of features){
     const g=feature.geometry;
     const id=feature.layer.id;
-    const road=g.type==="LineString"||g.type==="MultiLineString";
-    const lines=g.type==="LineString"?[g.coordinates]:g.type==="MultiLineString"||g.type==="Polygon"?g.coordinates:
-      g.type==="MultiPolygon"?g.coordinates.flat():[];
+    const lines=g.type==="LineString"?[g.coordinates]:g.type==="MultiLineString"?g.coordinates:[];
     for(const line of lines){
       if(line.length<2)continue;
       const points:XY[]=line.map(p=>{
         const {x,y}=map.project([p[0]!,p[1]!]);
         return [x,y];
       });
-      pen.beginPath();
-      for(const [x,y] of points)pen.lineTo(x,y);
-      if(road){
-        pen.lineWidth=(id==="major"?14:id==="road"?10:6)*(zoom<13?Math.max(.25,1+(zoom-13)*.205):Math.min(2.7,1+(zoom-13)*.55));
-        pen.lineCap="round";pen.lineJoin="round";pen.stroke();
-        const path=route(points,id);
-        if(path.length>28 && points.some(([x,y])=>x>=0&&x<width&&y>=0&&y<height))paths.push(path);
-      }else pen.fill();
+      const path=route(points,id);
+      if(path.length>28 && points.some(([x,y])=>x>=0&&x<width&&y>=0&&y<height))paths.push(path);
+
     }
   }
-  const shrubs:{at:XY;seed:number}[]=[];
+  const bounds=map.getBounds();
+  const sites=citySites(bounds.getWest()-.001,bounds.getSouth()-.001,bounds.getEast()+.001,bounds.getNorth()+.001);
   const blocks:Feature<Polygon>[]=[];
-  if(zoom>=10 && width && height){
-    const pixels=pen.getImageData(0,0,width,height).data;
-    const step=360/(512*2**Math.floor(zoom))*(zoom<12?6:10.5);
-    const bounds=map.getBounds();
-    const rows=height*width/110;
+  // At city scale the same sites are drawn by the sprite pass alone.
+  if(zoom>=13){
     const palette=[
       ["#fdf5d9","#c9ccc1","#efdfbf","#dde3d9","#f4e7d2"],
       ["#f5e4c7","#d2c4ac","#fff1de","#c1d4cb","#f3d7b2"],
       ["#f6d9ae","#efdbc0","#dc996c","#d2c8ab","#fff2cb"],
       ["#d1e1ed","#b1c2d4","#eef5ff","#9baabd","#d7ddea"]
     ][season]!;
-    const max=Math.min(4200,Math.round(rows*.68));
-    const latStep=step*.81;
-    const w=Math.floor(bounds.getWest()/step),e=Math.ceil(bounds.getEast()/step);
-    const n=Math.ceil(bounds.getNorth()/latStep),s=Math.floor(bounds.getSouth()/latStep);
-    const stride=Math.max(1,Math.ceil(Math.sqrt((n-s)*(e-w)/60000)));
-    const candidates:Feature<Polygon>[]=[];
-    for(let i=w;i<=e;i+=stride)for(let j=s;j<=n;j+=stride){
-      const seed=hash(i*77+j*137);
-      if(seed<.06)continue;
-      const x=i*step,y=j*latStep;
-      if(!inSettlement(x,y))continue;
-      const p=map.project([x,y]);
-      const px=Math.round(p.x),py=Math.round(p.y);
-      if(px<3||py<3||px>=width-3||py>=height-3)continue;
-      const dx=step*(.18+.21*hash(i+j)),dy=latStep*(.19+.2*hash(i-j));
-      let clear=true;
+    for(const {at:[x,y],seed,kind} of sites){
+      if(kind!==0)continue;
+      const dx=.000085+.00007*seed,dy=.00007+.000052*hash(seed);
       const ring:Position[]=[];
-      for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,1]] as const){
-        const lng=x+dx*u+dy*v*.095,lat=y+dy*v-dx*u*.085;
-        const point=map.project([lng,lat]);
-        if(pixels[(Math.round(point.y)*width+Math.round(point.x))*4+3]){clear=false;break;}
-        ring.push([lng,lat]);
-      }
-      if(pixels[(py*width+px)*4+3])continue;
-      if(!clear){
-        if(shrubs.length<1800)shrubs.push({at:[x,y],seed});
-        continue;
-      }
+      for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,1]] as const)
+        ring.push([x+dx*u+dy*v*.095,y+dy*v-dx*u*.085]);
       ring.push(ring[0]!);
-      const elevation=Math.min(140,step*88000*(0.25+.54*hash(i*5+j*2)+(seed>.976?.54:0)));
-      candidates.push({type:"Feature",geometry:{type:"Polygon",coordinates:[ring]},
-        properties:{height:elevation,color:palette[Math.floor(hash(i+3*j)*palette.length)],seed}});
+      blocks.push({type:"Feature",geometry:{type:"Polygon",coordinates:[ring]},
+        properties:{height:8+seed*16,color:palette[Math.floor(seed*palette.length)]}});
     }
-    candidates.sort((a,b)=>b.properties!.seed-a.properties!.seed);
-    blocks.push(...candidates.slice(0,max));
   }
+  return {sites,blocks,paths,cars:streetCars(paths,zoom,width,height)};
+}
+
+function streetCars(paths:Route[],zoom:number,width:number,height:number){
   const cars:Route[]=[];
   const count=Math.max(1,Math.min(2,width*height/450000));
   for(const [kind,total] of [["major",16],["road",9],["street",2],["lanes",1]] as const){
@@ -118,5 +103,5 @@ export function district(map:LibreMap,season:number){
     const choices=paths.filter(p=>p.className===kind).sort((a,b)=>b.length*(1+b.seed)-a.length*(1+a.seed));
     cars.push(...choices.slice(0,Math.round(total*count)));
   }
-  return {cars,blocks,paths,shrubs};
+  return cars;
 }

@@ -1,5 +1,5 @@
 import {expect,it} from "vitest";
-import {inSettlement,onRoute,route} from "@/app/home/tehran-geometry";
+import {citySites,inSettlement,onRoute,route} from "@/app/home/tehran-geometry";
 
 it("follows street segments around corners without crossing a block",()=>{
   const street=route([[1,1],[21,1],[21,11],[11,11]],"road");
@@ -18,4 +18,15 @@ it("keeps city blocks near urban lanes and excludes the Alborz and open outskirt
   expect(inSettlement(51.42,35.86)).toBe(false);
   expect(inSettlement(51.16,35.84)).toBe(false);
   expect(inSettlement(51.45,36.02)).toBe(false);
+});
+
+it("uses the same individual sites in overlapping camera bounds",()=>{
+  const large=citySites(51.33,35.71,51.43,35.8);
+  const small=citySites(51.36,35.74,51.39,35.78);
+  expect(small).toEqual(large.filter(({at:[x,y]})=>x>=51.36&&x<=51.39&&y>=35.74&&y<=35.78));
+  for(const kind of [0,1,2])expect(small.some(s=>s.kind===kind)).toBe(true);
+  const city=citySites(51,35,52,36);
+  expect(city.filter(s=>s.kind===0)).toHaveLength(55540);
+  expect(city.filter(s=>s.kind===1)).toHaveLength(6423);
+  expect(city.filter(s=>s.kind===2)).toHaveLength(31767);
 });

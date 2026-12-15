@@ -70,14 +70,11 @@ export function cityLights(map:LibreMap,season:number,ctx:CanvasRenderingContext
   function prepare(scene:ReturnType<typeof district>){
     points.length=0;
     zoom=map.getZoom();
-    for(const b of scene.blocks){
-      const ring=b.geometry.coordinates[0]!,a=ring[0]!,d=ring[2]!;
-      const seed=b.properties!.seed as number;
-      const at:[number,number]=[(a[0]!+d[0]!)/2,(a[1]!+d[1]!)/2];
-      const tree=seed*313%1>.74;
-      points.push({at,icon:tree?1+Math.floor(seed*231)%12:13+Math.floor(seed*351)%35,size:(tree?.92:1)*(1.02+(seed*137%1)*.48)});
+    for(const {at,seed,kind} of scene.sites){
+      const icon=kind===0?13+Math.floor(seed*35):1+Math.floor(seed*12);
+      const size=(kind===2?.83:kind===1?.78:1)*(.8+seed*.42);
+      points.push({at,icon,size});
     }
-    for(const {at,seed} of scene.shrubs)points.push({at,icon:1+Math.floor(seed*12),size:.57+seed*.42});
     points.sort((a,b)=>b.at[1]-a.at[1]);
     const bins=new Set<string>();
     for(const path of scene.paths){
@@ -98,11 +95,11 @@ export function cityLights(map:LibreMap,season:number,ctx:CanvasRenderingContext
   function paint(){
     const {clientWidth:w,clientHeight:h}=map.getContainer();
     ctx.clearRect(0,0,w,h);
-    const ratio=Math.min(2,2**(map.getZoom()-zoom))*Math.max(.24,Math.min(1,2**((zoom-12)*.86)));
+    const ratio=Math.max(.08,Math.min(2.8,2**((map.getZoom()-13.65)*.85)));
     for(const item of points){
       const {x,y}=map.project(item.at);
       if(x< -25||y< -16||x>w+25||y>h+36)continue;
-      const s=item.size*ratio*(.54+y/h*.91);
+      const s=item.size*(item.icon===0?Math.min(1.3,ratio*2):ratio)*(.54+y/h*.91);
       ctx.drawImage(atlas[item.icon]!,x-12*s,y-24*s,24*s,32*s);
     }
     const haze=ctx.createLinearGradient(0,0,0,h);

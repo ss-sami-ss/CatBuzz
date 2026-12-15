@@ -27,7 +27,6 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
   const activeSeason = season === "" ? today : Number(season);
   const sky = preview || weather.description;
   const surfaceSeason = sky === "برفی" ? 3 : activeSeason;
-  const texture = surfaceSeason === 3 ? "frost" : surfaceSeason === 2 ? "fall" : "canopy";
 
   useEffect(() => {
     let alive = true;
@@ -38,23 +37,6 @@ export function TehranLayer({ map, Marker, slot, selected, select, vets: locatio
     const timer = window.setInterval(() => { setToday(currentSeason()); void refresh(); }, 900000);
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
-
-  useEffect(() => {
-    let alive = true;
-    async function load() {
-      if (!map.hasImage(texture)) {
-        const { data } = await map.loadImage("/" + texture + ".png");
-        if (!alive) return;
-        map.addImage(texture, data, { pixelRatio: 2 });
-      }
-      if (map.getLayer("canopy")) map.setPaintProperty("canopy", "fill-pattern", texture);
-      else map.addLayer({ id: "canopy", type: "fill", source: "tehran", filter: ["==", "kind", "park"],
-        layout: { visibility: map.getContainer().hasAttribute("data-simple") ? "none" : "visible" },
-        paint: { "fill-pattern": texture, "fill-opacity": .96 } }, "lake");
-    }
-    void load().catch(() => { /* Keep seasonal land colors when the texture is unavailable. */ });
-    return () => { alive = false; };
-  }, [map, texture]);
 
   useEffect(() => {
     map.getContainer().toggleAttribute("data-simple", simple);

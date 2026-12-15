@@ -9,7 +9,7 @@ test("home filters fixtures and offers an accessible list", async ({ page }) => 
   await expect(page.getByRole("region", { name: "نقشهٔ گربه‌ها" })).toHaveCount(0);
 
   const results = page.getByRole("region", { name: "گربه‌های نمونه" });
-  await expect(results.getByRole("button")).toHaveCount(3);
+  await expect(results.getByRole("button")).toHaveCount(23);
   await page.getByRole("button", { name: "فوری", exact: true }).click();
   await expect(results.getByRole("button")).toHaveCount(1);
   await expect(results.getByRole("button", { name: /برفی/ })).toBeVisible();
@@ -40,7 +40,8 @@ test("map and list share selection and use the visible bounds", async ({ page })
   expect(rect.x + rect.width / 2).toBeCloseTo(canvas.x + canvas.width / 2, 0);
   const colors = await map.locator('[data-point="cat"]').evaluateAll(pins =>
     pins.map(pin => getComputedStyle(pin).getPropertyValue("--cat-color")));
-  expect(new Set(colors).size).toBe(3);
+  expect(new Set(colors.slice(0,3)).size).toBe(3);
+  expect(new Set(colors).size).toBe(7);
   await popup.getByRole("button").click();
   await expect(popup).toHaveCount(0);
   await expect(results.getByRole("button", { name: /برفی/ })).toHaveAttribute("aria-pressed", "true");
@@ -50,7 +51,7 @@ test("map and list share selection and use the visible bounds", async ({ page })
   await map.getByRole("button", { name: "کوچک‌نمایی", exact: true }).click();
   await expect(map.getByRole("button", { name: "جست‌وجو در این محدوده" })).toHaveCount(0);
 
-  await expect(results.getByRole("button")).toHaveCount(3);
+  await expect(results.getByRole("button")).toHaveCount(23);
 });
 
 test("the list stays usable when WebGL is unavailable", async ({ page }) => {
@@ -66,7 +67,7 @@ test("the list stays usable when WebGL is unavailable", async ({ page }) => {
   });
   await page.goto("/discover");
   await expect(page.getByRole("region", { name: "نقشهٔ گربه‌ها" }).getByRole("alert")).toHaveText("نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید.", { timeout: 18000 });
-  await expect(page.getByRole("region", { name: "گربه‌های نمونه" }).getByRole("button")).toHaveCount(3);
+  await expect(page.getByRole("region", { name: "گربه‌های نمونه" }).getByRole("button")).toHaveCount(23);
 });
 
 test("live map handles denied location and keeps the most recent manual area", async ({ page }) => {
@@ -196,4 +197,37 @@ test("clinic review requires an authorized session", async ({ page }) => {
   await page.goto("/operations/clinics");
   await expect(page.getByText("ورود با حساب مدیر دامپزشکی‌ها لازم است.")).toBeVisible();
   await expect(page.getByRole("button", { name: "تأیید و انتشار روی نقشه" })).toHaveCount(0);
+});
+
+test("Sima Iran shows one nearby cat then all twenty at the final two zooms",async({page})=>{
+  test.setTimeout(180000);
+  await page.goto("/discover");
+  const map=page.locator(".maplibregl-map");
+  const search=page.getByRole("searchbox",{name:"جست‌وجوی مکان در تهران"});
+  await expect(search).toBeEnabled({timeout:55000});
+  await search.fill("سیمای ایران");
+  await page.getByRole("button",{name:/سیمای ایران/}).filter({hasText:"خیابان"}).first().click({timeout:40000});
+  const group=map.locator('[data-cat-id*="-0000000001"]:not([hidden])');
+  await expect(group).toHaveCount(20,{timeout:35000});
+  await expect(group.first()).toHaveAttribute("data-compact","",{timeout:10000});
+  await map.locator(".maplibregl-ctrl-zoom-in").click();
+  await expect(group.first()).not.toHaveAttribute("data-compact","",{timeout:20000});
+  await expect(group).toHaveCount(20);
+  const fits=()=>group.evaluateAll(nodes=>nodes.every(node=>{
+    const bounds=node.closest(".maplibregl-map")!.getBoundingClientRect();
+    const box=node.getBoundingClientRect();
+    return box.left>=bounds.left && box.right<=bounds.right && box.top>=bounds.top && box.bottom<=bounds.bottom;
+  }));
+  await expect.poll(fits).toBe(true);
+  await map.locator(".maplibregl-ctrl-zoom-out").click();
+  await expect(group.first()).toHaveAttribute("data-compact","",{timeout:20000});
+  await expect(group).toHaveCount(20);
+  await expect.poll(fits).toBe(true);
+  await map.locator(".maplibregl-ctrl-zoom-out").click();
+  await expect(group).toHaveCount(1,{timeout:20000});
+  for(let zoom=14;zoom>=10;zoom--){
+    await map.locator(".maplibregl-ctrl-zoom-out").click();
+    await expect(map.locator("canvas[data-zoom='"+zoom+"']")).toHaveCount(1,{timeout:30000});
+    await expect(group).toHaveCount(1);
+  }
 });

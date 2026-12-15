@@ -62,7 +62,7 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
   useEffect(() => {
     let disposed = false;
     let map: LibreMap | undefined;
-    const timeout = window.setTimeout(() => setError(true), 12000);
+    const timeout = window.setTimeout(() => setError(true), tehran ? 45000 : 12000);
     void import("maplibre-gl").then(({ Map, Marker, NavigationControl, setWorkerUrl }) => {
       if (disposed || !container.current) return;
       const savedCamera = restoreCamera?.();
@@ -92,6 +92,8 @@ export function CatMap({ tehran = false, vets, live = false, cats, clusters = em
       const instance = map;
       instance.addControl(new NavigationControl({ showCompass: false }), "top-left");
       instance.on("load", () => {
+        if (disposed) return;
+        setError(false);
         window.clearTimeout(timeout);
         setMoved(savedCamera?.moved ?? false);
         setEngine({ map: instance, Marker });
