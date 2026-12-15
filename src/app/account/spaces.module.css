@@ -50,14 +50,15 @@
 .carePopup summary::-webkit-details-marker {display:none}
 
 .carePopup details[open] {border-radius:.8rem;background:#e5f4eb}
-.carePopup details :is(a,button) {width:100%;padding-inline-start:1.25rem;font-size:.84rem;font-weight:500}
+.carePopup details :is(a,button) {width:calc(100% - 1rem);margin-inline-start:1rem;padding-inline-start:.75rem;font-size:.84rem;font-weight:500}
 
 .carePopup > :is(button,a,details),.carePopup summary {width:100%;min-width:0}
 .carePopup summary {gap:.5rem}
 
 @media(hover:hover){
-  .careTrigger:hover svg,.carePopup summary:hover svg {transform:translateX(-3px);color:#098264}
-  .careTrigger svg,.carePopup summary svg {transition:transform 140ms ease-out}
+  .careTrigger:hover svg {transform:translateX(-3px)}
+  .careTrigger:hover svg,.carePopup summary:hover svg {color:#098264}
+
 }
 
 :global(html[data-theme=dark]) :is(.toggle,.carePopup details[open]) {background:#102421}
@@ -75,3 +76,10 @@
   box-shadow:inset 0 0 0 1px #6dcead;
 }
 :global(html[data-theme=dark]) :is(.group,.carePopup summary) svg {color:#a8efd9}
+
+.carePopup summary > span {display:grid;place-items:center;min-inline-size:1.5rem}
+.carePopup summary svg,.group:not(.careTrigger) svg {direction:ltr;transform-origin:center}
+.carePopup details[open] > summary svg,.group:not(.careTrigger)[aria-expanded=true] svg {transform:rotate(-90deg)}
+@media(prefers-reduced-motion:no-preference) {
+  .carePopup summary svg,.group:not(.careTrigger) svg {transition:transform 160ms ease-out}
+}

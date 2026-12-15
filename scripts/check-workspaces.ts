@@ -180,12 +180,23 @@ async function run(){
    console.log(width,initial,after);
    expect(after.y).toBeCloseTo(initial.y,0);
    expect(after.height).toBeGreaterThan(initial.height);
+   const arrowIcon=submenu.locator("summary svg");
+   await expect(arrowIcon).toHaveCSS("transform","matrix(0, -1, 1, 0, 0, 0)");
+   const parent=(await submenu.locator("summary").boundingBox())!;
+   for(const name of ["ویزیت آنلاین","ویزیت حضوری"]){
+     const child=(await submenu.getByText(name).boundingBox())!;
+     expect(child.x).toBeCloseTo(parent.x,0);
+     expect(parent.width-child.width).toBeGreaterThanOrEqual(12);
+   }
    await expect(submenu.locator("summary")).toHaveCSS("color","rgb(230, 255, 246)");
    await expect(page.locator("header a[href='/']").first()).toHaveCSS("color","rgb(242, 255, 249)");
    await expect(page.locator("header a[href='/messages']").first()).toHaveCSS("color","rgb(181, 245, 222)");
    await expect(submenu.getByText("ویزیت حضوری")).toHaveAttribute("href","/veterinary/in-person");
    await expect(submenu.getByText("ویزیت آنلاین")).toHaveAttribute("href","/veterinary/online");
    await expect(submenu.getByText("سرپرستی",{exact:true})).toHaveCount(0);
+   await arrowIcon.click();
+   await expect(arrowIcon).toHaveCSS("transform","none");
+   await expect(submenu.getByText("ویزیت آنلاین")).toBeHidden();
    await page.keyboard.press("Escape");
    const care=page.getByRole("button",{name:"سرپرستی",exact:true});
    await expect(care).toBeVisible();
