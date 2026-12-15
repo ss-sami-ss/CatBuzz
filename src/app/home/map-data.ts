@@ -16,3 +16,13 @@ export async function loadPublicMap(query: string, signal: AbortSignal): Promise
   if (!response.ok) throw new Error("Map request failed");
   return MapResponse.parse(await response.json()).data;
 }
+
+export async function searchTehranCats(name:string, need:Need|null, signal:AbortSignal) {
+  const query=mapSearch([51.05,35.48,51.7,35.94],need,14);
+  const items=await loadPublicMap(query+"&catName="+encodeURIComponent(name),signal);
+  return items.flatMap(item=>{
+    const members=item.kind==="cat"?[item]:item.sampleMembers??[];
+    return members.map(member=>({...member,center:item.center,sample:item.kind==="cluster"}));
+  });
+}
+export type CatHit=Awaited<ReturnType<typeof searchTehranCats>>[number];

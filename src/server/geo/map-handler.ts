@@ -19,7 +19,7 @@ type MapRow = {
   sample_members?: {id:string;name:string|null;needs:z.output<typeof CatNeed>[]}[] | null;
 };
 
-async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.output<typeof PublicMapItem>[]> {
+async function readPublicMap(db: Db, { bbox, zoom, needs, catName }: Query): Promise<z.output<typeof PublicMapItem>[]> {
   const { minLng, minLat, maxLng, maxLat } = bbox;
   const clusterSize = zoom < 10 ? 0.1 : 0.05;
   const details = zoom >= 13;
@@ -27,6 +27,9 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
   // mixed groups or derive separate pins from private observations.
   const preview = details && process.env.NODE_ENV === "development" &&
     ["localhost","127.0.0.1","[::1]"].includes(new URL(process.env.DATABASE_URL!).hostname);
+  const sampleGroup=sql`bool_and(coalesce(
+          cat.created_by in (select id from users where username in ('sample_volunteer_1','sample_volunteer_2'))
+          and cat.public_area_label like 'محلهٔ نمونهٔ %', false))`;
   const needsFilter = needs?.length
     ? sql`and cat.needs && array[${sql.join(needs.map((need) => sql`${need}`), sql`, `)}]::cat_need[]`
     : sql``;
@@ -60,9 +63,7 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
     ), grouped as (
       select ${details ? sql`candidate.cell_id` : sql`'g' || candidate.cluster_size || ':' || candidate.cluster_x || ':' || candidate.cluster_y`} as cell_id,
         count(*)::integer as count
-        ${preview ? sql`, case when count(*) > 1 and bool_and(coalesce(
-          cat.created_by in (select id from users where username in ('sample_volunteer_1','sample_volunteer_2'))
-          and cat.public_area_label like 'محلهٔ نمونهٔ %', false))
+        ${preview ? sql`, case when count(*) > 1 and ${sampleGroup}
           then jsonb_agg(jsonb_build_object('id',cat.id,'name',cat.current_name,'needs',cat.needs)
                          order by cat.id) end as sample_members` : sql``}
         ${details ? sql`, min(cat.id::text)::uuid as cat_id` : sql``}
@@ -71,6 +72,10 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
       where cat.custody = 'street' and cat.lifecycle = 'active' and cat.last_seen_at is not null and cat.archived_at is null
         ${needsFilter}
       group by ${details ? sql`candidate.cell_id` : sql`candidate.cluster_size, candidate.cluster_x, candidate.cluster_y`}
+      ${catName ? sql`having (count(*) = 1 ${preview ? sql`or ${sampleGroup}` : sql``}) and bool_or(strpos(
+        translate(lower(cat.current_name), 'يىكآ ‌ـ', 'ییکا'),
+        translate(lower(${catName}::text), 'يىكآ ‌ـ', 'ییکا')
+      ) > 0)` : sql``}
       order by 1
       limit ${MAP_ITEM_LIMIT}
     )

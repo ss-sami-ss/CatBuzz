@@ -1,3 +1,5 @@
+import { searchTehranCats,type CatHit } from "./map-data";
+import {needLabels,type Need} from "./discovery";
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Map as LibreMap, GeoJSONSource } from "maplibre-gl";
@@ -40,7 +42,7 @@ function nearby(place: Place, areas: Place[]) {
   return closest;
 }
 
-export function TehranPlaces({ map, slot }: { map: LibreMap; slot: HTMLElement }) {
+export function TehranPlaces({ map, slot,need,onCat }: { need:Need|null;onCat:(hit:CatHit)=>void;map: LibreMap; slot: HTMLElement }) {
   const [index, setIndex] = useState<ReturnType<typeof indexPlaces>>();
   const [failed, setFailed] = useState(false);
   const [lanesFailed, setLanesFailed] = useState(false);
@@ -184,6 +186,27 @@ export function TehranPlaces({ map, slot }: { map: LibreMap; slot: HTMLElement }
     }));
   }, [index, query]);
 
+  const name=query.trim();
+  const [found,setFound]=useState<{name:string;need:Need|null;hits:CatHit[]|null}>();
+  useEffect(()=>{
+    if(!normalize(name))return;
+    const controller=new AbortController();
+    const timer=setTimeout(()=>{
+      void searchTehranCats(name,need,controller.signal).then(hits=>{
+        if(!controller.signal.aborted)setFound({name,need,hits});
+      },()=>{if(!controller.signal.aborted)setFound({name,need,hits:null});});
+    },280);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[name,need]);
+  const result=found?.name===name && found.need===need ? found.hits : undefined;
+  const cats=(result??[]).filter(hit=>normalize(hit.name??"").includes(normalize(name)))
+    .sort((a,b)=>Number(normalize(b.name??"")===normalize(name))-Number(normalize(a.name??"")===normalize(name))).slice(0,6);
+  function chooseCat(hit:CatHit){
+    setSelected(undefined);
+    setQuery("");
+    onCat(hit);
+  }
+
   function choose(place: Place) {
     setSelected(place);
     setQuery("");
@@ -193,15 +216,21 @@ export function TehranPlaces({ map, slot }: { map: LibreMap; slot: HTMLElement }
   return <>
     <div className={styles.placeLabels} ref={labels} aria-hidden="true" />
     {createPortal(<form className={styles.placeSearch} role="search" aria-label="جست‌وجوی مکان در تهران"
-      onSubmit={event => { event.preventDefault(); if (matches[0]) choose(matches[0].place); }}>
-      <input type="search" aria-label="جست‌وجوی مکان در تهران" placeholder="محله، خیابان یا کوچه"
-        disabled={!index} value={query} onChange={e => { setQuery(e.target.value); setSelected(undefined); }}
+      onSubmit={event => { event.preventDefault(); if(cats[0] && (!matches[0] || normalize(cats[0].name??"")===normalize(query))) chooseCat(cats[0]); else if (matches[0]) choose(matches[0].place); }}>
+      <input type="search" aria-label="جست‌وجوی مکان در تهران" placeholder="نام گربه، محله، خیابان یا کوچه" maxLength={80}
+        disabled={!index && !failed} value={query} onChange={e => { setQuery(e.target.value); setSelected(undefined); }}
         onKeyDown={e => { if (e.key === "Escape") setQuery(""); }} />
-      <button type="submit" disabled={!matches.length}>جست‌وجو</button>
+      <button type="submit" disabled={!matches.length && !cats.length}>جست‌وجو</button>
       {failed ? <small role="alert">نام مکان‌ها دریافت نشد.</small> : !index ? <small role="status">در حال دریافت نام‌ها…</small>
-        : query.trim() && !matches.length ? <small role="status">مکانی پیدا نشد. نام کوتاه‌تری بنویسید.</small> : null}
+        : normalize(name) && result && !cats.length && !matches.length ? <small role="status">گربه یا مکانی پیدا نشد. نام کوتاه‌تری بنویسید.</small> : null}
       {lanesFailed && <small role="alert">مسیر کوچه‌ها دریافت نشد.</small>}
-      {matches.length > 0 && <ul>{matches.map(({ place, detail }) =>
+      {normalize(name) && result===null && <small role="alert">جست‌وجوی گربه‌ها در دسترس نیست.</small>}
+      {normalize(name) && result===undefined && <small role="status">در حال جست‌وجوی گربه‌ها…</small>}
+      {(cats.length>0 || matches.length>0) && <ul>
+        {cats.map(hit=><li key={hit.id}><button type="button" onClick={()=>chooseCat(hit)}>
+          {hit.name}<small>{hit.sample?"گربهٔ نمونه":"گربه"} · {hit.needs.map(n=>needLabels[n]).join("، ")}</small>
+        </button></li>)}
+        {matches.map(({ place, detail }) =>
         <li key={place.join("-")}><button type="button" onClick={() => choose(place)}>
           {place[0]} <small>{detail}</small>
         </button></li>)}</ul>}

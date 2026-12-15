@@ -3,11 +3,11 @@ import {getDb} from "../db/client";
 import {caregiverProfiles as profiles,adoptionReadiness as ready,lostFoundReports as reports,users} from "../db/schema";
 
 export function publicGuardians(db=getDb()){
-  return db.select({id:users.id,name:users.username,profile:ready.profile,foster:ready.foster,from:ready.fromDate,to:ready.toDate})
+  const activeFoster=sql<boolean>`(${ready.foster} and ${ready.toDate} >= (now() at time zone 'Asia/Tehran')::date)`;
+  return db.select({id:users.id,name:users.username,profile:ready.profile,permanent:ready.permanent,foster:activeFoster,from:ready.fromDate,to:ready.toDate})
     .from(ready).innerJoin(users,eq(users.id,ready.userId))
-    .where(and(eq(users.status,"active"),or(eq(ready.permanent,true),eq(ready.foster,true)),
-      sql`${ready.profile}->>'published' = 'true'`,
-      sql`(not ${ready.foster} or ${ready.toDate} >= (now() at time zone 'Asia/Tehran')::date)`))
+    .where(and(eq(users.status,"active"),or(eq(ready.permanent,true),activeFoster),
+      sql`${ready.profile}->>'published' = 'true'`))
     .orderBy(users.username);
 }
 export function publicReports(db=getDb()){

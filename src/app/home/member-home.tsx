@@ -47,9 +47,14 @@ async function CatColumn(){
 
 async function PersonColumn(){
   const people=await portfolio().catch(()=>null);
+  const permanent=people?.filter(p=>p.kind.includes("دائمی")) ?? [];
+  const temporary=people?.filter(p=>!p.kind.includes("دائمی")) ?? [];
+  const featured=permanent.slice(0,5).flatMap((person,i)=>
+    temporary[i] ? [person,temporary[i]] : [person]);
+  const rows=[...featured,...temporary.slice(permanent.length)].slice(0,5);
   return <section className={s.panel} aria-labelledby="care-people">
     <h2 id="care-people">آمادهٔ سرپرستی</h2>
-    {people===null?<Failed/>:people.length?<ul>{people.slice(0,5).map((p,i)=>
+    {people===null?<Failed/>:people.length?<ul>{rows.map((p,i)=>
       <li key={p.id}><FormButton className={s.row} form={{kind:"services",name:p.name,recipient:p.sample?undefined:p.id,
         profileId:p.profileId,term:p.kind,capacity:p.capacity,area:p.area,about:p.about,dates:p.dates,sample:p.sample}}>
         <Portrait index={i}/><span><strong>{p.name}</strong><small>{p.kind}{p.sample?" · نمونه":""}</small></span>

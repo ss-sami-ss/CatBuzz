@@ -17,8 +17,8 @@ export function Portrait({index}:{index:number}){
 export async function portfolio(){
   const [ready,fosters]=await Promise.all([publicGuardians(),publicFosters()]);
   const people=new Map<string,Person>();
-  for(const {id,name,profile:p,foster,from,to} of ready) if(p) people.set(id,{
-    id,name:name||"کاربر CatBuzz",area:p.city+"، "+p.district,capacity:p.capacity,kind:foster?"موقت":"دائمی",
+  for(const {id,name,profile:p,permanent,foster,from,to} of ready) if(p) people.set(id,{
+    id,name:name||"کاربر CatBuzz",area:p.city+"، "+p.district,capacity:p.capacity,kind:foster?(permanent?"موقت و دائمی":"موقت"):"دائمی",
     about:p.experience+" · "+p.conditions,dates:foster?"از "+from+" تا "+to:undefined,
   });
   for(const f of fosters){

@@ -5,6 +5,7 @@ import { CatNeed } from "./cats";
 export const MapQuery = z.object({
   bbox: BboxParam,
   zoom: Zoom,
+  catName: z.string().trim().min(1).max(80).optional(),
   needs: z
     .string()
     .max(128)

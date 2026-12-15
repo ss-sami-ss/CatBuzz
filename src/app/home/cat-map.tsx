@@ -8,7 +8,7 @@ import type { MapClinic } from "@/shared/contracts/clinics";
 import { needLabels } from "./discovery";
 import { serviceName } from "../clinics/labels";
 import type { Bounds, SampleCat } from "./discovery";
-import type { MapItem } from "./map-data";
+import type { CatHit, MapItem } from "./map-data";
 import { homeMapStyle, providerStyle, sampleBounds, sampleCenter } from "./map-style";
 import styles from "./home.module.css";
 
@@ -25,7 +25,8 @@ function readViewport(map: LibreMap): Bounds {
   return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
 }
 
-export function CatMap({ filterButton, compact = false, tehran = false, vets, live = false, cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, alwaysShowSearch = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+export function CatMap({ need=null, filterButton, compact = false, tehran = false, vets, live = false, cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, alwaysShowSearch = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+  need?: import("./discovery").Need|null;
   filterButton?: React.ReactNode;
   compact?: boolean;
   tehran?: boolean;
@@ -47,7 +48,7 @@ export function CatMap({ filterButton, compact = false, tehran = false, vets, li
   const container = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<{ map: LibreMap; Marker: typeof LibreMarker } | null>(null);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-  const [detail, setDetail] = useState<{ kind: "cat" | "vet" | "group"; id: string } | null>(null);
+  const [detail, setDetail] = useState<{ hit?: CatHit; kind: "cat" | "vet" | "group"; id: string } | null>(null);
   const [near, setNear] = useState<[number, number]>();
   const chooseVet = useCallback((id: string) => setDetail(id ? { kind: "vet", id } : null), []);
   const [error, setError] = useState(false);
@@ -221,7 +222,7 @@ export function CatMap({ filterButton, compact = false, tehran = false, vets, li
     return () => { window.clearTimeout(timer); map.off("moveend", update); };
   }, [engine, tehran, live, applyBounds, compact]);
 
-  const cat = detail?.kind === "cat" ? cats.find(v => v.id === detail.id) : undefined;
+  const cat = detail?.kind === "cat" ? detail.hit ?? cats.find(v => v.id === detail.id) : undefined;
   const group = detail?.kind === "group" ? clusters.find(v => v.cellId === detail.id) : undefined;
   const vet = detail?.kind === "vet" ? vets?.find(v => v.id === detail.id) : undefined;
 
@@ -264,7 +265,11 @@ export function CatMap({ filterButton, compact = false, tehran = false, vets, li
         <p className={styles.mapNotice} role="status">در حال آماده‌سازی نقشه…</p>
       ) : (
         <>
-          {tehran && slot && <TehranLayer compact={compact} {...engine} slot={slot} vets={vets ?? null}
+          {tehran && slot && <TehranLayer need={need} onCat={hit=>{
+            select(hit.id);
+            setDetail({kind:"cat",id:hit.id,hit});
+            engine.map.easeTo({center:hit.center,zoom:16,duration:600});
+          }} compact={compact} {...engine} slot={slot} vets={vets ?? null}
             selected={vet?.id ?? ""} select={chooseVet} />}
           {tehran && (cat || vet || group) && <aside role="dialog" aria-label="اطلاعات نشان" className={styles.pinInfo}>
             <button type="button" aria-label="بستن اطلاعات نشان" onClick={() => setDetail(null)}>
@@ -281,10 +286,11 @@ export function CatMap({ filterButton, compact = false, tehran = false, vets, li
                 </Link>)}
               </> : <p>این گربه‌ها موقعیت عمومی مشترکی دارند. محل دقیق آن‌ها نمایش داده نمی‌شود.</p>}
             </> : <>
-            {cat ? <span aria-hidden="true" className={styles.face} style={{ backgroundColor: colors[cats.indexOf(cat)] }} />
+            {cat ? <span aria-hidden="true" className={styles.face} style={{ backgroundColor: colors[cats.findIndex(item=>item.id===cat.id)] ?? "#f6bd69" }} />
               : <span className={styles.clinicIcon} aria-hidden="true" />}
             <strong>{vet?.name ?? cat?.name ?? "گربهٔ بی‌نام"}</strong>
             {vet?.preview && <small>نمای آزمایشی · تأییدنشده</small>}
+            {detail?.hit && <Link href={"/cats/"+detail.hit.id}>{detail.hit.sample?"نمونه · ":""}مشاهدهٔ پرونده</Link>}
             {vet ? <><p>نشانی‌ — {vet.address || "ثبت نشده"}</p>
               <p>خدمات — {vet.services.map(serviceName).join("، ") || "ثبت نشده"}</p></>
               : <p>نیازها — {cat?.needs.map(need => needLabels[need]).join("، ") || "ثبت نشده"}</p>}

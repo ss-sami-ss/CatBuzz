@@ -13,7 +13,9 @@ const skies = ["صاف", "ابری", "مه‌آلود", "بارانی", "برف�
 
 const empty: MapClinic[] = [];
 
-export function TehranLayer({ compact, map, Marker, slot, selected, select, vets: locations }: {
+export function TehranLayer({ need,onCat,compact, map, Marker, slot, selected, select, vets: locations }: {
+  need:import("./discovery").Need|null;
+  onCat:(hit:import("./map-data").CatHit)=>void;
   compact?: boolean;
   map: LibreMap; Marker: typeof LibreMarker; slot: HTMLElement; selected: string;
   select: (id: string) => void; vets: MapClinic[] | null;
@@ -77,7 +79,7 @@ export function TehranLayer({ compact, map, Marker, slot, selected, select, vets
   return <>
     {!simple && <><TehranCinema map={map} season={surfaceSeason}/><TehranLandmarks map={map} Pin={Marker}/></>}
     {!simple && <MapWeather map={map} sky={sky} intensity={preview ? strength : weather.intensity} />}
-    <TehranPlaces map={map} slot={slot} />
+    <TehranPlaces need={need} onCat={onCat} map={map} slot={slot} />
     <button type="button" className={styles.toggle} aria-pressed={simple} onClick={() => {
       setSimple(!simple);
       map.easeTo({ pitch: simple ? 47 : 0, duration: 300 });

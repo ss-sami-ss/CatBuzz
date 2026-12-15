@@ -1,6 +1,18 @@
+import {sampleCats} from "../../src/app/home/discovery";
 import { expect, test } from "@playwright/test";
 
 test.use({ launchOptions: { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
+
+test.beforeEach(async({page},info)=>{
+  if(info.title.startsWith("live map handles"))return;
+  await page.route("**/api/v1/map?*",route=>{
+    const params=new URL(route.request().url()).searchParams;
+    const need=params.get("needs");
+    const data=sampleCats.filter(cat=>(!need||cat.needs.some(n=>n===need))
+      && cat.name?.includes(params.get("catName")??""));
+    return route.fulfill({json:{data}});
+  });
+});
 
 test("live Tehran weather stays separate from previews and map credits are collapsible", async ({page})=>{
   await page.route("https://api.open-meteo.com/**",route=>route.fulfill({
@@ -19,34 +31,26 @@ test("live Tehran weather stays separate from previews and map credits are colla
   await expect(credits).toBeVisible();
 });
 
-test("home filters fixtures and offers an accessible list", async ({ page }) => {
+test("map filters needs and searches cats alongside streets", async ({page})=>{
   await page.goto("/discover");
-  await expect(page.getByText("این صفحه با داده و موقعیت‌های آزمایشی نمایش داده می‌شود.")).toBeVisible();
   await page.getByRole("button",{name:"فیلتر",exact:true}).click();
-  await page.getByRole("button", { name: "فقط فهرست", exact: true }).click();
-  await page.getByRole("button",{name:"نمایش نتایج"}).click();
-  await expect(page.getByRole("region", { name: "نقشهٔ گربه‌ها" })).toHaveCount(0);
-
-  const results = page.getByRole("region", { name: "گربه‌های نمونه" });
-  await expect(results.getByRole("button")).toHaveCount(23);
-  await page.getByRole("button",{name:"فیلتر",exact:true}).click();
-  await page.getByRole("button", { name: "فوری", exact: true }).click();
-  await expect(results.getByRole("button")).toHaveCount(1);
-  await expect(results.getByRole("button", { name: /برفی/ })).toBeVisible();
-
-  const search = page.getByRole("searchbox");
-  await search.fill("فاطمی");
-  await expect(results.getByText(/موردی پیدا نشد/)).toBeVisible();
-  await page.getByRole("button", { name: "همه", exact: true }).click();
-  await page.getByRole("button",{name:"نمایش نتایج"}).click();
-  await expect(results.getByRole("button", { name: /فندق/ })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  const dialog=page.getByRole("dialog",{name:"فیلتر نقشه"});
+  await expect(dialog.getByRole("searchbox")).toHaveCount(0);
+  await expect(dialog.getByText(/نمونه|فقط فهرست|نقشه و فهرست/)).toHaveCount(0);
+  await dialog.getByRole("button",{name:"فوری",exact:true}).click();
+  await dialog.getByRole("button",{name:"نمایش نتایج"}).click();
+  const results=page.getByRole("region",{name:"گربه‌های این محدوده"});
+  await expect(results.getByRole("listitem")).toHaveCount(1);
+  const search=page.getByRole("searchbox",{name:"جست‌وجوی مکان در تهران"});
+  await search.fill("برفی");
+  await page.getByRole("search").getByRole("button",{name:/برفی.*گربه/}).click();
+  await expect(page.getByRole("dialog",{name:"اطلاعات نشان"})).toContainText("برفی");
 });
 
 test("map and list share selection and use the visible bounds", async ({ page }) => {
   await page.goto("/discover");
   const map = page.getByRole("region", { name: "نقشهٔ گربه‌ها" });
-  const results = page.getByRole("region", { name: "گربه‌های نمونه" });
+  const results = page.getByRole("region", { name: "گربه‌های این محدوده" });
   const marker = map.getByRole("button", { name: "برفی، فوری", exact: true });
   await expect(marker).toBeVisible({ timeout: 18000 });
 
@@ -88,7 +92,7 @@ test("the list stays usable when WebGL is unavailable", async ({ page }) => {
   });
   await page.goto("/discover");
   await expect(page.getByRole("region", { name: "نقشهٔ گربه‌ها" }).getByRole("alert")).toHaveText("نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید.", { timeout: 18000 });
-  await expect(page.getByRole("region", { name: "گربه‌های نمونه" }).getByRole("listitem")).toHaveCount(3);
+  await expect(page.getByRole("region", { name: "گربه‌های این محدوده" }).getByRole("listitem")).toHaveCount(3);
 });
 
 test("live map handles denied location and keeps the most recent manual area", async ({ page }) => {
@@ -119,9 +123,6 @@ test("live map handles denied location and keeps the most recent manual area", a
   });
   try {
     await page.goto("/discover");
-    await page.getByRole("button",{name:"فیلتر",exact:true}).click();
-    await page.getByRole("button", { name: "نمایش گربه‌های ثبت‌شده" }).click();
-    await page.getByRole("button",{name:"نمایش نتایج"}).click();
     await expect.poll(() => requests).toBe(1);
     const map = page.getByRole("region", { name: "نقشهٔ گربه‌ها" });
     await map.getByRole("button", { name: "نمایش محدودهٔ تقریبی من" }).click({ timeout: 18000 });
@@ -147,15 +148,9 @@ test("live map handles denied location and keeps the most recent manual area", a
     const searchArea = map.getByRole("button", { name: "جست‌وجو در این محدوده" });
     await expect(searchArea).toHaveCount(0);
     await expect.poll(() => requests, { timeout: 12000 }).toBe(4);
-    await page.getByRole("button",{name:"فیلتر",exact:true}).click();
-    await page.getByRole("button", { name: "فقط فهرست", exact: true }).click();
-    await page.getByRole("button",{name:"نمایش نتایج"}).click();
     await expect(results.getByRole("button", { name: /محدودهٔ گروه/ })).toBeVisible();
     await expect(results.getByRole("button", { name: /پاسخ قدیمی/ })).toHaveCount(0);
     await expect(page.getByText(/۴ گربه در نقاط گروه‌بندی‌شده/)).toBeVisible();
-    await page.getByRole("button",{name:"فیلتر",exact:true}).click();
-    await page.getByRole("button", { name: "نقشه و فهرست", exact: true }).click();
-    await page.getByRole("button",{name:"نمایش نتایج"}).click();
     await expect(map.getByRole("button", { name: "نمایش محدودهٔ تقریبی من" })).toBeVisible({ timeout: 18000 });
     await expect.poll(() => requests).toBe(4);
     expect(Number(zoomLevels[3])).toBe(Number(zoomLevels[2]) - 1);
@@ -208,7 +203,7 @@ test("Persian map search opens a neighbourhood and then a local street at maximu
   const search = page.getByRole("searchbox", { name: "جست‌وجوی مکان در تهران" });
   await expect(search).toBeEnabled({ timeout: 20000 });
   await search.fill("ناموجودآزمایشی");
-  await expect(page.getByText(/مکانی پیدا نشد/)).toBeVisible();
+  await expect(page.getByText(/گربه یا مکانی پیدا نشد/)).toBeVisible();
   await search.fill("یوسف‌آباد");
   await search.press("Enter");
   await expect(page.locator("[data-focus]")).toHaveText("یوسف آباد");
@@ -273,9 +268,9 @@ test("weather dismissal and sidebar pagination",async({page})=>{
   await weather.click();
   await expect(city).toBeHidden();
   await weather.click();
-  await page.getByRole("heading",{name:"گربه‌های نمونه"}).click();
+  await page.getByRole("heading",{name:"گربه‌های این محدوده"}).click();
   await expect(city).toBeHidden();
   const nav=page.getByRole("navigation",{name:"صفحه‌های گربه‌ها"});
   await nav.getByRole("button").last().click();
-  await expect(page.getByRole("region",{name:"گربه‌های نمونه"}).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("region",{name:"گربه‌های این محدوده"}).getByRole("listitem")).toHaveCount(2);
 });

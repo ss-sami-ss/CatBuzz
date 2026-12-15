@@ -25,6 +25,14 @@ async function run(){
    await page.getByRole("button",{name:"فیلتر",exact:true}).click();
    await expect(page.getByRole("dialog",{name:"فیلتر نقشه"})).toBeVisible();
    await page.getByRole("button",{name:"نمایش نتایج"}).click();
+   if(process.argv.includes("--cat-search")){
+     await expect(page.locator('[aria-labelledby="care-people"]')).toContainText("دائمی");
+     const box=page.getByRole("searchbox",{name:"جست‌وجوی مکان در تهران"});
+     await box.fill("نارنج نمونه 16");
+     await page.getByRole("search").getByRole("button",{name:/نارنج نمونه 16/}).first().click();
+     await expect(page.getByRole("dialog",{name:"اطلاعات نشان"})).toContainText("نارنج نمونه 16");
+     await page.getByLabel("بستن اطلاعات نشان").click();
+   }
    const slides=page.locator("[aria-roledescription]");
    await expect(slides.locator("[aria-current]")).toHaveCount(1);
    await expect(slides.getByLabel(/توقف اسلایدها|پخش اسلایدها/)).toHaveCount(0);
