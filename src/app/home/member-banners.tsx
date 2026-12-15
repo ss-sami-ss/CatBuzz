@@ -40,9 +40,8 @@ function CatArt(){
 }
 
 type SlideState={index:number;playing:boolean};
-function slide(state:SlideState, action:"pause"|"toggle"|"next"|"previous"|number):SlideState{
+function slide(state:SlideState, action:"pause"|"next"|"previous"|number):SlideState{
   if(action==="pause")return {...state,playing:false};
-  if(action==="toggle")return {...state,playing:!state.playing};
   const index=typeof action==="number"?action:(state.index+(action==="next"?1:-1)+tips.length)%tips.length;
   return {...state,index};
 }
@@ -68,10 +67,9 @@ export function CareSlides(){
       <div key={index} className={s.slide} aria-live={playing?"off":"polite"}><h2>{title}</h2><p>{body}</p></div>
     </div>
     <div className={s.dots}>
-      <button aria-label="نکتهٔ قبلی" onClick={()=>dispatch("previous")}>›</button>
+      <button aria-label="نکتهٔ قبلی" onClick={()=>dispatch("previous")}>‹</button>
       {tips.map(([name],i)=><button key={name} aria-label={"نکتهٔ "+(i+1).toLocaleString("fa-IR")+"، "+name} aria-current={i===index?"true":undefined} onClick={()=>dispatch(i)}><span/></button>)}
-      <button aria-label="نکتهٔ بعدی" onClick={()=>dispatch("next")}>‹</button>
-      <button aria-label={playing?"توقف اسلایدها":"پخش اسلایدها"} onClick={()=>dispatch("toggle")}>{playing?"Ⅱ":"▶"}</button>
+      <button aria-label="نکتهٔ بعدی" onClick={()=>dispatch("next")}>›</button>
     </div>
   </section>;
 }

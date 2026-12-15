@@ -24,7 +24,9 @@ async function run(){
    await expect(page.getByRole("region",{name:"آمادهٔ سرپرستی"})).toBeVisible();
    const slides=page.locator("[aria-roledescription]");
    await expect(slides.locator("[aria-current]")).toHaveCount(1);
-   await slides.getByLabel("توقف اسلایدها").click();
+   await expect(slides.getByLabel(/توقف اسلایدها|پخش اسلایدها/)).toHaveCount(0);
+   await expect(slides.getByLabel("نکتهٔ قبلی")).toHaveText("‹");
+   await expect(slides.getByLabel("نکتهٔ بعدی")).toHaveText("›");
    await slides.getByLabel(/نکتهٔ ۸،/).click();
    await slides.getByLabel("نکتهٔ بعدی").click();
    await expect(slides.getByRole("heading")).toHaveText("یک کاسه آب تازه");
@@ -33,6 +35,36 @@ async function run(){
    await page.getByRole("button",{name:/درخواست امداد/}).click();
    await expect(page.getByRole("dialog").getByText("پیگیری گزارش‌های من")).toHaveAttribute("href","/missions/reports");
    await page.keyboard.press("Escape");
+   if(process.argv.includes("--sample-cluster")){
+     const search=page.getByRole("searchbox",{name:"جست‌وجوی مکان در تهران"});
+     await search.fill("برادران مظفر شمالی");
+     await search.press("Enter");
+     await expect(page.locator('canvas[data-zoom="17"]')).toHaveCount(1,{timeout:30000});
+     const pair=page.locator('[data-point="group"][data-lng="51.405"][data-lat="35.705"]');
+     await expect(pair).toHaveText("۲",{timeout:20000});
+     if(width<500){
+       const canvas=page.locator(".maplibregl-canvas");
+       await canvas.scrollIntoViewIfNeeded();
+       const box=(await canvas.boundingBox())!;
+       const pin=(await pair.boundingBox())!;
+       const x=box.x+box.width/2, y=box.y+box.height/2;
+       console.log({box,pin});
+       await page.mouse.move(x,y);
+       await page.mouse.down();
+       await page.mouse.move(x+(x-pin.x-pin.width/2)*0.8,y+(y-pin.y-pin.height/2)*0.8,{steps:12});
+       await page.waitForTimeout(300);
+       await page.mouse.up();
+     }
+     await pair.click();
+     const popup=page.getByRole("dialog",{name:"اطلاعات نشان"});
+     await expect(popup).toContainText("دادهٔ آزمایشی");
+     const links=popup.locator('a[href^="/cats/"]');
+     await expect(links).toHaveCount(2);
+     const ids=await links.evaluateAll(nodes=>nodes.map(n=>n.getAttribute("href")));
+     expect(new Set(ids).size).toBe(2);
+     console.log(width,"two distinct cat profiles at zoom 17");
+     await page.keyboard.press("Escape");
+   }
    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
    console.log(width,"member-home");
    continue;

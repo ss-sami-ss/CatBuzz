@@ -27,7 +27,10 @@ export const PublicMapCat = z
   .meta({ id: "PublicMapCat" });
 
 export const PublicMapCluster = z
-  .object({ kind: z.literal("cluster"), cellId: z.string(), center: LngLat, count: z.int().positive() })
+  .object({
+    kind: z.literal("cluster"), cellId: z.string(), center: LngLat, count: z.int().positive(),
+    sampleMembers: z.array(PublicMapCat.pick({id:true,name:true,needs:true})).optional(),
+  })
   .meta({ id: "PublicMapCluster" });
 
 export const PublicMapItem = z.discriminatedUnion("kind", [PublicMapCat, PublicMapCluster]).meta({ id: "PublicMapItem" });

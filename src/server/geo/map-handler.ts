@@ -16,12 +16,17 @@ type MapRow = {
   name: string | null;
   needs: z.output<typeof CatNeed>[] | null;
   last_seen_day: string | null;
+  sample_members?: {id:string;name:string|null;needs:z.output<typeof CatNeed>[]}[] | null;
 };
 
 async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.output<typeof PublicMapItem>[]> {
   const { minLng, minLat, maxLng, maxLat } = bbox;
   const clusterSize = zoom < 10 ? 0.1 : 0.05;
   const details = zoom >= 13;
+  // Only the local seed may expand a shared public cell. Never expose
+  // mixed groups or derive separate pins from private observations.
+  const preview = details && process.env.NODE_ENV === "development" &&
+    ["localhost","127.0.0.1","[::1]"].includes(new URL(process.env.DATABASE_URL!).hostname);
   const needsFilter = needs?.length
     ? sql`and cat.needs && array[${sql.join(needs.map((need) => sql`${need}`), sql`, `)}]::cat_need[]`
     : sql``;
@@ -55,6 +60,11 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
     ), grouped as (
       select ${details ? sql`candidate.cell_id` : sql`'g' || candidate.cluster_size || ':' || candidate.cluster_x || ':' || candidate.cluster_y`} as cell_id,
         count(*)::integer as count
+        ${preview ? sql`, case when count(*) > 1 and bool_and(coalesce(
+          cat.created_by in (select id from users where username in ('sample_volunteer_1','sample_volunteer_2'))
+          and cat.public_area_label like 'محلهٔ نمونهٔ %', false))
+          then jsonb_agg(jsonb_build_object('id',cat.id,'name',cat.current_name,'needs',cat.needs)
+                         order by cat.id) end as sample_members` : sql``}
         ${details ? sql`, min(cat.id::text)::uuid as cat_id` : sql``}
       from candidates candidate
       join cats cat on cat.public_cell_id = candidate.cell_id
@@ -65,6 +75,7 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
       limit ${MAP_ITEM_LIMIT}
     )
     select grouped.cell_id, grouped.count
+      ${preview ? sql`, grouped.sample_members` : sql``}
       ${details ? sql`, cat.id, cat.current_name as name, to_json(cat.needs) as needs,
         to_char(cat.last_seen_at at time zone 'UTC', 'YYYY-MM-DD') as last_seen_day` : sql``}
     from grouped ${details ? sql`left join cats cat on cat.id = grouped.cat_id and grouped.count = 1` : sql``}
@@ -79,7 +90,10 @@ async function readPublicMap(db: Db, { bbox, zoom, needs }: Query): Promise<z.ou
   return rows.map((row) => {
     const [lng, lat] = publicCellCenter(row.cell_id);
     const center: [number, number] = [Number(lng.toFixed(8)), Number(lat.toFixed(8))];
-    if (!row.id || !row.last_seen_day) return { kind: "cluster", cellId: row.cell_id, center, count: row.count };
+    if (!row.id || !row.last_seen_day) return {
+      kind: "cluster", cellId: row.cell_id, center, count: row.count,
+      ...(row.sample_members?.length === row.count ? {sampleMembers:row.sample_members} : {}),
+    };
     return {
       kind: "cat",
       id: row.id,

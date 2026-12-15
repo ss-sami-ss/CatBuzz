@@ -450,6 +450,9 @@
 .clinicIcon { width: 60px; height: 64px; flex-shrink: 0; background: url(/clinic-pin.svg) center/contain no-repeat; }
 .pinInfo strong { font-size: 1.1rem; }
 .pinInfo small { color: #81500a; }
+.groupCat { display:grid; gap:.12rem; width:100%; background:#e1f3e9; color:#16483c; text-align:right; padding:.55rem .75rem; border-radius:.85rem; text-decoration:none; font-weight:700; }
+.groupCat:hover,.groupCat:focus-visible { background:#c8ecdc; }
+.groupCat span:last-child { font-size:.75rem; font-weight:500; }
 .pinInfo p { margin: 0; }
 @media (prefers-reduced-motion: no-preference) {
   .pinInfo { animation: showPin .16s ease-out; }

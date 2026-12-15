@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import type { Map as LibreMap, Marker as LibreMarker } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { MapClinic } from "@/shared/contracts/clinics";
@@ -45,7 +46,7 @@ export function CatMap({ compact = false, tehran = false, vets, live = false, ca
   const container = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<{ map: LibreMap; Marker: typeof LibreMarker } | null>(null);
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
-  const [detail, setDetail] = useState<{ kind: "cat" | "vet"; id: string } | null>(null);
+  const [detail, setDetail] = useState<{ kind: "cat" | "vet" | "group"; id: string } | null>(null);
   const [near, setNear] = useState<[number, number]>();
   const chooseVet = useCallback((id: string) => setDetail(id ? { kind: "vet", id } : null), []);
   const [error, setError] = useState(false);
@@ -164,15 +165,21 @@ export function CatMap({ compact = false, tehran = false, vets, live = false, ca
 
   useEffect(() => {
     if (!engine || error) return;
-    const groupMarkers = clusters.map(({ center, count }) => {
+    const groupMarkers = clusters.map(({ center, count, cellId, sampleMembers }) => {
       const marker = document.createElement("button");
       marker.type = "button";
       if (tehran) Object.assign(marker.dataset, { point: "group", lng: center[0], lat: center[1] });
       marker.className = styles.marker + " " + styles.cluster;
       marker.textContent = count.toLocaleString("fa-IR");
       marker.setAttribute("aria-label", `بررسی محدودهٔ گروه ${marker.textContent} گربه`);
-      marker.addEventListener("click", () => {
+      marker.title = sampleMembers ? "مشاهدهٔ گربه‌های نمونهٔ این محدوده" : "بررسی گربه‌های این محدوده";
+      marker.addEventListener("click", event => {
+        event.stopPropagation();
         const { map } = engine;
+        if (tehran && (sampleMembers?.length || map.getZoom() >= map.getMaxZoom())) {
+          setDetail({kind:"group",id:cellId});
+          return;
+        }
         const zoom = Math.min(map.getMaxZoom(), Math.max(13, Math.floor(map.getZoom()) + 2));
         map.jumpTo({ center, zoom });
         map.getCanvas().focus();
@@ -214,6 +221,7 @@ export function CatMap({ compact = false, tehran = false, vets, live = false, ca
   }, [engine, tehran, live, applyBounds, compact]);
 
   const cat = detail?.kind === "cat" ? cats.find(v => v.id === detail.id) : undefined;
+  const group = detail?.kind === "group" ? clusters.find(v => v.cellId === detail.id) : undefined;
   const vet = detail?.kind === "vet" ? vets?.find(v => v.id === detail.id) : undefined;
 
   function searchArea() {
@@ -256,10 +264,21 @@ export function CatMap({ compact = false, tehran = false, vets, live = false, ca
         <>
           {tehran && slot && <TehranLayer compact={compact} {...engine} slot={slot} vets={vets ?? null}
             selected={vet?.id ?? ""} select={chooseVet} />}
-          {tehran && (cat || vet) && <aside role="dialog" aria-label="اطلاعات نشان" className={styles.pinInfo}>
+          {tehran && (cat || vet || group) && <aside role="dialog" aria-label="اطلاعات نشان" className={styles.pinInfo}>
             <button type="button" aria-label="بستن اطلاعات نشان" onClick={() => setDetail(null)}>
               <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20"><path d="M4 4L16 16M4 16L16 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
             </button>
+            {group ? <>
+              <strong>{group.count.toLocaleString("fa-IR")} گربه در این محدوده</strong>
+              {group.sampleMembers ? <>
+                <small>دادهٔ آزمایشی · موقعیت تقریبی مشترک</small>
+                {group.sampleMembers.map(member=><Link key={member.id} className={styles.groupCat} href={"/cats/"+member.id}>
+                  <span>{member.name || "گربهٔ بی‌نام"}</span>
+                  <small>{member.needs.map(need=>needLabels[need]).join("، ") || "نیازی ثبت نشده"}</small>
+                  <span>مشاهدهٔ پرونده ←</span>
+                </Link>)}
+              </> : <p>این گربه‌ها موقعیت عمومی مشترکی دارند. محل دقیق آن‌ها نمایش داده نمی‌شود.</p>}
+            </> : <>
             {cat ? <span aria-hidden="true" className={styles.face} style={{ backgroundColor: colors[cats.indexOf(cat)] }} />
               : <span className={styles.clinicIcon} aria-hidden="true" />}
             <strong>{vet?.name ?? cat?.name ?? "گربهٔ بی‌نام"}</strong>
@@ -267,6 +286,7 @@ export function CatMap({ compact = false, tehran = false, vets, live = false, ca
             {vet ? <><p>نشانی‌ — {vet.address || "ثبت نشده"}</p>
               <p>خدمات — {vet.services.map(serviceName).join("، ") || "ثبت نشده"}</p></>
               : <p>نیازها — {cat?.needs.map(need => needLabels[need]).join("، ") || "ثبت نشده"}</p>}
+            </>}
           </aside>}
           {!tehran && !providerStyle && <span className={styles.mapLabel}>نقشهٔ شماتیک نمونه</span>}
           {!tehran && (moved || alwaysShowSearch) && <button type="button" className={styles.searchArea} onClick={searchArea}>جست‌وجو در این محدوده</button>}
