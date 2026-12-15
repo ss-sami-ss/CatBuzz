@@ -49,9 +49,14 @@
 .person footer {margin-top:auto;display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
 .person a{color:var(--ink)}
 
-.lostHead {display:grid;justify-items:end;text-align:left}
-.lostHead h1 {margin:0;font-size:clamp(1.35rem,3vw,2.2rem)}
+.lostHead {display:grid;direction:rtl;justify-items:start;text-align:right}
+.lostHead h1 {text-align:right;margin:0;font-size:clamp(1.35rem,3vw,2.2rem)}
 .person footer button,.cards button {font:inherit;font-weight:650;background:#ffffffcb;color:var(--ink,#164c41);border:1px solid #87ab9a70;border-radius:.8rem;min-height:44px;cursor:pointer;padding:.4rem .75rem}
 .person footer button:hover,.cards button:hover{background:#def1e5}
 .services{display:grid;gap:.75rem;line-height:1.8;overflow-wrap:anywhere}
 .services p{margin:0}
+
+.sampleArt {display:grid;place-items:center;position:relative;padding:1.75rem 0 .6rem;border-radius:1rem}
+.sampleArt small {position:absolute;top:.4rem;right:.5rem;padding:.1rem .6rem;background:#ffffffc9;color:#234a40;border-radius:1rem;font-size:.75rem}
+.statusBadge {display:inline-block;border-radius:1rem;font-size:.82rem;background:#ffe6df;color:#913628;padding:.1rem .65rem;margin-left:.3rem}
+.statusBadge[data-found=true] {background:#dff3eb;color:#155a45}

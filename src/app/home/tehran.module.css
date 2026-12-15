@@ -99,7 +99,7 @@
 .placeSearch button[type="submit"] { background: #174c41; color: white; }
 .placeSearch button:disabled { opacity: .65; cursor: default; }
 .placeSearch :is(ul, small, .clearPlace) { grid-column: 1/-1; }
-.placeSearch ul { list-style: none; padding: 0; margin: 0; max-height: 13rem; overflow-y: auto; }
+.placeSearch ul { scrollbar-width:none; list-style: none; padding: 0; margin: 0; max-height: 13rem; overflow-y: auto; }
 .placeSearch li button { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .25rem; text-align: start; }
 .placeSearch li button:is(:hover, :focus-visible) { background: #deefe4; }
 .placeSearch small { color: #445f55; }
@@ -125,3 +125,5 @@
 .credits a{color:inherit}
 
 .toolbar[data-compact-toolbar] .currentWeather > [data-condition] {transform:scale(.75);margin:-4px}
+
+.placeSearch ul::-webkit-scrollbar {display:none}

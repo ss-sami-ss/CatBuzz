@@ -31,3 +31,13 @@ h3,
 p {
   overflow-wrap: anywhere;
 }
+
+/* Keep keyboard, touch and wheel scrolling available throughout popup content. */
+:where(dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]),
+:where(dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]) :where(*) {
+  scrollbar-width: none;
+}
+:where(dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover])::-webkit-scrollbar,
+:where(dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]) *::-webkit-scrollbar {
+  display: none;
+}

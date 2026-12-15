@@ -114,9 +114,19 @@ async function run(){
    await expect(page).toHaveURL(/caregivers$/);
    await page.keyboard.press("Escape");
    await page.goto("/lost");
-   await page.getByRole("button",{name:"اعلام گربه گمشده"}).click();
+   const report=page.getByRole("button",{name:"اعلام گربه گمشده"});
+   const title=await page.getByRole("heading",{name:"گربه‌های گمشده و پیداشده",exact:true}).boundingBox();
+   const action=await report.boundingBox();
+   expect(Math.abs(title!.x+title!.width-action!.x-action!.width)).toBeLessThan(2);
+   await expect(page.getByRole("region",{name:"آگهی‌های نمونه"}).getByRole("article")).toHaveCount(4);
+   await report.click();
    await expect(page.getByLabel("نوع گزارش")).toBeVisible({timeout:14000});
    await expect(page).toHaveURL(/lost$/);
+   const modal=page.getByRole("dialog").last();
+   expect(await modal.evaluate(el=>[el,...el.querySelectorAll("*")].every(n=>
+     n.scrollHeight<=n.clientHeight || getComputedStyle(n).scrollbarWidth==="none"))).toBe(true);
+   await modal.locator("form button").last().scrollIntoViewIfNeeded();
+   await expect(modal.locator("form button").last()).toBeInViewport();
    console.log(width,"contact");
    continue;
  }
