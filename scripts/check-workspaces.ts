@@ -117,6 +117,12 @@ async function run(){
    await close();
    if(width===360)await page.getByRole("button",{name:"منوی امکانات"}).click();
    await page.getByRole("button",{name:"منوی من",exact:true}).click();
+   const careMenu=page.getByRole("button",{name:"سرپرستی",exact:true});
+   await expect(careMenu).toHaveAttribute("aria-expanded","false");
+   await expect(page.getByRole("button",{name:"ثبت و مدیریت گزارش"})).toHaveCount(0);
+   await careMenu.click();
+   await expect(page.getByRole("link",{name:"سرپرستی گربه",exact:true}).first()).toBeVisible();
+   await expect(page.getByRole("button",{name:"گربه نیازمند سرپرست",exact:true}).first()).toBeVisible();
    await page.getByRole("button",{name:"اعلام سرپرستی",exact:true}).click();
    await expect(dialog.getByLabel("نوع نگهداری")).toBeVisible({timeout:15000});
    await close();

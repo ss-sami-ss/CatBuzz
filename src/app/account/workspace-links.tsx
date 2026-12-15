@@ -45,11 +45,16 @@ export function WorkspaceLinks({ available, preview, className, onNavigate }: Wo
       <button type="button" aria-pressed={custom} onClick={()=>choose("custom")}>منوی من</button>
     </div>
     {custom ? <>
-      <Link href="/caregivers" aria-current={root==="caregivers"?"page":undefined} onClick={close}>سرپرستی گربه</Link>
-      <FormButton form="care" className={styles.group} beforeOpen={close}>اعلام سرپرستی</FormButton>
-      <FormButton form="listing" className={styles.group} beforeOpen={close}>گربه نیازمند سرپرست</FormButton>
+      <button type="button" className={styles.group} data-active={root==="caregivers"}
+        aria-expanded={open==="care"} onClick={()=>setOpen(open==="care"?"":"care")}>
+        سرپرستی<span aria-hidden="true">⌄</span>
+      </button>
+      {open==="care" && <div className={styles.sub}>
+        <Link href="/caregivers" aria-current={root==="caregivers"?"page":undefined} onClick={close}>سرپرستی گربه</Link>
+        <FormButton form="care" className={styles.group} beforeOpen={close}>اعلام سرپرستی</FormButton>
+        <FormButton form="listing" className={styles.group} beforeOpen={close}>گربه نیازمند سرپرست</FormButton>
+      </div>}
       <Link href="/lost" aria-current={root==="lost"?"page":undefined} onClick={close}>گربه‌های گمشده</Link>
-      <FormButton form="lost" className={styles.group} beforeOpen={close}>ثبت و مدیریت گزارش</FormButton>
     </> : current ? <>
       {spaces[current].slice(1).map((label,i)=><Link key={label} href={"/workspace/"+segment+"/"+i}
         aria-current={Number(tab??0)===i?"page":undefined} onClick={close}>{label}</Link>)}
