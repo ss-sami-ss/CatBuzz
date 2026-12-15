@@ -25,7 +25,8 @@ function readViewport(map: LibreMap): Bounds {
   return [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
 }
 
-export function CatMap({ compact = false, tehran = false, vets, live = false, cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, alwaysShowSearch = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+export function CatMap({ filterButton, compact = false, tehran = false, vets, live = false, cats, clusters = emptyClusters, selectedId, select, applyBounds, restoreCamera, saveCamera, allowLocation = false, alwaysShowSearch = false, initialBounds = sampleBounds, label = "نقشهٔ گربه‌ها", fallback = "نقشه در دسترس نیست. گربه‌ها را در فهرست ببینید." }: {
+  filterButton?: React.ReactNode;
   compact?: boolean;
   tehran?: boolean;
   live?: boolean;
@@ -255,6 +256,7 @@ export function CatMap({ compact = false, tehran = false, vets, live = false, ca
     <section aria-label={label} className={styles.mapPanel} data-tehran={tehran || undefined}>
       {tehran && <div ref={setSlot} />}
       <div className={styles.mapStage} onKeyDown={event => { if (event.key === "Escape") setDetail(null); }}>
+      {filterButton}
       <div ref={container} className={styles.map} hidden={error} />
       {error ? (
         <p className={styles.mapNotice} role="alert">{fallback}</p>

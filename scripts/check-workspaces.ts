@@ -22,6 +22,9 @@ async function run(){
    await expect(page.locator("canvas[data-buildings]")).toBeVisible({timeout:45000});
    await expect(page.getByRole("region",{name:"گربه‌های نیازمند نگهداری"})).toBeVisible();
    await expect(page.getByRole("region",{name:"آمادهٔ سرپرستی"})).toBeVisible();
+   await page.getByRole("button",{name:"فیلتر",exact:true}).click();
+   await expect(page.getByRole("dialog",{name:"فیلتر نقشه"})).toBeVisible();
+   await page.getByRole("button",{name:"نمایش نتایج"}).click();
    const slides=page.locator("[aria-roledescription]");
    await expect(slides.locator("[aria-current]")).toHaveCount(1);
    await expect(slides.getByLabel(/توقف اسلایدها|پخش اسلایدها/)).toHaveCount(0);

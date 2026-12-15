@@ -404,3 +404,8 @@
 .header .weather summary bdi{font-size:.74rem}
 .header .weatherIcon{transform:scale(.74);margin-inline:-5px}
 }
+
+.weather:not([open]) .weatherPanel { display:none }
+.weatherPanel input { border:1px solid #81ac9e; border-radius:.8rem; padding:.5rem .75rem; background:white; color:#153e34; min-width:0 }
+.weatherPanel form, .weatherPanel label {min-width:0}
+.weatherPanel button:disabled {opacity:.65}

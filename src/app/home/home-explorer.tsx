@@ -13,13 +13,18 @@ import styles from "./home.module.css";
 const filters = Object.entries(needLabels) as [Need, string][];
 const dateFormat = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "Asia/Tehran" });
 
-function CatList({ cats, selectedId, select, live, groupedCount }: {
+function CatList({ paged, cats, selectedId, select, live, groupedCount }: {
+  paged: boolean;
   cats: SampleCat[];
   selectedId: string | null;
   select: (id: string) => void;
   live: boolean;
   groupedCount: number;
 }) {
+  const [page,setPage]=useState(0);
+  const pages=paged?Math.ceil(cats.length/3):1;
+  const index=Math.min(page,pages-1);
+  const visible=paged?cats.slice(index*3,index*3+3):cats;
   return (
     <section className={styles.listPanel} aria-labelledby="cat-results">
       <div className={styles.listHeader}>
@@ -29,8 +34,14 @@ function CatList({ cats, selectedId, select, live, groupedCount }: {
       {cats.length === 0 ? <p className={styles.empty}>{groupedCount > 0
         ? "برای بررسی دقیق‌تر، یک گروه را روی نقشه انتخاب کنید."
         : "موردی پیدا نشد. جست‌وجو یا فیلتر را تغییر دهید."}</p> : (
+        <div className={styles.pager}>
+          {pages>1 && <nav aria-label="صفحه‌های گربه‌ها">
+            {Array.from({length:pages},(_,i)=><button key={i} type="button"
+              aria-label={"صفحهٔ "+(i+1).toLocaleString("fa-IR")} aria-current={index===i?"page":undefined}
+              onClick={()=>setPage(i)}/>)}
+          </nav>}
         <ul className={styles.list}>
-          {cats.map((cat) => (
+          {visible.map((cat) => (
             <li key={cat.id}>
               <button className={styles.card} aria-pressed={cat.id === selectedId} type="button" onClick={() => select(cat.id)}>
                 <span className={styles.cardTop}>
@@ -44,7 +55,7 @@ function CatList({ cats, selectedId, select, live, groupedCount }: {
               </button>
             </li>
           ))}
-        </ul>
+        </ul></div>
       )}
     </section>
   );
@@ -79,22 +90,16 @@ export function HomeExplorer({ vets, compact = false }: { vets: MapClinic[] | nu
   const select = useCallback((id: string) => dispatch({ type: "select", id }), []);
   const applyBounds = useCallback((value: Bounds, zoom: number) => dispatch({ type: "area", value, zoom }), []);
 
-  if (compact) return <>
-    <CatMap tehran compact vets={vets} cats={cats} clusters={clusters} selectedId={selectedId} select={select}
-      applyBounds={applyBounds} allowLocation live={live} />
-    <div className={styles.mapNote}>
-      <span role="status">{!live ? "گربه‌های نمونهٔ آزمایشی" : !current ? "در حال دریافت نشان‌ها…" :
-        current.items === null ? "دریافت نشان‌ها ممکن نشد." : !current.items.length ? "در این محدوده گربه‌ای ثبت نشده است." : "موقعیت تقریبی گربه‌های ثبت‌شده"}</span>
-      {live && current?.items === null && <button onClick={()=>retryMap(n=>n+1)}>تلاش دوباره</button>}
-      {process.env.NODE_ENV==="development" && <button onClick={()=>setLive(v=>!v)}>{live?"دیدن نمونه‌ها":"بازگشت به داده‌های واقعی"}</button>}
-    </div>
-  </>;
-  return (
-    <>
-      <div className={styles.intro} id="discover">
-        <h2>گربه‌های محله</h2>
-        {!live && <p>این صفحه با داده و موقعیت‌های آزمایشی نمایش داده می‌شود.</p>}
-      </div>
+  const dialog=useRef<HTMLDialogElement>(null);
+  const trigger=<button type="button" className={styles.filterTrigger} data-floating={view==="map"}
+    aria-haspopup="dialog" data-active={!!query||!!need} onClick={()=>dialog.current?.showModal()}>
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>
+    </svg>فیلتر</button>;
+  const popup=<dialog ref={dialog} className={styles.filterDialog} aria-label="فیلتر نقشه"
+    onClick={event=>{if(event.target===event.currentTarget)dialog.current?.close();}}>
+    <div>
+      <header><strong>فیلتر نقشه</strong><button type="button" aria-label="بستن فیلتر" onClick={()=>dialog.current?.close()}>×</button></header>
       <div className={styles.controls}>
         <Button variant="secondary" aria-pressed={live} onClick={() => {
           retryMap((value) => value + 1);
@@ -116,19 +121,42 @@ export function HomeExplorer({ vets, compact = false }: { vets: MapClinic[] | nu
           ))}
           {bounds && <Button variant="ghost" onClick={() => dispatch({ type: "area", value: null })}>پاک کردن محدوده</Button>}
         </div>
-        <div className={styles.viewSwitch} role="group" aria-label="نمای نمایش">
+        {!compact && <div className={styles.viewSwitch} role="group" aria-label="نمای نمایش">
           <Button variant={view === "map" ? "primary" : "secondary"} aria-pressed={view === "map"} onClick={() => dispatch({ type: "view", value: "map" })}>نقشه و فهرست</Button>
           <Button variant={view === "list" ? "primary" : "secondary"} aria-pressed={view === "list"} onClick={() => dispatch({ type: "view", value: "list" })}>فقط فهرست</Button>
-        </div>
+        </div>}
       </div>
+      <Button onClick={()=>dialog.current?.close()}>نمایش نتایج</Button>
+    </div>
+  </dialog>;
+
+  if (compact) return <>
+    {popup}
+    <CatMap filterButton={trigger} tehran compact vets={vets} cats={cats} clusters={clusters} selectedId={selectedId} select={select}
+      applyBounds={applyBounds} allowLocation live={live} />
+    <div className={styles.mapNote}>
+      <span role="status">{!live ? "گربه‌های نمونهٔ آزمایشی" : !current ? "در حال دریافت نشان‌ها…" :
+        current.items === null ? "دریافت نشان‌ها ممکن نشد." : !current.items.length ? "در این محدوده گربه‌ای ثبت نشده است." : "موقعیت تقریبی گربه‌های ثبت‌شده"}</span>
+      {live && current?.items === null && <button onClick={()=>retryMap(n=>n+1)}>تلاش دوباره</button>}
+
+    </div>
+  </>;
+  return (
+    <>
+      <div className={styles.intro} id="discover">
+        <h2>گربه‌های محله</h2>
+        {!live && <p>این صفحه با داده و موقعیت‌های آزمایشی نمایش داده می‌شود.</p>}
+      </div>
+      {popup}
+      {view==="list" && trigger}
       <div className={styles.results} data-view={view}>
-        {view === "map" && <CatMap tehran vets={vets} cats={cats} clusters={clusters} selectedId={selectedId} select={select} applyBounds={applyBounds} restoreCamera={restoreCamera} saveCamera={saveCamera} allowLocation live={live} />}
+        {view === "map" && <CatMap filterButton={trigger} tehran vets={vets} cats={cats} clusters={clusters} selectedId={selectedId} select={select} applyBounds={applyBounds} restoreCamera={restoreCamera} saveCamera={saveCamera} allowLocation live={live} />}
         {live && !current ? <p role="status">در حال دریافت گربه‌های ثبت‌شده…</p>
           : live && current?.items === null ? <div><p role="alert">دریافت اطلاعات نقشه انجام نشد.</p>
             <Button onClick={() => retryMap((value) => value + 1)}>تلاش دوباره</Button></div>
           : <div>
             {live && groupedCount > 0 && <p role="status">{groupedCount.toLocaleString("fa-IR")} گربه در نقاط گروه‌بندی‌شدهٔ این محدوده ثبت شده‌اند.</p>}
-            <CatList cats={cats} selectedId={selectedId} select={select} live={live} groupedCount={groupedCount} />
+            <CatList key={JSON.stringify([query,need,live,view,bounds])} paged={view==="map"} cats={cats} selectedId={selectedId} select={select} live={live} groupedCount={groupedCount} />
           </div>}
       </div>
     </>
