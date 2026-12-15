@@ -54,3 +54,8 @@
 
 .carePopup > :is(button,a,details),.carePopup summary {width:100%;min-width:0}
 .carePopup summary {gap:.5rem}
+
+@media(hover:hover){
+  .careTrigger:hover svg,.carePopup summary:hover svg {transform:translateX(-3px);color:#098264}
+  .careTrigger svg,.carePopup summary svg {transition:transform 140ms ease-out}
+}

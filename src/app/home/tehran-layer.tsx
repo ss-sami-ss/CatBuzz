@@ -1,3 +1,4 @@
+import { useSimple } from "./preferences";
 import { useEffect, useState } from "react";
 import type { Map as LibreMap, Marker as LibreMarker } from "maplibre-gl";
 import type { MapClinic } from "@/shared/contracts/clinics";
@@ -21,7 +22,12 @@ export function TehranLayer({ need,onCat,compact, map, Marker, slot, selected, s
   select: (id: string) => void; vets: MapClinic[] | null;
 }) {
   const vets = locations ?? empty;
-  const [simple, setSimple] = useState(false);
+  const lite=useSimple();
+  const [manual, setSimple] = useState(false);
+  const simple=lite||manual;
+  useEffect(()=>{
+    map.jumpTo({pitch:simple?0:47});
+  },[map,simple]);
   const [season, setSeason] = useState("");
   const [preview, setPreview] = useState("");
   const live = useTehranWeather();
@@ -70,26 +76,26 @@ export function TehranLayer({ need,onCat,compact, map, Marker, slot, selected, s
 
   useEffect(() => {
     const vet = vets.find(v => v.id === selected);
-    if (vet) map.easeTo({ center: [vet.lng, vet.lat], zoom: 14, duration: 650 });
+    if (vet) map.easeTo({ center: [vet.lng, vet.lat], zoom: 14, duration: simple?0:650 });
     for (const pin of map.getContainer().getElementsByClassName(styles.vet!)) {
       pin.setAttribute("aria-pressed", String(pin.getAttribute("data-id") === selected));
     }
-  }, [map, selected, vets]);
+  }, [map, selected, vets, simple]);
 
   return <>
     {!simple && <><TehranCinema map={map} season={surfaceSeason}/><TehranLandmarks map={map} Pin={Marker}/></>}
     {!simple && <MapWeather map={map} sky={sky} intensity={preview ? strength : weather.intensity} />}
     <TehranPlaces need={need} onCat={onCat} map={map} slot={slot} />
-    <button type="button" className={styles.toggle} aria-pressed={simple} onClick={() => {
+    {!lite&&<button type="button" className={styles.toggle} aria-pressed={simple} onClick={() => {
       setSimple(!simple);
-      map.easeTo({ pitch: simple ? 47 : 0, duration: 300 });
-    }}>{simple ? "نمای فصلی" : "نقشهٔ ساده"}</button>
+
+    }}>{simple ? "نمای فصلی" : "نقشهٔ ساده"}</button>}
     <details className={styles.credits}>
       <summary aria-label="منابع نقشه" title="منابع نقشه">ⓘ</summary>
       <span dir="ltr"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a><a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles / SRTM</a><a href="https://open-meteo.com/">Open-Meteo</a></span>
     </details>
     <div className={styles.toolbar} data-compact-toolbar={compact||undefined}>
-      <small className={styles.currentWeather} aria-live="polite">تهران {!compact&&live&&<WeatherIcon icon={live.icon}/>} · {seasons[today]} {compact&&live&&<WeatherIcon icon={live.icon}/>} · {weather.description || "در حال دریافت هوا…"}
+      <small className={styles.currentWeather} aria-live="polite">تهران · {seasons[today]} {live&&<WeatherIcon icon={live.icon}/>} · {weather.description || "در حال دریافت هوا…"}
         {weather.temperature !== undefined && <bdi dir="ltr">{weather.temperature.toLocaleString("fa-IR")}°C</bdi>}</small>
       {!compact && <>{!simple && <div className={styles.atmosphere}>
         <small>پیش‌نمایش آزمایشی فصل و بارش</small>
@@ -109,7 +115,7 @@ export function TehranLayer({ need,onCat,compact, map, Marker, slot, selected, s
       </div>}
       <button type="button" onClick={() => {
         select("");
-        map.fitBounds([[51.21, 35.61], [51.55, 35.83]], { padding: 36, duration: 700, linear: true });
+        map.fitBounds([[51.21, 35.61], [51.55, 35.83]], { padding: 36, duration: simple?0:700, linear: true });
       }}>نمای تهران</button>
       <select aria-label="دامپزشکی‌های تهران" value={selected} onChange={e => select(e.target.value)}>
         <option value="">{!locations ? "خطا در دریافت دامپزشکی‌ها" : vets.length ? vets.length.toLocaleString("fa-IR") + " دامپزشکی" : "بدون مرکز مجاز برای نمایش"}</option>

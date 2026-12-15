@@ -1,5 +1,6 @@
 "use client";
 
+import { useSimple } from "./preferences";
 import Link from "next/link";
 import { useEffect, useReducer, useState } from "react";
 import { DetailsSurface } from "@/components/motion/details-surface";
@@ -47,6 +48,7 @@ function slide(state:SlideState, action:"pause"|"next"|"previous"|number):SlideS
 }
 
 export function CareSlides(){
+  const lite=useSimple();
   const [{index,playing},dispatch]=useReducer(slide,{index:0,playing:true});
   const [hover,setHover]=useState(false);
   useEffect(()=>{
@@ -54,10 +56,10 @@ export function CareSlides(){
     if(motion.matches)dispatch("pause");
   },[]);
   useEffect(()=>{
-    if(!playing||hover)return;
+    if(lite||!playing||hover)return;
     const timer=setInterval(()=>{if(!document.hidden)dispatch("next");},9000);
     return ()=>clearInterval(timer);
-  },[playing,hover,index]);
+  },[playing,hover,index,lite]);
   const [title,body]=tips[index]!;
   return <section className={s.tips} aria-label="نکته‌های دامپزشکی" aria-roledescription="اسلایدشو"
     onMouseEnter={()=>setHover(true)} onMouseLeave={()=>setHover(false)}>

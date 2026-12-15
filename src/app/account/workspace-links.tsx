@@ -55,7 +55,7 @@ export function WorkspaceLinks({ available, preview, className, onNavigate }: Wo
         <Popover.Root key={label} open={open===label} onOpenChange={visible=>setOpen(previous=>visible?label:previous===label?"":previous)}>
           <Popover.Trigger className={styles.group+" "+styles.careTrigger}
             data-active={label==="خدمات"?root==="clinics"||root==="veterinary":root==="caregivers"}
-            openOnHover delay={160} closeDelay={180}>
+            openOnHover delay={80} closeDelay={180}>
             {label}<LeftArrow/>
           </Popover.Trigger>
           <Popover.Portal>
@@ -68,7 +68,7 @@ export function WorkspaceLinks({ available, preview, className, onNavigate }: Wo
                 </>:<>
                   <Link href="/clinics" aria-current={root==="clinics"?"page":undefined} onClick={close}>کلینیک‌ها</Link>
                   <details>
-                    <summary>درخواست ویزیت<LeftArrow/></summary>
+                    <summary>درخواست ویزیت<span onPointerEnter={e=>{if(e.pointerType==="mouse"){const menu=e.currentTarget.closest("details");if(menu)menu.open=true;}}}><LeftArrow/></span></summary>
                     <Link href="/veterinary/online" onClick={close}>ویزیت آنلاین</Link>
                     <Link href="/veterinary/in-person" onClick={close}>ویزیت حضوری</Link>
                   </details>

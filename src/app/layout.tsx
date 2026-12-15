@@ -1,3 +1,4 @@
+import {DisplaySync} from "./home/preferences";
 import type { Metadata, Viewport } from "next";
 import { AppProviders } from "@/components/layout/app-providers";
 import { SiteShell } from "./site-shell";
@@ -20,7 +21,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="fa" dir="rtl">
       <body>
-        <AppProviders><SiteShell>{children}</SiteShell></AppProviders>
+        <DisplaySync/><AppProviders><SiteShell>{children}</SiteShell></AppProviders>
       </body>
     </html>
   );

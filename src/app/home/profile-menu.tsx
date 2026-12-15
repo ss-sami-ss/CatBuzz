@@ -1,5 +1,6 @@
 "use client";
 
+import { DisplaySettings } from "./preferences";
 import { FormButton } from "./landing-surface";
 import { Popover } from "@base-ui/react/popover";
 import Link from "next/link";
@@ -17,6 +18,7 @@ import styles from "./landing.module.css";
 export function ProfileMenu({ roles, name, username, avatar }: { roles: WorkspaceRoles; name: string; username: string | null; avatar: string | null }) {
   const path = usePathname();
   const [panel,setPanel]=useState(false);
+  const [settings,setSettings]=useState(false);
   const [exit,setExit]=useState(false);
   const [picker, setPicker] = useState(false);
   const router = useRouter();
@@ -55,11 +57,13 @@ export function ProfileMenu({ roles, name, username, avatar }: { roles: Workspac
           <div className={styles.profileHeading}>{picture(44)}<Popover.Title>{name}</Popover.Title></div>
           <button type="button" onClick={()=>{setMenu(false);setEditing(true);}}>پروفایل</button>
           <button type="button" onClick={()=>{setMenu(false);setPanel(true);}}>پنل کاربری</button>
+          <button type="button" onClick={()=>{setMenu(false);setSettings(true);}}>تنظیمات برنامه</button>
           <button type="button" onClick={()=>{setMenu(false);setExit(true);setError("");}}>خروج از حساب</button>
         </Popover.Popup>
       </Popover.Positioner>
     </Popover.Portal>
   </Popover.Root>
+    <DisplaySettings open={settings} close={()=>setSettings(false)}/>
     <DetailsSurface centered open={exit} title="خروج از حساب" onOpenChange={setExit}>
       <p>از حساب <bdi>{name}</bdi> خارج می‌شوید؟</p>
       <div className={styles.roleGrid}>

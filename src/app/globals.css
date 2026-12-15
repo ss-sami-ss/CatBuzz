@@ -48,3 +48,28 @@ p {
   box-shadow:inset 0 1px 0 #fff,0 3px 9px #164b3909;backdrop-filter:blur(8px);font:inherit;
 }
 :where(body) :is(input,textarea,select):focus-visible {outline:3px solid #41af8c55;outline-offset:2px;border-color:#24785d}
+
+.display-settings {display:grid;gap:1.3rem;padding:.6rem 0;line-height:1.9}
+.display-settings fieldset {display:flex;flex-wrap:wrap;gap:.4rem;border:0;margin:0;padding:0;min-width:0}
+.display-settings legend {font-weight:750;margin-bottom:.5rem}
+.display-settings button {font:inherit;flex:1 auto;padding:.55rem .8rem;background:var(--color-surface-muted);border:1px solid var(--color-border);color:var(--color-text);border-radius:1rem;cursor:pointer;transition:background 140ms ease-out}
+.display-settings button[aria-pressed=true] {background:#12664f;color:white;border-color:#5db19a}
+.display-settings button:hover {border-color:#42ab8e}
+html[data-detail=simple] *,html[data-detail=simple] *::before,html[data-detail=simple] *::after,html[data-detail=simple] {
+  transition:none!important;animation:none!important;scroll-behavior:auto!important;
+}
+html[data-theme=dark] {
+  color-scheme:dark;
+  --color-background:#0d1c1b; --color-surface:#182d2a; --color-surface-muted:#243d39;
+  --color-text:#eefaf6; --color-muted:#b3cac3; --color-border:#436660; --color-border-strong:#759d94;
+  --color-focus:#89edc6; --color-primary-soft:#24493e;
+}
+html[data-theme=dark] body {background:var(--color-background)}
+html[data-theme=dark] :is(main,header,footer,aside,[role=dialog],[role=menu],fieldset,article,main section) {
+  background:var(--color-surface)!important;color:var(--color-text)!important;border-color:var(--color-border)!important;
+}
+html[data-theme=dark] :is(input:not([type=checkbox],[type=radio],[type=range]),select,textarea,option,main li>button,[role=dialog] button:not([aria-pressed=true]),header button,aside button,aside a) {
+  background:var(--color-surface-muted)!important;color:var(--color-text)!important;border-color:var(--color-border-strong)!important;
+}
+html[data-theme=dark] :is(main,header,aside,footer,[role=dialog]) :is(h1,h2,h3,h4,legend,label,small,summary) {color:inherit}
+html[data-theme=dark] main a:not([class]) {color:#8ee4cd}

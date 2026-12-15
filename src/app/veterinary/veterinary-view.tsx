@@ -14,9 +14,9 @@ import styles from "../cats/cats.module.css";
 
 type Summary = { id: string; subject: string; place?: "home" | "neighborhood" | null; area?: string; window?: string };
 function visitLabel(row: Summary) {
-  return row.place === "home" ? "ویزیت در منزل" : row.place ? "ویزیت در محله" : "ویزیت آنلاین";
+  return row.place ? "ویزیت حضوری" : "ویزیت آنلاین";
 }
-const progress={waiting:"در انتظار دامپزشک",offered:"در انتظار انتخاب شما",in_progress:"در حال انجام",completed:"انجام شده"};
+const progress={waiting:"باز",offered:"باز · انتخاب پزشک",in_progress:"در حال انجام",completed:"انجام شده"};
 type HistoryRow=Summary & Card & {createdAt:string;role:"requester"|"veterinarian";status:keyof typeof progress};
 type Detail = Summary & {
   patient?:PatientInfo;clinic?:string;meetingPoint: string | null; acceptedMessage?: string;
@@ -127,8 +127,24 @@ export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: 
       </form>
     {data && <>
       <section className={visits.history} aria-labelledby="my-veterinary">
-        <h2 id="my-veterinary">سابقهٔ درخواست‌های {local?"حضوری":"آنلاین"}</h2>
-        {!history.length ? <p>هنوز درخواستی ثبت نشده است.</p> : <ul>{history.map(row=><li key={row.id}>
+        <h2 id="my-veterinary">درخواست‌های من</h2>
+        {canOffer && queue.length>0 && <ul className={styles.fundingList}>{queue.map((row) => <li key={row.id}>
+          <details><summary>{row.subject} · {visitLabel(row)} <b>باز</b></summary><form className={styles.form} onSubmit={(event) => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            void mutate(async () => {
+              await api(`${endpoint}/${row.id}/offers`, write("POST", { message: value(fields, "message"), volunteer: row.place ? true : undefined }));
+              return {};
+            }, "پیشنهاد ثبت شد.");
+          }}>
+            <h3>{row.subject}</h3>
+            <strong>{visitLabel(row)}</strong>
+            {row.place && <p>{row.area} · {row.window}</p>}
+            <label>{row.place?"پیشنهاد و زمان دقیق حضور":"متن پیشنهاد"} <textarea name="message" required minLength={2} maxLength={600} /></label>
+            <Button type="submit" disabled={state.busy}>{row.place?"برای ویزیت حضوری داوطلب می‌شوم":"ارسال پیشنهاد"}</Button>
+          </form></details>
+        </li>)}</ul>}
+        {!history.length && !queue.length ? <p>هنوز درخواستی ثبت نشده است.</p> : <ul>{history.map(row=><li key={row.id}>
           <button disabled={state.busy} aria-expanded={selected===row.id}
             onClick={()=>dispatch({type:"choose",id:selected===row.id?null:row.id})}>
             <span><strong>{row.patient?.name && row.patient.name+" · "}{row.subject}</strong>
@@ -170,25 +186,7 @@ export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: 
         </> : detail.role === "veterinarian" ? <Composer key={detail.id} name={detail.patient?.name||detail.subject} clinic={detail.clinic} busy={state.busy}
           save={draft=>void mutate(()=>api(`${endpoint}/${detail.id}/result`,write("POST",{...draft,version:detail.version})),"نتیجه ثبت شد.")}/> : detail.acceptedVeterinarianId && <p>در انتظار نتیجهٔ دامپزشک</p>}
       </section>}
-      {canOffer && <section aria-labelledby="veterinary-queue">
-        <h2 id="veterinary-queue">صف درخواست‌های باز</h2>
-        {!queue.length ? <p>درخواست بازی وجود ندارد.</p> : <ul className={styles.fundingList}>{queue.map((row) => <li key={row.id}>
-          <form className={styles.form} onSubmit={(event) => {
-            event.preventDefault();
-            const fields = new FormData(event.currentTarget);
-            void mutate(async () => {
-              await api(`${endpoint}/${row.id}/offers`, write("POST", { message: value(fields, "message"), volunteer: row.place ? true : undefined }));
-              return {};
-            }, "پیشنهاد ثبت شد.");
-          }}>
-            <h3>{row.subject}</h3>
-            <strong>{visitLabel(row)}</strong>
-            {row.place && <p>{row.area} · {row.window}</p>}
-            <label>{row.place?"پیشنهاد و زمان دقیق حضور":"متن پیشنهاد"} <textarea name="message" required minLength={2} maxLength={600} /></label>
-            <Button type="submit" disabled={state.busy}>{row.place?"برای ویزیت حضوری داوطلب می‌شوم":"ارسال پیشنهاد"}</Button>
-          </form>
-        </li>)}</ul>}
-      </section>}
+
     </>}
   </>;
 }

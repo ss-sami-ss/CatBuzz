@@ -170,7 +170,8 @@ async function run(){
    const arrow=(await serviceMenu.locator("svg").boundingBox())!;
    expect(arrow.x-anchor.x).toBeLessThan(22);
    await expect(submenu.getByRole("link",{name:"کلینیک‌ها"})).toHaveAttribute("href","/clinics");
-   await submenu.getByText("درخواست ویزیت",{exact:true}).click();
+   await submenu.locator("summary svg").hover();
+   await expect(submenu.getByText("ویزیت آنلاین")).toBeVisible();
    await expect(submenu.getByText("ویزیت حضوری")).toHaveAttribute("href","/veterinary/in-person");
    await expect(submenu.getByText("ویزیت آنلاین")).toHaveAttribute("href","/veterinary/online");
    await expect(submenu.getByText("سرپرستی",{exact:true})).toHaveCount(0);
@@ -216,7 +217,8 @@ async function run(){
    await page.goto("/veterinary");
    await expect(page).toHaveURL(/veterinary\/online$/);
    await page.goto("/veterinary/in-person");
-   await expect(page.getByRole("heading",{name:"سابقهٔ درخواست‌های حضوری"})).toBeVisible({timeout:20000});
+   await expect(page.getByRole("heading",{name:"درخواست‌های من"})).toBeVisible({timeout:20000});
+   await expect(page.getByText(/دامپزشک کجا بیاید|فقط ویزیت‌های حضوری|صف درخواست‌های باز/)).toHaveCount(0);
    await expect(page.locator('[name="meetingPoint"]')).toBeVisible();
    await page.locator('select[name="area"]').selectOption({index:1});
    await expect(page.getByRole("button",{name:"در منزل"})).toHaveCount(0);
@@ -225,11 +227,11 @@ async function run(){
    await expect(page.getByRole("heading",{name:"درخواست ویزیت حضوری"})).toBeVisible();
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
    await page.goto("/veterinary/online");
-   await expect(page.getByRole("heading",{name:"سابقهٔ درخواست‌های آنلاین"})).toBeVisible({timeout:20000});
+   await expect(page.getByRole("heading",{name:"درخواست‌های من"})).toBeVisible({timeout:20000});
    await expect(page.getByRole("button",{name:"ثبت درخواست ویزیت آنلاین",exact:true})).toBeVisible();
    await expect(page.locator('[name="meetingPoint"]')).toHaveCount(0);
    await expect(page.getByText("فقط ویزیت‌های حضوری")).toHaveCount(0);
-   await expect(page.getByRole("heading",{name:"صف درخواست‌های باز"})).toBeVisible();
+   await expect(page.getByRole("heading",{name:"صف درخواست‌های باز"})).toHaveCount(0);
    await expect(page.getByText("درخواست آزمایشی دامپزشکی",{exact:true})).toHaveCount(0);
    await page.getByText(/سوابق آزمایشی/).click();
    await page.getByRole("button",{name:"نسخه",exact:true}).first().click();
@@ -245,6 +247,23 @@ async function run(){
    await expect(page.getByRole("button",{name:"ذخیرهٔ تنظیمات پذیرش"})).toBeVisible({timeout:20000});
    await page.goto("/calendar");
    await expect(page.getByText("دارو و ویزیت مجدد")).toBeVisible();
+   await page.getByRole("button",{name:/منوی پروفایل/}).click();
+   await page.getByRole("button",{name:"تنظیمات برنامه"}).click();
+   const settings=page.getByRole("dialog",{name:"تنظیمات برنامه"});
+   await expect(settings.getByRole("button",{name:width===1440?"پیش‌فرض دستگاه":"تیره"})).toHaveAttribute("aria-pressed","true");
+   await settings.getByRole("button",{name:"پیش‌فرض دستگاه"}).click();
+   await page.emulateMedia({colorScheme:"light"});
+   await expect(page.locator("html")).toHaveAttribute("data-theme","light");
+   await page.emulateMedia({colorScheme:"dark"});
+   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
+   await settings.getByRole("button",{name:"پیشرفته"}).click();
+   await settings.getByRole("button",{name:"تیره"}).click();
+   await settings.getByRole("button",{name:"ساده",exact:true}).click();
+   await page.keyboard.press("Escape");
+   await page.goto("/discover");
+   await expect(page.locator("html")).toHaveAttribute("data-theme","dark");
+   await expect(page.locator("html")).toHaveAttribute("data-detail","simple");
+   await expect(page.locator(".maplibregl-map[data-simple]").first()).toBeVisible({timeout:30000});
    console.log(width,"visits");
    continue;
  }

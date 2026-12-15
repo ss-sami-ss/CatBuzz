@@ -39,3 +39,10 @@
 .examples {margin-block:1rem}
 .examples summary,.settings summary {cursor:pointer;font-weight:700}
 @media(prefers-reduced-motion:no-preference){.paw{animation:ink .32s ease-out}@keyframes ink{from{opacity:0;transform:scale(1.6) rotate(-22deg)}70%{transform:scale(.91) rotate(-10deg)}}}
+
+.history li>details {border:1px solid #a5c8bb;background:var(--color-surface);border-radius:1rem;padding:1rem;margin-block-end:.5rem}
+.history li>details summary {cursor:pointer;font-weight:700}
+.history li>details summary b {float:left}
+
+:global(html[data-theme=dark]) :is(.paper,.settings,.examples,.fields p,.summary,.dose,.link,.photos button,.settings button) {color:var(--color-text);background:var(--color-surface-muted);border-color:var(--color-border)}
+:global(html[data-theme=dark]) .history small {color:var(--color-muted)}

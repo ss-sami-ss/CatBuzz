@@ -335,7 +335,8 @@ test("requester and verified veterinarian finish a request in the browser", asyn
     const doctor = await doctorContext.newPage();
     await doctor.goto("/veterinary/online");
     await expect(doctor.getByRole("form",{name:"تنظیم نوبت دارو"})).toHaveCount(0);
-    const queue = doctor.getByRole("region", { name: "صف درخواست‌های باز" });
+    const queue = doctor.getByRole("region", { name: "درخواست‌های من" });
+    await queue.locator("summary").filter({hasText:title}).click();
     const offer = queue.locator("form").filter({ has: doctor.getByRole("heading", { name: title }) });
     await expect(offer).toBeVisible();
     await expect(doctor.getByText(privateText)).toHaveCount(0);
@@ -343,11 +344,11 @@ test("requester and verified veterinarian finish a request in the browser", asyn
     await offer.getByRole("button", { name: "ارسال پیشنهاد" }).click();
     await expect(doctor.getByText("پیشنهاد ثبت شد.")).toBeVisible();
     await page.reload();
-    await page.getByRole("region", { name: "سابقهٔ درخواست‌های آنلاین" }).getByRole("button", { name: title }).click();
+    await page.getByRole("region", { name: "درخواست‌های من" }).getByRole("button", { name: title }).click();
     await page.getByRole("button", { name: "پذیرش پیشنهاد" }).click();
     await expect(page.getByText("در انتظار نتیجهٔ دامپزشک")).toBeVisible();
     await doctor.reload();
-    await doctor.getByRole("region", { name: "سابقهٔ درخواست‌های آنلاین" }).getByRole("button", { name: title }).click();
+    await doctor.getByRole("region", { name: "درخواست‌های من" }).getByRole("button", { name: title }).click();
     await expect(doctor.getByText(privateText)).toBeVisible();
     await doctor.getByLabel("نتیجهٔ خصوصی").fill("نتیجهٔ آزمایشی دامپزشک");
     await doctor.getByRole("button",{name:"افزودن دارو"}).click();
@@ -360,7 +361,7 @@ test("requester and verified veterinarian finish a request in the browser", asyn
     await doctor.getByRole("button",{name:"ارسال نسخه و نتیجه"}).click();
     await expect(doctor.getByText("نتیجه ثبت شد.")).toBeVisible();
     await page.reload();
-    await page.getByRole("region", { name: "سابقهٔ درخواست‌های آنلاین" }).getByRole("button", { name: title }).click();
+    await page.getByRole("region", { name: "درخواست‌های من" }).getByRole("button", { name: title }).click();
     await expect(page.getByText("نتیجهٔ آزمایشی دامپزشک")).toBeVisible();
     await expect(page.getByText(/صلاحیت معتبر در زمان ثبت/)).toBeVisible();
   } finally {

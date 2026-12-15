@@ -84,3 +84,8 @@
 .dots button{width:24px}
 .rescue p{font-size:.9rem}
 }
+
+:global(html[data-theme=dark]) .dashboard {--ink:#e6faf4}
+:global(html[data-theme=dark]) .panel .row {background:#233e38;border-color:#476960;color:#effbf6}
+:global(html[data-theme=dark]) .dashboard :is(.more,.head a,.tips a,.panel small,.row b) {color:#94e1c9}
+:global(html[data-theme=dark]) .dashboard .tips {background:linear-gradient(125deg,#164a42,#1c342f)!important;color:#f2fff9}

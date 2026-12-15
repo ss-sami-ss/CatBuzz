@@ -134,7 +134,7 @@ export function CatMap({ need=null, filterButton, compact = false, tehran = fals
       if (tehran) {
         button.style.setProperty("--cat-color", colors[index]!);
         button.addEventListener("pointerenter", event => {
-          if (event.pointerType === "mouse" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          if (event.pointerType === "mouse" && document.documentElement.dataset.detail!=="simple" && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
             button.dataset.excited = "";
           }
         });
@@ -268,7 +268,7 @@ export function CatMap({ need=null, filterButton, compact = false, tehran = fals
           {tehran && slot && <TehranLayer need={need} onCat={hit=>{
             select(hit.id);
             setDetail({kind:"cat",id:hit.id,hit});
-            engine.map.easeTo({center:hit.center,zoom:16,duration:600});
+            engine.map.easeTo({center:hit.center,zoom:16,duration:document.documentElement.dataset.detail==="simple"?0:600});
           }} compact={compact} {...engine} slot={slot} vets={vets ?? null}
             selected={vet?.id ?? ""} select={chooseVet} />}
           {tehran && (cat || vet || group) && <aside role="dialog" aria-label="اطلاعات نشان" className={styles.pinInfo}>

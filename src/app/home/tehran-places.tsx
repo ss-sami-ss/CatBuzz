@@ -210,7 +210,7 @@ export function TehranPlaces({ map, slot,need,onCat }: { need:Need|null;onCat:(h
   function choose(place: Place) {
     setSelected(place);
     setQuery("");
-    map.easeTo({ center: [place[1], place[2]], zoom: zooms[place[3]], duration: 650 });
+    map.easeTo({ center: [place[1], place[2]], zoom: zooms[place[3]], duration: document.documentElement.dataset.detail==="simple"?0:650 });
   }
 
   return <>

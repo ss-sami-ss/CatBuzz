@@ -416,3 +416,10 @@
 .siteBody[data-interior] main nav[aria-label="مسیر صفحه"],
 .siteBody[data-interior] main h1 + nav:not([aria-label="فیلتر نیاز"]) { display:none; }
 .siteBody[data-interior] main nav a { color: #165746; text-decoration:none; }
+
+:global(html[data-theme=dark]) .site {
+  --section-border:1px solid #41655e;
+  background:radial-gradient(ellipse at 90% 20%,#193a35,transparent 55%),#0d1c1b;color:#ebf9f5
+}
+:global(html[data-theme=dark]) :is(.profilePopup,.sideMenu,.profileHeading,.profilePopup button,.profilePopup a) {background:#182d2a;color:#eefaf6}
+:global(html[data-theme=dark]) .profilePopup button:hover {background:#285146}
