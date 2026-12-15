@@ -17,11 +17,35 @@ export async function findPlaces(name: string): Promise<Place[]> {
     .map((row) => ({ ...row, name: [...new Set([row.name, row.admin1, row.country].filter(Boolean))].join("، ") }));
 }
 
+// Multiple mounted views may ask for the same forecast. Only share pending
+// requests, so a later manual refresh always gets a fresh observation.
+const pending = new Map<string, Promise<Omit<Weather, "place">>>();
+
 export async function loadWeather(place: Place): Promise<Weather> {
   const endpoint = new URL("https://api.open-meteo.com/v1/forecast");
   endpoint.search = new URLSearchParams({ latitude: place.latitude.toFixed(2), longitude: place.longitude.toFixed(2),
     current: "temperature_2m,weather_code,is_day,precipitation" }).toString();
-  const response = await fetch(endpoint, { signal: AbortSignal.timeout(8000) });
+  const key = endpoint.href;
+  let request = pending.get(key);
+  if (!request) {
+    request = fetchForecast(endpoint).finally(() => pending.delete(key));
+    pending.set(key, request);
+  }
+  return { ...await request, place: place.name };
+}
+
+async function fetchForecast(endpoint: URL): Promise<Omit<Weather, "place">> {
+  const signal = AbortSignal.timeout(8000);
+  let response = await fetch(endpoint, { signal });
+  if (response.status === 503) {
+    const retry = response.headers.get("Retry-After");
+    const delay = retry === null ? 1000 : /^\d+$/.test(retry)
+      ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
+    if (delay <= 3000) {
+      await new Promise(resolve => setTimeout(resolve, Math.max(500, delay)));
+      response = await fetch(endpoint, { signal });
+    }
+  }
   if (!response.ok) throw new Error("Forecast unavailable");
   const { current } = await response.json();
   if (!Number.isFinite(current?.temperature_2m) || !Number.isInteger(current?.weather_code)) throw new Error("Invalid forecast");
@@ -32,5 +56,5 @@ export async function loadWeather(place: Place): Promise<Weather> {
   const rate = current.interval > 0 && Number.isFinite(current.precipitation)
     ? current.precipitation * 3600 / current.interval : undefined;
   const intensity = rate === undefined ? .45 : Math.min(1, Math.sqrt(Math.max(0, rate) / 8));
-  return { intensity, place: place.name, temperature: Math.round(current.temperature_2m), icon, description };
+  return { intensity, temperature: Math.round(current.temperature_2m), icon, description };
 }
