@@ -165,12 +165,20 @@ async function run(){
    const flyout=(await submenu.boundingBox())!;
    console.log(width,anchor,flyout);
    expect(flyout.x).toBeGreaterThanOrEqual(0);
-   expect(flyout.x+flyout.width).toBeLessThanOrEqual(anchor.x+1);
+   expect(flyout.x+flyout.width).toBeLessThanOrEqual(width+1);
+   if(width===1440)expect(flyout.x+flyout.width).toBeLessThanOrEqual(anchor.x+1);
+   const arrow=(await serviceMenu.locator("svg").boundingBox())!;
+   expect(arrow.x-anchor.x).toBeLessThan(22);
    await expect(submenu.getByRole("link",{name:"کلینیک‌ها"})).toHaveAttribute("href","/clinics");
    await submenu.getByText("درخواست ویزیت",{exact:true}).click();
-   await expect(submenu.getByText("ویزیت حضوری")).toHaveAttribute("href","/veterinary?visit=local");
-   await expect(submenu.getByText("ویزیت آنلاین")).toHaveAttribute("href","/veterinary");
-   await submenu.getByText("سرپرستی",{exact:true}).click();
+   await expect(submenu.getByText("ویزیت حضوری")).toHaveAttribute("href","/veterinary/in-person");
+   await expect(submenu.getByText("ویزیت آنلاین")).toHaveAttribute("href","/veterinary/online");
+   await expect(submenu.getByText("سرپرستی",{exact:true})).toHaveCount(0);
+   await page.keyboard.press("Escape");
+   const care=page.getByRole("button",{name:"سرپرستی",exact:true});
+   await expect(care).toBeVisible();
+   expect((await care.boundingBox())!.width).toBeCloseTo(anchor.width,0);
+   await care.click();
    await expect(page.getByRole("link",{name:"سرپرستی گربه",exact:true}).first()).toBeVisible();
    await expect(page.getByRole("button",{name:"گربه نیازمند سرپرست",exact:true}).first()).toBeVisible();
    await page.getByRole("button",{name:"اعلام سرپرستی",exact:true}).click();
@@ -206,14 +214,17 @@ async function run(){
  }
  if(process.argv.includes("--visits")){
    await page.goto("/veterinary");
-   await page.getByRole("link",{name:"درخواست ویزیت حضوری",exact:true}).click();
+   await expect(page).toHaveURL(/veterinary\/online$/);
+   await page.goto("/veterinary/in-person");
+   await expect(page.getByRole("heading",{name:"سابقهٔ درخواست‌های حضوری"})).toBeVisible({timeout:20000});
    await expect(page.getByLabel("نقطهٔ دقیق قرار در محله")).toBeVisible({timeout:15000});
    await page.getByRole("button",{name:"در منزل",exact:true}).click();
    await expect(page.getByLabel("نشانی دقیق منزل")).toBeVisible();
-   await expect(page.getByLabel("فقط ویزیت‌های حضوری")).toBeVisible();
+   await expect(page.getByRole("heading",{name:"درخواست ویزیت حضوری"})).toBeVisible();
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-   await page.getByRole("link",{name:"ویزیت آنلاین",exact:true}).click();
-   await expect(page.getByRole("button",{name:"ثبت درخواست",exact:true})).toBeVisible();
+   await page.goto("/veterinary/online");
+   await expect(page.getByRole("heading",{name:"سابقهٔ درخواست‌های آنلاین"})).toBeVisible({timeout:20000});
+   await expect(page.getByRole("button",{name:"ثبت درخواست ویزیت آنلاین",exact:true})).toBeVisible();
    await expect(page.locator('[name="meetingPoint"]')).toHaveCount(0);
    console.log(width,"visits");
    continue;

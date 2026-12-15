@@ -1,7 +1,7 @@
 .group { display:flex; justify-content:center; align-items:center; gap:.5rem; border:0; background:#eff7f1; color:#15312b; border-radius:.65rem; min-height:44px; padding:.45rem .8rem; font:inherit; font-size:.9rem; font-weight:700; cursor:pointer; transition:background-color var(--duration-fast) var(--ease-out); }
 .group:hover {background:#dceee1}
 .group[data-active=true],.group[aria-expanded=true]{background:linear-gradient(140deg,#e0fff4,#bfe8d8);box-shadow:inset 0 0 0 1px #398c706b}
-.group[aria-expanded=true] span {transform:rotate(180deg)}
+.group svg,.carePopup summary svg {flex:none;margin-inline-start:auto}
 .sub {flex-basis:100%; grid-column:1/-1; display:flex; justify-content:center; flex-wrap:wrap; gap:.45rem; padding-top:.5rem; border-top:1px solid #c5ddd3}
 .page { max-width:68rem; margin:auto; padding:clamp(1rem,4vw,3rem); color:#153c33; }
 .page a {color:#126047}
@@ -22,11 +22,11 @@
 .toggle button {flex:1;white-space:nowrap;font:inherit;font-size:.88rem;font-weight:700;min-height:42px;cursor:pointer;border:none;border-radius:.7rem;color:#21453d;background:none;padding-inline:.85rem}
 .toggle button[aria-pressed=true]{background:#174c40;color:white;box-shadow:0 2px 6px #173e3328}
 
-.group.careTrigger {justify-content:space-between;gap:1rem;max-width:8rem;justify-self:start;padding-inline:.85rem .55rem}
+.group.careTrigger {justify-content:space-between;gap:1rem;justify-self:start;padding-inline:.85rem .55rem}
 .careTrigger svg {flex:none}
 .carePosition {z-index:1550}
 .carePopup {
-  display:grid;gap:4px;box-sizing:border-box;width:min(13rem,calc(100vw - 8rem - 2.75rem),var(--available-width));padding:6px;
+  display:grid;gap:4px;box-sizing:border-box;width:min(13rem,calc(100vw - 2rem),var(--available-width));padding:6px;
   border:1px solid #bad9cc;border-radius:1rem;background:#f7fffbf5;
   backdrop-filter:blur(14px);box-shadow:0 12px 32px #103f3426,0 2px 5px #103f3412;
   transform-origin:var(--transform-origin);
@@ -47,7 +47,10 @@
 
 .carePopup {max-height:var(--available-height);overflow:auto}
 .carePopup summary {justify-content:space-between;list-style:none}
-.carePopup summary::after {content:"⌄"}
-.carePopup details[open] summary::after {transform:rotate(180deg)}
+.carePopup summary::-webkit-details-marker {display:none}
+
 .carePopup details[open] {border-radius:.8rem;background:#e5f4eb}
 .carePopup details :is(a,button) {width:100%;padding-inline-start:1.25rem;font-size:.84rem;font-weight:500}
+
+.carePopup > :is(button,a,details),.carePopup summary {width:100%;min-width:0}
+.carePopup summary {gap:.5rem}

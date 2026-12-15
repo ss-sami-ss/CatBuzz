@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import visits from "./visits.module.css";
 import { useEffect, useReducer, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -13,6 +12,8 @@ type Summary = { id: string; subject: string; place?: "home" | "neighborhood" | 
 function visitLabel(row: Summary) {
   return row.place === "home" ? "ویزیت در منزل" : row.place ? "ویزیت در محله" : "ویزیت آنلاین";
 }
+const progress={waiting:"در انتظار دامپزشک",offered:"در انتظار انتخاب شما",in_progress:"در حال انجام",completed:"انجام شده"};
+type HistoryRow=Summary & {createdAt:string;role:"requester"|"veterinarian";status:keyof typeof progress};
 type Detail = Summary & {
   meetingPoint: string | null; acceptedMessage?: string;
   description: string; version: number; catId: string | null; acceptedVeterinarianId: string | null;
@@ -20,7 +21,7 @@ type Detail = Summary & {
   offers: { id: string; message: string; veterinarianName: string | null }[];
   result: { note: string; veterinarianName: string | null; createdAt: string; credentialVerifiedAtSubmission: boolean } | null;
 };
-type Data = { mine: Summary[]; queue: Summary[]; detail: Detail | null };
+type Data = { mine: HistoryRow[]; queue: Summary[]; detail: Detail | null };
 type State = { selected: string | null; data: Data | null; revision: number; busy: boolean; error: string; notice: string };
 type Intent =
   | { type: "choose"; id: string | null }
@@ -44,15 +45,15 @@ const endpoint = "veterinary-requests";
 
 export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: boolean }) {
   const [place,setPlace]=useState("neighborhood");
-  const [onlyLocal,setOnlyLocal]=useState(false);
+  const mode=local?"in-person":"online";
   const [state, dispatch] = useReducer(reduce, { selected: null, data: null, revision: 0, busy: false, error: "", notice: "" });
   const { selected, revision } = state;
   useEffect(() => {
     const controller = new AbortController();
     const options = { signal: controller.signal };
     void Promise.all([
-      api<Summary[]>("me/veterinary-requests", options),
-      canOffer ? api<Summary[]>(endpoint, options) : Promise.resolve([]),
+      api<HistoryRow[]>("me/veterinary-requests?mode="+mode, options),
+      canOffer ? api<Summary[]>(endpoint+"?mode="+mode, options) : Promise.resolve([]),
       selected ? api<Detail>(`${endpoint}/${selected}`, options) : Promise.resolve(null),
     ]).then(([mine, queue, detail]) => {
       if (!controller.signal.aborted) dispatch({ type: "loaded", data: { mine, queue, detail } });
@@ -60,7 +61,7 @@ export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: 
       if (!controller.signal.aborted) dispatch({ type: "failed", error: message(error) });
     });
     return () => controller.abort();
-  }, [canOffer, selected, revision]);
+  }, [canOffer, selected, revision, mode]);
 
   async function mutate(action: () => Promise<{ id?: string }>, notice: string) {
     dispatch({ type: "busy" });
@@ -74,7 +75,8 @@ export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: 
 
   function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const fields = new FormData(event.currentTarget);
+    const form=event.currentTarget;
+    const fields = new FormData(form);
     const files = fields.getAll("photos").filter((entry): entry is File => entry instanceof File && entry.size > 0);
     try {
       if (files.length > 4) throw new Error("حداکثر ۴ عکس انتخاب کنید.");
@@ -86,27 +88,29 @@ export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: 
     void mutate(async () => {
       const mediaIds = [];
       for (const file of files) mediaIds.push(await uploadPhoto(file));
-      return api<{ id: string }>(endpoint, write("POST", {
+      const created=await api<{ id: string }>(endpoint, write("POST", {
         visit: local ? { place, area:value(fields,"area"), window:value(fields,"window"), meetingPoint:value(fields,"meetingPoint") } : undefined,
         subject: value(fields, "subject"), description: value(fields, "description"), mediaIds,
       }));
+      form.reset();
+      return created;
     }, local ? "درخواست حضوری ثبت شد. پس از دریافت پیشنهاد، پزشک را انتخاب کنید." : "درخواست ثبت شد.");
   }
   const { data } = state;
   const detail = data?.detail;
-  const queue = data?.queue.filter(row=>!onlyLocal || row.place) ?? [];
+  const queue = data?.queue ?? [];
+  const history = data?.mine ?? [];
   return <>
-    <nav className={visits.switcher} aria-label="شیوه ویزیت">
-      <Link href="/veterinary" aria-current={!local?"page":undefined}>ویزیت آنلاین</Link>
-      <Link href="/veterinary?visit=local" aria-current={local?"page":undefined}>درخواست ویزیت حضوری</Link>
-    </nav>
     {state.notice && <p role="status">{state.notice}</p>}
     {state.error && <p role="alert">{state.error}</p>}
     {!data && !state.error && <p role="status">در حال دریافت درخواست‌ها…</p>}
     {state.error && !data && <Button variant="secondary" onClick={() => dispatch({ type: "refresh", notice: "" })}>تلاش دوباره</Button>}
     {state.error && !data && selected && <Button variant="secondary" onClick={() => dispatch({ type: "choose", id: null })}>بازگشت به فهرست</Button>}
-    {data && <>
-      <form className={styles.form} aria-label="ثبت درخواست دامپزشکی" onSubmit={create}>
+      <form className={styles.form+" "+visits.request} aria-label="ثبت درخواست دامپزشکی" onSubmit={create}>
+        {!local && <div className={visits.summary}>
+          <strong>مشاورهٔ آنلاین برای گربه</strong>
+          <p>شرح مشکل و عکس‌ها را برای دامپزشک منتخب بفرستید. فقط عنوان درخواست در صف پزشکان نمایش داده می‌شود.</p>
+        </div>}
         {local && <fieldset className={visits.fields}>
           <legend>دامپزشک کجا بیاید؟</legend>
           <div className={visits.switcher}>
@@ -122,36 +126,23 @@ export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: 
           <small id="private-point">نشانی دقیق فقط برای شما و پزشک منتخب در طول ویزیت قابل مشاهده است. آدرس یا شماره تماس را در عنوان، محله و زمان ننویسید.</small>
         </fieldset>}
         <label>عنوان درخواست برای صف پزشکان <input name="subject" required minLength={2} maxLength={100} /></label>
-        <label>شرح خصوصی <textarea name="description" required minLength={2} maxLength={2000} /></label>
+        <label>شرح خصوصی <textarea name="description" rows={5} placeholder={local?"شرح مشکل گربه و شرایط دسترسی به آن":"سن گربه، نشانه‌ها، زمان شروع و سابقهٔ درمان"} required minLength={2} maxLength={2000} /></label>
         <label>عکس خصوصی (حداکثر ۴) <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
-        <Button type="submit" disabled={state.busy}>{local?"ثبت درخواست ویزیت حضوری":"ثبت درخواست"}</Button>
+        <Button type="submit" disabled={state.busy||!data}>{local?"ثبت درخواست ویزیت حضوری":"ثبت درخواست ویزیت آنلاین"}</Button>
       </form>
-      <section aria-labelledby="my-veterinary">
-        <h2 id="my-veterinary">درخواست‌های من</h2>
-        {!data.mine.length ? <p>درخواستی ثبت نشده است.</p> : <ul>{data.mine.map((row) => <li key={row.id}>
-          <Button variant="secondary" disabled={state.busy} onClick={() => dispatch({ type: "choose", id: row.id })}>{visitLabel(row)} · {row.subject}</Button>
+    {data && <>
+      <section className={visits.history} aria-labelledby="my-veterinary">
+        <h2 id="my-veterinary">سابقهٔ درخواست‌های {local?"حضوری":"آنلاین"}</h2>
+        {!history.length ? <p>هنوز درخواستی ثبت نشده است.</p> : <ul>{history.map(row=><li key={row.id}>
+          <button disabled={state.busy} aria-expanded={selected===row.id}
+            onClick={()=>dispatch({type:"choose",id:selected===row.id?null:row.id})}>
+            <span><strong>{row.subject}</strong>
+              <small>{row.role==="veterinarian"?"پزشک منتخب · ":""}{visitLabel(row)} · <time dateTime={row.createdAt}>{dateFormat.format(new Date(row.createdAt))}</time></small>
+            </span>
+            <b data-status={row.status}>{progress[row.status]}</b>
+          </button>
         </li>)}</ul>}
       </section>
-      {canOffer && <section aria-labelledby="veterinary-queue">
-        <h2 id="veterinary-queue">صف درخواست‌های باز</h2>
-        <label><input type="checkbox" checked={onlyLocal} onChange={e=>setOnlyLocal(e.target.checked)} /> فقط ویزیت‌های حضوری</label>
-        {!queue.length ? <p>درخواست بازی وجود ندارد.</p> : <ul className={styles.fundingList}>{queue.map((row) => <li key={row.id}>
-          <form className={styles.form} onSubmit={(event) => {
-            event.preventDefault();
-            const fields = new FormData(event.currentTarget);
-            void mutate(async () => {
-              await api(`${endpoint}/${row.id}/offers`, write("POST", { message: value(fields, "message"), volunteer: row.place ? true : undefined }));
-              return {};
-            }, "پیشنهاد ثبت شد.");
-          }}>
-            <h3>{row.subject}</h3>
-            <strong>{visitLabel(row)}</strong>
-            {row.place && <p>{row.area} · {row.window}</p>}
-            <label>{row.place?"پیشنهاد و زمان دقیق حضور":"متن پیشنهاد"} <textarea name="message" required minLength={2} maxLength={600} /></label>
-            <Button type="submit" disabled={state.busy}>{row.place?"برای ویزیت حضوری داوطلب می‌شوم":"ارسال پیشنهاد"}</Button>
-          </form>
-        </li>)}</ul>}
-      </section>}
       {detail && <section aria-labelledby="veterinary-detail" className={styles.card}>
         <h2 id="veterinary-detail">{detail.subject}</h2>
         <strong>{visitLabel(detail)}</strong>
@@ -185,6 +176,25 @@ export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: 
           <label>نتیجهٔ خصوصی <textarea name="note" required minLength={2} maxLength={4000} /></label>
           <Button type="submit" disabled={state.busy}>ثبت نتیجه</Button>
         </form> : detail.acceptedVeterinarianId && <p>در انتظار نتیجهٔ دامپزشک</p>}
+      </section>}
+      {canOffer && <section aria-labelledby="veterinary-queue">
+        <h2 id="veterinary-queue">صف درخواست‌های باز</h2>
+        {!queue.length ? <p>درخواست بازی وجود ندارد.</p> : <ul className={styles.fundingList}>{queue.map((row) => <li key={row.id}>
+          <form className={styles.form} onSubmit={(event) => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            void mutate(async () => {
+              await api(`${endpoint}/${row.id}/offers`, write("POST", { message: value(fields, "message"), volunteer: row.place ? true : undefined }));
+              return {};
+            }, "پیشنهاد ثبت شد.");
+          }}>
+            <h3>{row.subject}</h3>
+            <strong>{visitLabel(row)}</strong>
+            {row.place && <p>{row.area} · {row.window}</p>}
+            <label>{row.place?"پیشنهاد و زمان دقیق حضور":"متن پیشنهاد"} <textarea name="message" required minLength={2} maxLength={600} /></label>
+            <Button type="submit" disabled={state.busy}>{row.place?"برای ویزیت حضوری داوطلب می‌شوم":"ارسال پیشنهاد"}</Button>
+          </form>
+        </li>)}</ul>}
       </section>}
     </>}
   </>;

@@ -2118,6 +2118,10 @@ describe("T39 veterinary offers", () => {
     const input={subject:"Visit",description:"Private detail",visit};
     expect((await asUser(requester).create(post({...input,visit:{...visit,meetingPoint:""}}))).status).toBe(422);
     const {data:row}=await (await asUser(requester).create(post(input))).json();
+    const history=async(mode="in-person")=>(await (await asUser(requester).mine(new Request(get().url+"?mode="+mode))).json()).data;
+    expect(await history("online")).toEqual([]);
+    expect(await history()).toMatchObject([{id:row.id,status:"waiting",role:"requester",place}]);
+    expect(JSON.stringify(await history())).not.toContain(visit.meetingPoint);
     const context={params:Promise.resolve({id:row.id})};
     const {data:queue}=await (await asUser(vet).queue(get())).json();
     expect(queue).toContainEqual(expect.objectContaining({id:row.id,place,area:visit.area,window:visit.window}));
@@ -2126,11 +2130,14 @@ describe("T39 veterinary offers", () => {
     const message="Available at 3pm";
     expect((await asUser(vet).offer(post({message}),context)).status).toBe(422);
     const {data:offer}=await (await asUser(vet).offer(post({message,volunteer:true}),context)).json();
+    expect(await history()).toMatchObject([{status:"offered"}]);
     expect((await asUser(requester).accept(post({offerId:offer.id,version:0}),context)).status).toBe(200);
+    expect(await history()).toMatchObject([{status:"in_progress"}]);
     const read=async()=> (await (await asUser(vet).detail(get(),context)).json()).data;
     expect(await read()).toMatchObject({meetingPoint:visit.meetingPoint,acceptedMessage:message});
     expect((await asUser(vet).recordResult(post({note:"Completed",version:1}),context)).status).toBe(201);
     expect((await read()).meetingPoint).toBeNull();
+    expect(await history()).toMatchObject([{status:"completed"}]);
   });
   it("limits the queue to verified veterinarians and atomically accepts one offer", async () => {
     const requester = await newUser("sample_vet_requester");

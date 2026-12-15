@@ -6,3 +6,20 @@
 .fields p,.summary {padding:1rem; border-radius:1rem; background:#edf7f1; line-height:1.9; margin:.3rem 0; overflow-wrap:anywhere}
 .fields :is(input,textarea) {width:100%; min-width:0; font:inherit; padding:.65rem; border:1px solid #99b9aa; border-radius:.8rem}
 @media(prefers-reduced-motion:reduce){.switcher :is(a,button){transition:none}}
+
+.request {line-height:1.8}
+.request :is(input,textarea) {width:100%;border:1px solid #a1c7ba;border-radius:.9rem;padding:.7rem;font:inherit;background:#fcfffd;color:#153e34}
+.request .summary p {margin:.2rem 0}
+.request textarea {resize:vertical}
+.history {margin:1.5rem auto;max-width:44rem}
+.history h2 {text-align:right;font-size:1.2rem}
+.history ul {display:grid;gap:.6rem;list-style:none;margin:0;padding:0}
+.history button {display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;width:100%;border:1px solid #c3ded3;background:#ffffffcc;color:#163e32;font:inherit;text-align:right;border-radius:1.1rem;padding:.9rem 1rem;cursor:pointer}
+.history button:is(:hover,[aria-expanded=true]) {border-color:#579e88;background:#ebfaf3}
+.history span {display:grid;gap:.3rem;overflow-wrap:anywhere;min-width:0}
+.history small {color:#506d65}
+.history b {padding:.3rem .7rem;border-radius:2rem;color:#805219;background:#fff2cf;font-size:.8rem}
+.history b[data-status=offered] {background:#f2e9ff;color:#65408d}
+.history b[data-status=in_progress] {background:#e2f0ff;color:#16538a}
+.history b[data-status=completed] {background:#d6f5e6;color:#0f6141}
+@media(prefers-reduced-motion:no-preference){.history button{transition:background-color 160ms,border-color 160ms}}

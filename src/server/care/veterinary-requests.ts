@@ -1,4 +1,4 @@
-import { and, desc, ne, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, ne, eq, sql, isNotNull, inArray, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 import { Uuid } from "@/shared/contracts/common";
 import { MAX_IMAGE_BYTES } from "@/shared/contracts/uploads";
@@ -28,6 +28,13 @@ const Offer = z.strictObject({ volunteer: z.literal(true).optional(), message: z
 const Accept = z.strictObject({ offerId: Uuid, version: z.number().int().nonnegative() });
 const Result = z.strictObject({ note: z.string().trim().min(2).max(4000), version: z.number().int().nonnegative() });
 
+function visitFilter(request:Request){
+  const mode=new URL(request.url).searchParams.get("mode");
+  if(mode==="online")return isNull(veterinaryRequests.visitPlace);
+  if(mode==="in-person")return isNotNull(veterinaryRequests.visitPlace);
+  return undefined;
+}
+
 function requestId(raw: string) {
   const parsed = Uuid.safeParse(raw);
   if (!parsed.success) throw new ApiError("NOT_FOUND");
@@ -46,21 +53,34 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
     mine: withApi(async (request, ctx) => {
       const actor = await activeActor(request);
       const db = database();
+      const mode=visitFilter(request);
       const rows = await db.select({
         id: veterinaryRequests.id, subject: veterinaryRequests.subject,
+        createdAt:veterinaryRequests.createdAt,
+        completed:veterinaryResults.requestId,
+        offered:sql<boolean>`exists (select 1 from ${veterinaryOffers} where ${veterinaryOffers.requestId} = ${veterinaryRequests.id})`,
         place: veterinaryRequests.visitPlace,
         requesterId: veterinaryRequests.requesterId, acceptedVeterinarianId: veterinaryRequests.acceptedVeterinarianId,
-      }).from(veterinaryRequests).where(or(eq(veterinaryRequests.requesterId, actor), eq(veterinaryRequests.acceptedVeterinarianId, actor)))
+      }).from(veterinaryRequests)
+        .leftJoin(veterinaryResults,eq(veterinaryResults.requestId,veterinaryRequests.id))
+        .where(and(mode,or(eq(veterinaryRequests.requesterId, actor), eq(veterinaryRequests.acceptedVeterinarianId, actor))))
         .orderBy(desc(veterinaryRequests.createdAt), desc(veterinaryRequests.id)).limit(50);
+      const summary=(row:typeof rows[number])=>({
+        id:row.id,subject:row.subject,...(row.place && {place:row.place}),
+        ...(mode && {
+          createdAt:row.createdAt,role:row.requesterId===actor?"requester":"veterinarian",
+          status:row.completed?"completed":row.acceptedVeterinarianId?"in_progress":row.offered?"offered":"waiting",
+        }),
+      });
       if (rows.some((row) => row.requesterId !== actor)) {
         try {
           await requireProfessionalCredential(db, actor, "veterinarian", now());
         } catch (error) {
           if (!(error instanceof ApiError) || error.code !== "FORBIDDEN") throw error;
-          return ok(ctx, rows.filter((row) => row.requesterId === actor).map(({ id, subject, place }) => ({ id, subject, ...(place && {place}) })));
+          return ok(ctx, rows.filter((row) => row.requesterId === actor).map(summary));
         }
       }
-      return ok(ctx, rows.map(({ id, subject, place }) => ({ id, subject, ...(place && {place}) })));
+      return ok(ctx, rows.map(summary));
     }),
     create: withApi(async (request, ctx) => {
       const requesterId = await activeActor(request);
@@ -105,7 +125,7 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
       await requireProfessionalCredential(db, actor, "veterinarian", now());
       const rows = await db.select({ id: veterinaryRequests.id, subject: veterinaryRequests.subject, createdAt: veterinaryRequests.createdAt,
         place: veterinaryRequests.visitPlace, area: veterinaryRequests.visitArea, window: veterinaryRequests.visitWindow })
-        .from(veterinaryRequests).where(and(isNull(veterinaryRequests.acceptedVeterinarianId),ne(veterinaryRequests.requesterId,actor)))
+        .from(veterinaryRequests).where(and(visitFilter(request),isNull(veterinaryRequests.acceptedVeterinarianId),ne(veterinaryRequests.requesterId,actor)))
         .orderBy(desc(veterinaryRequests.createdAt), desc(veterinaryRequests.id)).limit(50);
       return ok(ctx, rows);
     }),

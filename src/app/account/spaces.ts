@@ -14,7 +14,7 @@ export type Space = keyof typeof spaces;
 export const spaceIds = Object.keys(spaces) as Space[];
 export const destinations: Record<Space, string[]> = {
   personal: ["/discover","/caregivers","/clinics","/community","/calendar"],
-  veterinarian: ["/veterinary#veterinary-queue","/cats","/calendar","/clinics"],
+  veterinarian: ["/veterinary/online#veterinary-queue","/cats","/calendar","/clinics"],
   rescuer: ["/missions/reports","/missions","/missions/report","/discover"],
   counselor: ["","/calendar","/messages"],
   clinic: ["","","",""],

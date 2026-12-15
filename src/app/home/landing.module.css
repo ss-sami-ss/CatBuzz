@@ -407,3 +407,8 @@
 .cityRow {display:flex;align-items:center;justify-content:space-between}
 .cityRow button {display:grid;place-items:center;width:44px;height:44px;color:#155747;background:#e5f4ed;border:1px solid #badacf;border-radius:14px;cursor:pointer}
 .cityRow button:hover {background:#cdebe0}
+
+.workspaceLinks > :is(a,button) {inline-size:9rem;justify-content:space-between}
+.mobileWorkspaceLinks > :is(button,a) {inline-size:100%;max-inline-size:none;justify-content:space-between;padding-inline:1rem;font-size:.92rem;font-weight:650}
+.mobileWorkspaceLinks > div:not([role=group]) > a {inline-size:100%}
+.mobileWorkspaceLinks > [role=group] button {min-width:0;flex:1 1 0;padding-inline:.25rem}
