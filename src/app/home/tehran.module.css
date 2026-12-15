@@ -116,3 +116,10 @@
 :global(.maplibregl-map:not([data-simple])) ~ .placeLabels span,
 :global(.maplibregl-map:not([data-simple])) .placeLabels span,
 .monument span {color:#fff; background:none;box-shadow:none;-webkit-text-stroke:2px #1c253888;text-shadow:0 2px 4px #101625,0 0 8px #11152b,0 0 15px #0e192d;paint-order:stroke fill}
+
+.currentWeather{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap;grid-column:1/-1}
+.currentWeather bdi{font-weight:700}
+.credits{position:absolute;top:calc(var(--map-height) - 44px);left:10px;z-index:3;direction:ltr}
+.credits summary{display:grid;place-items:center;border-radius:50%;background:#fffffff0;color:#143d35;font:700 20px/1 sans-serif;width:34px;height:34px;cursor:pointer;list-style:none;box-shadow:0 2px 8px #1234}
+.credits span{position:absolute;bottom:40px;left:0;display:grid;gap:.25rem;background:white;color:#174c41;padding:.7rem;border-radius:.75rem;width:min(215px,70vw);font-size:.74rem}
+.credits a{color:inherit}

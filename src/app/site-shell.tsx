@@ -6,7 +6,7 @@ import { resolveSession } from "@/server/auth/auth-service";
 import { SESSION_COOKIE } from "@/server/auth/session-cookie";
 import { getDb } from "@/server/db/client";
 import { userPrivate, users } from "@/server/db/schema";
-import { WeatherControl } from "./home/weather-control";
+import { LiveWeather, WeatherControl } from "./home/weather-control";
 import { ProfileMenu } from "./home/profile-menu";
 import { MobileWorkspaceMenu } from "./home/mobile-workspace-menu";
 import { PageFrame } from "./home/page-frame";
@@ -29,7 +29,7 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
     "COUNSELING_REVIEWER_IDS", "CAREGIVER_REVIEWER_IDS", "FINANCE_REVIEWER_IDS"].some((key) =>
     process.env[key]?.split(",").some((id) => id.trim().toLowerCase() === userId));
   const roles = { available, reviewer, preview: previewAllowed(userId) };
-  return <LandingSurface viewer={userId} className={styles.site} authenticated={Boolean(session)}>
+  return <LiveWeather><LandingSurface viewer={userId} className={styles.site} authenticated={Boolean(session)}>
     <div aria-hidden="true" className={styles.siteMotifs}>
       <span /><span /><span /><span /><span /><span /><span /><span />
     </div>
@@ -61,5 +61,5 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
         <FooterDialogs email={process.env.CATBUZZ_CONTACT_EMAIL} />
       </div>
     </footer>
-  </LandingSurface>;
+  </LandingSurface></LiveWeather>;
 }

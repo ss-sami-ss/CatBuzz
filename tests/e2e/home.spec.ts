@@ -2,6 +2,23 @@ import { expect, test } from "@playwright/test";
 
 test.use({ launchOptions: { args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
 
+test("live Tehran weather stays separate from previews and map credits are collapsible", async ({page})=>{
+  await page.route("https://api.open-meteo.com/**",route=>route.fulfill({
+    json:{current:{temperature_2m:9,weather_code:0,is_day:1}},
+  }));
+  await page.goto("/discover");
+  const panel=page.locator("[data-tehran]");
+  await expect(page.locator("header summary bdi")).toHaveText("۹°C");
+  await expect(panel.locator("[data-condition]")).toHaveAttribute("data-condition","☀️",{timeout:45000});
+  await page.getByLabel("هوای نقشه").selectOption("برفی");
+  await expect(panel.locator("[data-condition]")).toHaveAttribute("data-condition","☀️");
+  await expect(panel.locator("small bdi")).toHaveText("۹°C");
+  const credits=panel.locator('a[href*="openstreetmap.org"]');
+  await expect(credits).toBeHidden();
+  await page.getByLabel("منابع نقشه").click();
+  await expect(credits).toBeVisible();
+});
+
 test("home filters fixtures and offers an accessible list", async ({ page }) => {
   await page.goto("/discover");
   await expect(page.getByText("این صفحه با داده و موقعیت‌های آزمایشی نمایش داده می‌شود.")).toBeVisible();

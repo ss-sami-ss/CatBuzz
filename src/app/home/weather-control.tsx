@@ -1,8 +1,34 @@
 "use client";
 
-import { useReducer, type FormEvent } from "react";
+import { createContext, useContext, useEffect, useReducer, useState, type ReactNode, type FormEvent } from "react";
 import { cities, findPlaces, loadWeather, type Place, type Weather } from "./weather-data";
 import styles from "./landing.module.css";
+
+const TehranWeather = createContext<Weather | null | undefined>(undefined);
+
+export function LiveWeather({children}:{children:ReactNode}) {
+  const [weather,setWeather] = useState<Weather | null>();
+  useEffect(()=>{
+    let active=true;
+    async function refresh(){
+      const next=await loadWeather(cities[0]!).catch(()=>null);
+      if(active)setWeather(next);
+    }
+    void refresh();
+    const timer=setInterval(refresh,900000);
+    return ()=>{active=false; clearInterval(timer);};
+  },[]);
+  return <TehranWeather.Provider value={weather}>{children}</TehranWeather.Provider>;
+}
+
+export function useTehranWeather(){return useContext(TehranWeather);}
+
+export function WeatherIcon({icon}:{icon?:string}){
+  return <span aria-hidden="true" className={styles.weatherIcon} data-condition={icon??"unknown"}>
+    {icon?<><span className={styles.weatherDisc}/><span className={styles.weatherCloud}/>
+      <span className={styles.weatherPrecipitation}/></>:<span>…</span>}
+  </span>;
+}
 
 type State = { value?: Weather; places?: Place[]; busy: boolean; error?: string };
 type Intent = { type: "start" } | { type: "done"; value: Weather } | { type: "places"; places: Place[] } | { type: "error"; error: string };
@@ -18,7 +44,9 @@ function reduce(state: State, action: Intent): State {
 
 export function WeatherControl() {
   const [state, dispatch] = useReducer(reduce, { busy: false });
-  const temperature = state.value && new Intl.NumberFormat("fa-IR").format(state.value.temperature);
+  const tehran = useTehranWeather();
+  const current = state.value ?? tehran;
+  const temperature = current?.temperature.toLocaleString("fa-IR");
 
   async function forecast(place: Parameters<typeof loadWeather>[0]) {
     dispatch({ type: "start" });
@@ -51,11 +79,9 @@ export function WeatherControl() {
   }
 
   return <details className={styles.weather}>
-    <summary className={styles.quiet} aria-label={state.value ? `هواشناسی، ${state.value.description}، ${temperature} درجه` : "تنظیم محل هواشناسی"}>
-      <span aria-hidden="true" className={styles.weatherIcon} data-condition={state.value?.icon ?? "⛅"}>
-        <span className={styles.weatherDisc} /><span className={styles.weatherCloud} />
-        <span className={styles.weatherPrecipitation} />
-      </span>{temperature !== undefined && <bdi>{temperature}°</bdi>}
+    <summary className={styles.quiet} aria-label={current ? "تنظیم محل هواشناسی، "+current.place+"، "+current.description+"، "+temperature+" درجهٔ سانتی‌گراد" : "تنظیم محل هواشناسی"}>
+      <WeatherIcon icon={current?.icon}/>
+      <bdi dir="ltr">{temperature??"–"}°C</bdi>
     </summary>
     <div className={styles.weatherPanel}>
       <button type="button" className={styles.quiet} disabled={state.busy} onClick={gps}>استفاده از موقعیت من</button>
@@ -77,7 +103,8 @@ export function WeatherControl() {
       </ul> : <p role="status">شهری پیدا نشد.</p>)}
       {state.busy && <p role="status">در حال دریافت وضعیت هوا…</p>}
       {state.error && <p role="alert">{state.error}</p>}
-      {state.value && <p role="status">{state.value.place}، {state.value.description}، {temperature} درجهٔ سانتی‌گراد</p>}
+      {!current && tehran===null && !state.error && <p>هوای تهران فعلاً در دسترس نیست.</p>}
+      {current && <p role="status">{current.place}، {current.description}، {temperature} درجهٔ سانتی‌گراد</p>}
       <a href="https://open-meteo.com/">داده‌های Open-Meteo</a>
     </div>
   </details>;

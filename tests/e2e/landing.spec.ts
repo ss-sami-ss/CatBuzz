@@ -13,6 +13,7 @@ test("landing keeps discovery out of the public home and offers weather and foot
   const signIn = await header.getByRole("button", { name: "ورود", exact: true }).boundingBox();
   expect(brand!.x).toBeLessThan(signIn!.x);
   await expect(header.locator("[data-condition]")).toHaveCSS("width", "36px");
+  await expect(header.locator("summary bdi")).toHaveText("۱۳°C");
   await page.getByLabel("تنظیم محل هواشناسی").click();
   await page.getByLabel("انتخاب شهر").selectOption({ label: "تهران" });
   await page.getByRole("button", { name: "نمایش هوا", exact: true }).click();

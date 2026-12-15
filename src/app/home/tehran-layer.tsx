@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Map as LibreMap, Marker as LibreMarker } from "maplibre-gl";
 import type { MapClinic } from "@/shared/contracts/clinics";
 import styles from "./tehran.module.css";
-import { cities, loadWeather } from "./weather-data";
+import { useTehranWeather, WeatherIcon } from "./weather-control";
 import { MapWeather } from "./map-weather";
 import { TehranCinema } from "./tehran-cinema";
 import { TehranLandmarks } from "./tehran-landmarks";
@@ -22,21 +22,17 @@ export function TehranLayer({ compact, map, Marker, slot, selected, select, vets
   const [simple, setSimple] = useState(false);
   const [season, setSeason] = useState("");
   const [preview, setPreview] = useState("");
-  const [weather, setWeather] = useState<{ description: string; intensity: number; temperature?: number }>({ description: "", intensity: 0 });
+  const live = useTehranWeather();
+  const weather = live ?? {description:live===null?"ناموجود":"",intensity:0,temperature:undefined};
   const [strength, setStrength] = useState(.5);
   const [today, setToday] = useState(currentSeason);
   const activeSeason = season === "" ? today : Number(season);
-  const sky = preview || weather.description;
+  const sky = preview || (weather.description==="رعدوبرق"?"بارانی":weather.description);
   const surfaceSeason = sky === "برفی" ? 3 : activeSeason;
 
   useEffect(() => {
-    let alive = true;
-    const refresh = () => loadWeather(cities[0]!).then(({ description, intensity, temperature }) => {
-      if (alive) setWeather({ description: description === "رعدوبرق" ? "بارانی" : description, intensity, temperature });
-    }).catch(() => { if (alive) setWeather({ description: "ناموجود", intensity: 0 }); });
-    void refresh();
-    const timer = window.setInterval(() => { setToday(currentSeason()); void refresh(); }, 900000);
-    return () => { alive = false; window.clearInterval(timer); };
+    const timer = window.setInterval(()=>setToday(currentSeason()),900000);
+    return ()=>window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -86,9 +82,13 @@ export function TehranLayer({ compact, map, Marker, slot, selected, select, vets
       setSimple(!simple);
       map.easeTo({ pitch: simple ? 47 : 0, duration: 300 });
     }}>{simple ? "نمای فصلی" : "نقشهٔ ساده"}</button>
+    <details className={styles.credits}>
+      <summary aria-label="منابع نقشه" title="منابع نقشه">ⓘ</summary>
+      <span dir="ltr"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a><a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles / SRTM</a></span>
+    </details>
     <div className={styles.toolbar} data-compact-toolbar={compact||undefined}>
-      <small>تهران · {seasons[today]} · {weather.description || "در حال دریافت هوا…"}
-        {weather.temperature !== undefined && " · " + weather.temperature.toLocaleString("fa-IR") + " درجه"}</small>
+      <small className={styles.currentWeather} aria-live="polite">تهران {live&&<WeatherIcon icon={live.icon}/>} · {seasons[today]} · {weather.description || "در حال دریافت هوا…"}
+        {weather.temperature !== undefined && <bdi dir="ltr">{weather.temperature.toLocaleString("fa-IR")}°C</bdi>}</small>
       {!compact && <>{!simple && <div className={styles.atmosphere}>
         <small>پیش‌نمایش آزمایشی فصل و بارش</small>
         <select aria-label="فصل نقشه" value={season} onChange={e => setSeason(e.target.value)}>
@@ -115,7 +115,7 @@ export function TehranLayer({ compact, map, Marker, slot, selected, select, vets
       </select>
       </>}
       {vets.some(v => v.preview) && <small>نمای آزمایشی شامل مراکز تأییدنشده است.</small>}
-      <small>موقعیت‌ها از <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · ارتفاع از <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles / SRTM</a></small>
+
     </div>
   </>;
 }
