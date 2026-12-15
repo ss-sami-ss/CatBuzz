@@ -14,12 +14,28 @@
 .history {margin:1.5rem auto;max-width:44rem}
 .history h2 {text-align:right;font-size:1.2rem}
 .history ul {display:grid;gap:.6rem;list-style:none;margin:0;padding:0}
-.history button {display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;width:100%;border:1px solid #c3ded3;background:#ffffffcc;color:#163e32;font:inherit;text-align:right;border-radius:1.1rem;padding:.9rem 1rem;cursor:pointer}
-.history button:is(:hover,[aria-expanded=true]) {border-color:#579e88;background:#ebfaf3}
-.history span {display:grid;gap:.3rem;overflow-wrap:anywhere;min-width:0}
+.history li>button {display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;width:100%;border:1px solid #c3ded3;background:#ffffffcc;color:#163e32;font:inherit;text-align:right;border-radius:1.1rem;padding:.9rem 1rem;cursor:pointer}
+.history li>button:is(:hover,[aria-expanded=true]) {border-color:#579e88;background:#ebfaf3}
+.history li>button span {display:grid;gap:.3rem;overflow-wrap:anywhere;min-width:0}
 .history small {color:#506d65}
 .history b {padding:.3rem .7rem;border-radius:2rem;color:#805219;background:#fff2cf;font-size:.8rem}
 .history b[data-status=offered] {background:#f2e9ff;color:#65408d}
 .history b[data-status=in_progress] {background:#e2f0ff;color:#16538a}
 .history b[data-status=completed] {background:#d6f5e6;color:#0f6141}
-@media(prefers-reduced-motion:no-preference){.history button{transition:background-color 160ms,border-color 160ms}}
+@media(prefers-reduced-motion:no-preference){.history li>button{transition:background-color 160ms,border-color 160ms}}
+
+.paper,.paper form,.settings {display:grid;gap:1rem;min-width:0}
+.paper,.settings,.examples {padding:1rem;border:1px solid #abcfc1;border-radius:1.4rem;background:linear-gradient(145deg,#ffffffec,#edf9f4e0);color:#173c32;line-height:1.85;overflow-wrap:anywhere}
+.paper label,.settings label {display:grid;gap:.35rem;min-width:0}
+.paper :is(input,textarea),.settings :is(input,select) {width:100%;min-width:0}
+.paw {display:grid;justify-items:center;justify-self:end;border:2px dashed currentColor;border-radius:50%;padding:.45rem;width:100px;color:#14745e;font-weight:bold;transform:rotate(-12deg);background:#dcf8ec}
+.dose {display:grid;border-inline-start:4px solid #39917a;border-radius:.65rem;background:#e0f4eb;padding:.6rem .9rem}
+.drug,.request fieldset.drug {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(12rem,100%),1fr));border:1px solid #badbcf;gap:.8rem;border-radius:1rem;padding:1rem;min-width:0}
+.drug label {min-width:0}
+.photos,.line {display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.line {padding:.6rem 0}
+.link,.photos button,.settings button {display:inline-flex;align-items:center;gap:.5rem;color:#164e41;border:1px solid #91bfb0;border-radius:.85rem;background:#edf9f4;font:inherit;cursor:pointer;min-height:44px;padding:.45rem .8rem}
+.link:hover,.photos button:hover,.settings button:hover {background:#cfefe1}
+.examples {margin-block:1rem}
+.examples summary,.settings summary {cursor:pointer;font-weight:700}
+@media(prefers-reduced-motion:no-preference){.paw{animation:ink .32s ease-out}@keyframes ink{from{opacity:0;transform:scale(1.6) rotate(-22deg)}70%{transform:scale(.91) rotate(-10deg)}}}

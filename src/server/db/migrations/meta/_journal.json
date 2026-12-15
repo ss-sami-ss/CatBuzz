@@ -204,6 +204,13 @@
       "when": 1797300000000,
       "tag": "0028_public_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797400000000,
+      "tag": "0029_visit_care",
+      "breakpoints": true
     }
   ]
 }

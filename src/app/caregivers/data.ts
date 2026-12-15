@@ -13,7 +13,7 @@ export async function api<T>(path: string, options?: RequestInit) {
   return (await apiPage<T>(path, options)).data;
 }
 
-export function write(method: "POST" | "PUT", body: object, key?: string): RequestInit {
+export function write(method: "POST" | "PUT" | "PATCH", body: object, key?: string): RequestInit {
   return { method, headers: { "Content-Type": "application/json", ...(key ? { "Idempotency-Key": key } : {}) }, body: JSON.stringify(body) };
 }
 

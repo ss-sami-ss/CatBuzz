@@ -412,3 +412,7 @@
 .mobileWorkspaceLinks > :is(button,a) {inline-size:100%;max-inline-size:none;justify-content:space-between;padding-inline:1rem;font-size:.92rem;font-weight:650}
 .mobileWorkspaceLinks > div:not([role=group]) > a {inline-size:100%}
 .mobileWorkspaceLinks > [role=group] button {min-width:0;flex:1 1 0;padding-inline:.25rem}
+
+.siteBody[data-interior] main nav[aria-label="مسیر صفحه"],
+.siteBody[data-interior] main h1 + nav:not([aria-label="فیلتر نیاز"]) { display:none; }
+.siteBody[data-interior] main nav a { color: #165746; text-decoration:none; }

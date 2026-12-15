@@ -77,6 +77,7 @@ export function ProfileMenu({ roles, name, username, avatar }: { roles: Workspac
       </div>
       <h3>فضاهای کاری و فعالیت‌ها</h3>
       <div className={styles.roleGrid}>
+        {(roles.available.includes("veterinarian")||roles.available.includes("clinic"))&&<Link href="/veterinary/practice" onClick={()=>setPanel(false)}>ساعات پذیرش و سوابق بیماران</Link>}
         {roles.preview && <button onClick={()=>{setPanel(false);setPicker(true);}}>پیش‌نمایش نقش‌ها</button>}
         {roles.available.map(id=><Link key={id} href={id==="personal"?"/discover":"/workspace/"+id} onClick={()=>setPanel(false)}>{id==="personal"?"فضای شخصی":spaces[id][0]}</Link>)}
         {roles.reviewer && <Link href="/operations" onClick={()=>setPanel(false)}>پنل عملیات</Link>}

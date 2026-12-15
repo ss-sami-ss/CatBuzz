@@ -1,4 +1,6 @@
 import { and, desc, ne, eq, sql, isNotNull, inArray, isNull, or } from "drizzle-orm";
+import {Patient,Prescription} from "@/shared/contracts/visit-care";
+import {available} from "./visit-care";
 import { z } from "zod";
 import { Uuid } from "@/shared/contracts/common";
 import { MAX_IMAGE_BYTES } from "@/shared/contracts/uploads";
@@ -7,12 +9,13 @@ import type { SessionUser } from "../auth/auth-service";
 import { requireProfessionalCredential } from "../auth/access-policy";
 import { publicFilter } from "../cats/cat-service";
 import { getDb, type Db } from "../db/client";
-import { auditLogs, catMedia, cats, expenses, media, users, veterinaryAttachments, veterinaryOffers, veterinaryRequests, veterinaryResults } from "../db/schema";
+import { clinicStaff,visitReminders,clinics,auditLogs, catMedia, cats, expenses, media, users, veterinaryAttachments, veterinaryOffers, veterinaryRequests, veterinaryResults } from "../db/schema";
 import { ApiError } from "../http/api-error";
 import { ok, parseJson, withApi } from "../http/respond";
 import { getMediaStorage, type MediaStorage } from "../media/storage";
 
 const Create = z.strictObject({
+  patient:Patient.optional(),provider:Uuid.optional(),
   subject: z.string().trim().min(2).max(100),
   description: z.string().trim().min(2).max(2000),
   visit: z.strictObject({
@@ -26,7 +29,7 @@ const Create = z.strictObject({
 });
 const Offer = z.strictObject({ volunteer: z.literal(true).optional(), message: z.string().trim().min(2).max(600) });
 const Accept = z.strictObject({ offerId: Uuid, version: z.number().int().nonnegative() });
-const Result = z.strictObject({ note: z.string().trim().min(2).max(4000), version: z.number().int().nonnegative() });
+const Result = z.strictObject({ prescription:Prescription.optional(),note: z.string().trim().min(2).max(4000), version: z.number().int().nonnegative() });
 
 function visitFilter(request:Request){
   const mode=new URL(request.url).searchParams.get("mode");
@@ -57,17 +60,23 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
       const rows = await db.select({
         id: veterinaryRequests.id, subject: veterinaryRequests.subject,
         createdAt:veterinaryRequests.createdAt,
+        patient:veterinaryRequests.patient,clinic:clinics.name,client:users.username,
+        hasRx:sql<boolean>`${veterinaryResults.prescription} is not null`,
         completed:veterinaryResults.requestId,
         offered:sql<boolean>`exists (select 1 from ${veterinaryOffers} where ${veterinaryOffers.requestId} = ${veterinaryRequests.id})`,
         place: veterinaryRequests.visitPlace,
         requesterId: veterinaryRequests.requesterId, acceptedVeterinarianId: veterinaryRequests.acceptedVeterinarianId,
       }).from(veterinaryRequests)
+        .innerJoin(users,eq(users.id,veterinaryRequests.requesterId))
+        .leftJoin(clinics,eq(clinics.id,veterinaryRequests.clinicId))
         .leftJoin(veterinaryResults,eq(veterinaryResults.requestId,veterinaryRequests.id))
         .where(and(mode,or(eq(veterinaryRequests.requesterId, actor), eq(veterinaryRequests.acceptedVeterinarianId, actor))))
         .orderBy(desc(veterinaryRequests.createdAt), desc(veterinaryRequests.id)).limit(50);
       const summary=(row:typeof rows[number])=>({
         id:row.id,subject:row.subject,...(row.place && {place:row.place}),
         ...(mode && {
+          patient:row.patient,clinic:row.clinic,hasRx:row.hasRx,
+          ...(row.requesterId!==actor&&{client:row.client,clientId:row.requesterId}),
           createdAt:row.createdAt,role:row.requesterId===actor?"requester":"veterinarian",
           status:row.completed?"completed":row.acceptedVeterinarianId?"in_progress":row.offered?"offered":"waiting",
         }),
@@ -108,7 +117,10 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
             .where(inArray(veterinaryAttachments.mediaId, mediaIds)).limit(1);
           if (catPhoto || invoice || existing) throw new ApiError("CONFLICT");
         }
+        const target=input.provider?(await available(tx,requesterId,input.visit?.area??null,now())).find(v=>v.id===input.provider):undefined;
+        if(input.provider&&!target)throw new ApiError("CONFLICT");
         const [row] = await tx.insert(veterinaryRequests).values({
+          patient:input.patient,targetId:target?.doctor,clinicId:target?.clinicId,
           visitPlace: input.visit?.place, visitArea: input.visit?.area,
           visitWindow: input.visit?.window, privateMeetingPoint: input.visit?.meetingPoint,
           requesterId, subject: input.subject, privateDescription: input.description, catId: input.catId,
@@ -125,7 +137,10 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
       await requireProfessionalCredential(db, actor, "veterinarian", now());
       const rows = await db.select({ id: veterinaryRequests.id, subject: veterinaryRequests.subject, createdAt: veterinaryRequests.createdAt,
         place: veterinaryRequests.visitPlace, area: veterinaryRequests.visitArea, window: veterinaryRequests.visitWindow })
-        .from(veterinaryRequests).where(and(visitFilter(request),isNull(veterinaryRequests.acceptedVeterinarianId),ne(veterinaryRequests.requesterId,actor)))
+        .from(veterinaryRequests).where(and(visitFilter(request),
+          or(isNull(veterinaryRequests.targetId),eq(veterinaryRequests.targetId,actor)),
+          sql`not (${veterinaryRequests.subject}='درخواست آزمایشی دامپزشکی' and ${veterinaryRequests.privateDescription}='شرح آزمایشی خصوصی')`,
+          isNull(veterinaryRequests.acceptedVeterinarianId),ne(veterinaryRequests.requesterId,actor)))
         .orderBy(desc(veterinaryRequests.createdAt), desc(veterinaryRequests.id)).limit(50);
       return ok(ctx, rows);
     }),
@@ -144,11 +159,14 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
       const [accepted] = row.visitPlace && row.acceptedVeterinarianId ? await db.select({message:veterinaryOffers.message})
         .from(veterinaryOffers).where(and(eq(veterinaryOffers.requestId,id),eq(veterinaryOffers.veterinarianId,row.acceptedVeterinarianId))) : [];
       const [result] = await db.select({
-        note: veterinaryResults.note, veterinarianName: veterinaryResults.veterinarianName, createdAt: veterinaryResults.createdAt,
+        prescription:veterinaryResults.prescription,note: veterinaryResults.note, veterinarianName: veterinaryResults.veterinarianName, createdAt: veterinaryResults.createdAt,
       }).from(veterinaryResults).where(eq(veterinaryResults.requestId, id));
       const attachments = await db.select({ id: veterinaryAttachments.mediaId }).from(veterinaryAttachments)
         .where(eq(veterinaryAttachments.requestId, id)).orderBy(veterinaryAttachments.mediaId).limit(4);
-      return ok(ctx, { id, subject: row.subject, description: row.privateDescription, catId: row.catId,
+      const [scheduled]=result?.prescription?await db.select({start:visitReminders.dueAt}).from(visitReminders)
+        .where(and(eq(visitReminders.requestId,id),eq(visitReminders.userId,actor),eq(visitReminders.item,0),eq(visitReminders.sequence,0))):[];
+      const [center]=row.clinicId?await db.select({name:clinics.name}).from(clinics).where(eq(clinics.id,row.clinicId)):[];
+      return ok(ctx, { id, ...(row.patient&&{patient:row.patient}),...(center&&{clinic:center.name}),...(scheduled&&{startedAt:scheduled.start}), subject: row.subject, description: row.privateDescription, catId: row.catId,
         place: row.visitPlace, area: row.visitArea, window: row.visitWindow,
         acceptedMessage: accepted?.message,
         meetingPoint: row.requesterId === actor || !result ? row.privateMeetingPoint : null,
@@ -187,6 +205,7 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
       const result = await database().transaction(async (tx) => {
         const [row] = await tx.select().from(veterinaryRequests).where(eq(veterinaryRequests.id, id)).for("update");
         if (!row) throw new ApiError("NOT_FOUND");
+        if (row.targetId && row.targetId!==veterinarianId)throw new ApiError("FORBIDDEN");
         if (row.requesterId === veterinarianId) throw new ApiError("FORBIDDEN");
         if (row.visitPlace && !volunteer) throw new ApiError("VALIDATION_FAILED");
         if (row.acceptedVeterinarianId) throw new ApiError("CONFLICT");
@@ -222,19 +241,32 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
     recordResult: withApi<{ id: string }>(async (request, ctx) => {
       const actor = await activeActor(request);
       const id = requestId(ctx.params.id);
-      const { note, version } = await parseJson(request, Result);
+      const { note, version,prescription } = await parseJson(request, Result);
+      if(prescription?.revisit && Date.parse(prescription.revisit)<=now().getTime())throw new ApiError("VALIDATION_FAILED");
       const result = await database().transaction(async (tx) => {
-        const [row] = await tx.select({ veterinarianId: veterinaryRequests.acceptedVeterinarianId, version: veterinaryRequests.version })
+        const [row] = await tx.select({ clinic:veterinaryRequests.clinicId,requester:veterinaryRequests.requesterId,veterinarianId: veterinaryRequests.acceptedVeterinarianId, version: veterinaryRequests.version })
           .from(veterinaryRequests).where(eq(veterinaryRequests.id, id)).for("update");
         if (!row || row.veterinarianId !== actor) throw new ApiError("NOT_FOUND");
         if (row.version !== version) throw new ApiError("CONFLICT");
         const submittedAt = now();
         const credentialId = await requireProfessionalCredential(tx, actor, "veterinarian", submittedAt);
+        let signedClinic:string|undefined;
+        if(row.clinic){
+          const [staff]=await tx.select({name:clinics.name}).from(clinicStaff)
+            .innerJoin(clinics,eq(clinics.id,clinicStaff.clinicId))
+            .where(and(eq(clinicStaff.clinicId,row.clinic),eq(clinicStaff.userId,actor),
+              ne(clinicStaff.role,"applicant"),eq(clinics.verifiedStatus,"verified"))).for("share");
+          if(!staff)throw new ApiError("FORBIDDEN");
+          signedClinic=staff.name;
+        }
         const [veterinarian] = await tx.select({ name: users.username }).from(users).where(eq(users.id, actor));
         const [saved] = await tx.insert(veterinaryResults).values({
-          requestId: id, veterinarianId: actor, credentialId, veterinarianName: veterinarian?.name, note, createdAt: submittedAt,
+          requestId: id, veterinarianId: actor, credentialId, veterinarianName: veterinarian?.name, note,prescription:prescription&&{...prescription,signedClinic}, createdAt: submittedAt,
         }).onConflictDoNothing().returning({ requestId: veterinaryResults.requestId });
         if (!saved) throw new ApiError("CONFLICT");
+        if(prescription?.revisit)await tx.insert(visitReminders).values({
+          requestId:id,userId:row.requester,item:-1,sequence:0,title:"ویزیت مجدد",dueAt:new Date(prescription.revisit),
+        });
         await tx.update(veterinaryRequests).set({ version: version + 1 }).where(eq(veterinaryRequests.id, id));
         await tx.insert(auditLogs).values({ actorId: actor, action: "veterinary.result_recorded", resourceKind: "veterinary_request",
           resourceId: id, requestId: ctx.requestId, changes: { version: version + 1 } });

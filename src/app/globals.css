@@ -41,3 +41,10 @@ p {
 :where(dialog, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [popover]) *::-webkit-scrollbar {
   display: none;
 }
+
+:where(body) :is(input:not([type=checkbox],[type=radio],[type=file],[type=hidden],[type=range],[type=color],[type=submit],[type=button]),textarea,select):not([hidden]) {
+  min-inline-size:0;max-inline-size:100%;min-block-size:44px;border:1px solid #96beaf;border-radius:.9rem;
+  padding:.62rem .8rem;color:#153c33;background:linear-gradient(130deg,#ffffffed,#f4fffaad);
+  box-shadow:inset 0 1px 0 #fff,0 3px 9px #164b3909;backdrop-filter:blur(8px);font:inherit;
+}
+:where(body) :is(input,textarea,select):focus-visible {outline:3px solid #41af8c55;outline-offset:2px;border-color:#24785d}

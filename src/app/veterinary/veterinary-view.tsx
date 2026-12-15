@@ -1,5 +1,9 @@
 "use client";
 
+import {Booking} from "./booking";
+import {Composer,Examples,Identity,PrescriptionButton,tehranTime,when} from "./prescription";
+import type {Card,PatientInfo} from "@/shared/contracts/visit-care";
+import {useSearchParams} from "next/navigation";
 import visits from "./visits.module.css";
 import { useEffect, useReducer, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -13,9 +17,9 @@ function visitLabel(row: Summary) {
   return row.place === "home" ? "ویزیت در منزل" : row.place ? "ویزیت در محله" : "ویزیت آنلاین";
 }
 const progress={waiting:"در انتظار دامپزشک",offered:"در انتظار انتخاب شما",in_progress:"در حال انجام",completed:"انجام شده"};
-type HistoryRow=Summary & {createdAt:string;role:"requester"|"veterinarian";status:keyof typeof progress};
+type HistoryRow=Summary & Card & {createdAt:string;role:"requester"|"veterinarian";status:keyof typeof progress};
 type Detail = Summary & {
-  meetingPoint: string | null; acceptedMessage?: string;
+  patient?:PatientInfo;clinic?:string;meetingPoint: string | null; acceptedMessage?: string;
   description: string; version: number; catId: string | null; acceptedVeterinarianId: string | null;
   role: "requester" | "veterinarian"; attachmentUrls: string[];
   offers: { id: string; message: string; veterinarianName: string | null }[];
@@ -44,9 +48,11 @@ function reduce(state: State, intent: Intent): State {
 const endpoint = "veterinary-requests";
 
 export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: boolean }) {
-  const [place,setPlace]=useState("neighborhood");
+  const [reset,setReset]=useState(0);
   const mode=local?"in-person":"online";
-  const [state, dispatch] = useReducer(reduce, { selected: null, data: null, revision: 0, busy: false, error: "", notice: "" });
+  const param=useSearchParams().get("request");
+  const requested=param&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(param)?param:null;
+  const [state, dispatch] = useReducer(reduce, { selected: requested, data: null, revision: 0, busy: false, error: "", notice: "" });
   const { selected, revision } = state;
   useEffect(() => {
     const controller = new AbortController();
@@ -89,15 +95,18 @@ export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: 
       const mediaIds = [];
       for (const file of files) mediaIds.push(await uploadPhoto(file));
       const created=await api<{ id: string }>(endpoint, write("POST", {
-        visit: local ? { place, area:value(fields,"area"), window:value(fields,"window"), meetingPoint:value(fields,"meetingPoint") } : undefined,
+        provider:value(fields,"provider")||undefined,
+        patient:{name:value(fields,"patientName")||"بی‌نام",age:value(fields,"age"),sex:value(fields,"sex"),marks:value(fields,"marks")},
+        visit: local ? { place:"home", area:value(fields,"area"), window:when(tehranTime(value(fields,"window"))), meetingPoint:value(fields,"meetingPoint") } : undefined,
         subject: value(fields, "subject"), description: value(fields, "description"), mediaIds,
       }));
-      form.reset();
+      form.reset();setReset(v=>v+1);
       return created;
     }, local ? "درخواست حضوری ثبت شد. پس از دریافت پیشنهاد، پزشک را انتخاب کنید." : "درخواست ثبت شد.");
   }
   const { data } = state;
   const detail = data?.detail;
+  useEffect(()=>{if(detail)document.getElementById("veterinary-detail")?.focus();},[detail]);
   const queue = data?.queue ?? [];
   const history = data?.mine ?? [];
   return <>
@@ -111,23 +120,9 @@ export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: 
           <strong>مشاورهٔ آنلاین برای گربه</strong>
           <p>شرح مشکل و عکس‌ها را برای دامپزشک منتخب بفرستید. فقط عنوان درخواست در صف پزشکان نمایش داده می‌شود.</p>
         </div>}
-        {local && <fieldset className={visits.fields}>
-          <legend>دامپزشک کجا بیاید؟</legend>
-          <div className={visits.switcher}>
-            <button type="button" aria-pressed={place==="neighborhood"} onClick={()=>setPlace("neighborhood")}>در محله</button>
-            <button type="button" aria-pressed={place==="home"} onClick={()=>setPlace("home")}>در منزل</button>
-          </div>
-          <p>دامپزشکان تأییدشده عنوان، محدوده و زمان پیشنهادی را می‌بینند و داوطلبانه اعلام آمادگی می‌کنند. برای قطعی شدن ویزیت، پیشنهاد پزشک را بپذیرید.</p>
-          <label>شهر و محله<input name="area" required minLength={2} maxLength={80} placeholder="مثلاً تهران، یوسف‌آباد" /></label>
-          <label>روز و بازهٔ زمانی پیشنهادی<input name="window" required minLength={3} maxLength={100} placeholder="مثلاً ۲۵ آذر، ساعت ۱۶ تا ۱۸" /></label>
-          <label key={place}>{place==="home"?"نشانی دقیق منزل":"نقطهٔ دقیق قرار در محله"}
-            <textarea name="meetingPoint" required minLength={5} maxLength={350} aria-describedby="private-point" />
-          </label>
-          <small id="private-point">نشانی دقیق فقط برای شما و پزشک منتخب در طول ویزیت قابل مشاهده است. آدرس یا شماره تماس را در عنوان، محله و زمان ننویسید.</small>
-        </fieldset>}
+        <Booking key={reset} local={local}/>
         <label>عنوان درخواست برای صف پزشکان <input name="subject" required minLength={2} maxLength={100} /></label>
         <label>شرح خصوصی <textarea name="description" rows={5} placeholder={local?"شرح مشکل گربه و شرایط دسترسی به آن":"سن گربه، نشانه‌ها، زمان شروع و سابقهٔ درمان"} required minLength={2} maxLength={2000} /></label>
-        <label>عکس خصوصی (حداکثر ۴) <input name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple /></label>
         <Button type="submit" disabled={state.busy||!data}>{local?"ثبت درخواست ویزیت حضوری":"ثبت درخواست ویزیت آنلاین"}</Button>
       </form>
     {data && <>
@@ -136,16 +131,22 @@ export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: 
         {!history.length ? <p>هنوز درخواستی ثبت نشده است.</p> : <ul>{history.map(row=><li key={row.id}>
           <button disabled={state.busy} aria-expanded={selected===row.id}
             onClick={()=>dispatch({type:"choose",id:selected===row.id?null:row.id})}>
-            <span><strong>{row.subject}</strong>
+            <span><strong>{row.patient?.name && row.patient.name+" · "}{row.subject}</strong>
               <small>{row.role==="veterinarian"?"پزشک منتخب · ":""}{visitLabel(row)} · <time dateTime={row.createdAt}>{dateFormat.format(new Date(row.createdAt))}</time></small>
             </span>
             <b data-status={row.status}>{progress[row.status]}</b>
           </button>
+          <div className={visits.line}>
+            {row.patient&&<Identity patient={row.patient}/>}
+            {row.hasRx&&<PrescriptionButton id={row.id}/>}
+          </div>
         </li>)}</ul>}
+        {process.env.NODE_ENV==="development"&&<Examples local={local}/>}
       </section>
       {detail && <section aria-labelledby="veterinary-detail" className={styles.card}>
-        <h2 id="veterinary-detail">{detail.subject}</h2>
-        <strong>{visitLabel(detail)}</strong>
+        <h2 id="veterinary-detail" tabIndex={-1}>{detail.subject}</h2>
+        <strong>{visitLabel(detail)} {detail.clinic}</strong>
+        {detail.patient&&<Identity patient={detail.patient}/>}
         {detail.place && <div className={visits.summary}>
           <p>{detail.area} · {detail.window}</p>
           {detail.meetingPoint && <p>محل قرار • {detail.meetingPoint}</p>}
@@ -166,16 +167,8 @@ export function VeterinaryView({ canOffer, local }: { canOffer: boolean; local: 
         {detail.result ? <>
           <h3>نتیجهٔ دامپزشک</h3><p>{detail.result.note}</p>
           <p>{detail.result.veterinarianName ?? "دامپزشک منتخب"} · صلاحیت معتبر در زمان ثبت · <time dateTime={detail.result.createdAt}>{dateFormat.format(new Date(detail.result.createdAt))}</time></p>
-        </> : detail.role === "veterinarian" ? <form className={styles.form} onSubmit={(event) => {
-          event.preventDefault();
-          const fields = new FormData(event.currentTarget);
-          void mutate(() => api(`${endpoint}/${detail.id}/result`, write("POST", {
-            note: value(fields, "note"), version: detail.version,
-          })), "نتیجه ثبت شد.");
-        }}>
-          <label>نتیجهٔ خصوصی <textarea name="note" required minLength={2} maxLength={4000} /></label>
-          <Button type="submit" disabled={state.busy}>ثبت نتیجه</Button>
-        </form> : detail.acceptedVeterinarianId && <p>در انتظار نتیجهٔ دامپزشک</p>}
+        </> : detail.role === "veterinarian" ? <Composer key={detail.id} name={detail.patient?.name||detail.subject} clinic={detail.clinic} busy={state.busy}
+          save={draft=>void mutate(()=>api(`${endpoint}/${detail.id}/result`,write("POST",{...draft,version:detail.version})),"نتیجه ثبت شد.")}/> : detail.acceptedVeterinarianId && <p>در انتظار نتیجهٔ دامپزشک</p>}
       </section>}
       {canOffer && <section aria-labelledby="veterinary-queue">
         <h2 id="veterinary-queue">صف درخواست‌های باز</h2>

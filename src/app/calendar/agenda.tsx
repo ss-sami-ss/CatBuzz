@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import {VisitEvents} from "./visit-alerts";
 import { useEffect, useReducer, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -55,7 +56,7 @@ const noticeLabels: Record<string, string> = {
   "help.resolved": "برای گزارش کمک نتیجه ثبت شد",
 };
 
-export function Agenda() {
+export function Agenda({user}:{user:string|null}) {
   const [state, dispatch] = useReducer(reduce, initial);
   useEffect(() => {
     dispatch({ type: "initialize", date: today(), push: typeof Notification === "undefined" ? "unavailable" : Notification.permission });
@@ -153,6 +154,7 @@ export function Agenda() {
       </section>
       <section className={styles.panel} aria-labelledby="inbox-heading">
         <h2 id="inbox-heading">مرکز اعلان‌ها</h2>
+        {user&&start&&end&&<VisitEvents user={user} start={dayStart(start)} end={dayStart(end)}/>}
         {state.inboxError ? <p role="alert">اعلان‌ها بارگذاری نشدند. <Button onClick={refresh}>تلاش دوباره</Button></p> :
           !inbox ? <p role="status"><Skeleton height="2rem" /> در حال بارگذاری اعلان‌ها…</p> : <>
             {inbox.rows.length === 0 ? <p>هنوز اعلانی ندارید.</p> : <ul>{inbox.rows.map((notice) => <li key={notice.id}>
@@ -176,7 +178,7 @@ export function Agenda() {
               <Button type="submit" disabled={state.pending}>ذخیرهٔ ترجیحات</Button>
             </form>
           </>}
-        <p>اعلان مرورگر غیرفعال است. اعلان‌ها در همین مرکز نمایش داده می‌شوند.
+        <p>برای یادآوری نسخه، اعلان این دستگاه را در بخش دارو فعال کنید.
           {state.push && " وضعیت مجوز مرورگر " + {
             denied: "رد شده", granted: "مجاز", default: "هنوز تعیین نشده", unavailable: "در دسترس نیست",
           }[state.push] + "."}

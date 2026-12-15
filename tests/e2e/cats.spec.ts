@@ -270,7 +270,7 @@ test("registers an unknown cat with two photos and serves only published derivat
     const veterinary = page.getByRole("form", { name: "ثبت درخواست دامپزشکی" });
     await veterinary.getByLabel("عنوان درخواست برای صف پزشکان").fill("درخواست آزمایشی دامپزشکی");
     await veterinary.getByLabel("شرح خصوصی").fill("شرح آزمایشی خصوصی");
-    await veterinary.getByLabel("عکس خصوصی").setInputFiles({ name: "sample.jpg", mimeType: "image/jpeg", buffer: photo });
+    await veterinary.locator('input[type="file"]').first().setInputFiles({ name: "sample.jpg", mimeType: "image/jpeg", buffer: photo });
     await veterinary.getByRole("button", { name: "ثبت درخواست" }).click();
     await expect(page.getByText("درخواست ثبت شد.")).toBeVisible({ timeout: 20_000 });
     const imagePath = await page.getByRole("link", { name: "عکس خصوصی 1" }).getAttribute("href");
@@ -333,28 +333,8 @@ test("requester and verified veterinarian finish a request in the browser", asyn
     await form.getByRole("button", { name: "ثبت درخواست" }).click();
     await expect(page.getByText("درخواست ثبت شد.")).toBeVisible();
     const doctor = await doctorContext.newPage();
-    const placementId = randomUUID();
-    const instructionId = randomUUID();
-    await doctor.route("**/api/v1/me/foster-medication-options", (route) => route.fulfill({ json: { data: [{
-      placementId, instructionId, catName: "گربهٔ آزمایشی", note: "دستور نمونه", fromDate: "2099-12-01", toDate: "2099-12-04",
-    }] } }));
-    await doctor.route("**/api/v1/placements/" + placementId + "/medication", (route) => {
-      expect(route.request().headers()["idempotency-key"]).toBeTruthy();
-      expect(route.request().postDataJSON()).toEqual({
-        instructionId, recurrence: "daily", startDate: "2099-12-01", endDate: "2099-12-03", localTime: "10:00",
-      });
-      return route.fulfill({ status: 201, json: { data: { id: randomUUID() } } });
-    });
-    await doctor.goto("/veterinary");
-    const medication = doctor.getByRole("form", { name: "تنظیم نوبت دارو" });
-    await medication.getByLabel("دستور و نگهداری").selectOption(placementId + "/" + instructionId);
-    await expect(medication.getByText("دستور نمونه")).toBeVisible();
-    await medication.getByLabel("تکرار").selectOption("daily");
-    await medication.getByLabel("تاریخ شروع").fill("2099-12-01");
-    await medication.getByLabel("آخرین تاریخ برنامه").fill("2099-12-03");
-    await medication.getByLabel("ساعت به وقت تهران").fill("10:00");
-    await medication.getByRole("button", { name: "ثبت برنامهٔ دارو" }).click();
-    await expect(doctor.getByText("برنامهٔ نوبت‌های دارو ثبت شد.")).toBeVisible();
+    await doctor.goto("/veterinary/online");
+    await expect(doctor.getByRole("form",{name:"تنظیم نوبت دارو"})).toHaveCount(0);
     const queue = doctor.getByRole("region", { name: "صف درخواست‌های باز" });
     const offer = queue.locator("form").filter({ has: doctor.getByRole("heading", { name: title }) });
     await expect(offer).toBeVisible();
@@ -362,16 +342,25 @@ test("requester and verified veterinarian finish a request in the browser", asyn
     await offer.getByLabel("متن پیشنهاد").fill("پیشنهاد آزمایشی پزشک");
     await offer.getByRole("button", { name: "ارسال پیشنهاد" }).click();
     await expect(doctor.getByText("پیشنهاد ثبت شد.")).toBeVisible();
-    await page.getByRole("region", { name: "درخواست‌های من" }).getByRole("button", { name: title }).click();
+    await page.reload();
+    await page.getByRole("region", { name: "سابقهٔ درخواست‌های آنلاین" }).getByRole("button", { name: title }).click();
     await page.getByRole("button", { name: "پذیرش پیشنهاد" }).click();
     await expect(page.getByText("در انتظار نتیجهٔ دامپزشک")).toBeVisible();
     await doctor.reload();
-    await doctor.getByRole("region", { name: "درخواست‌های من" }).getByRole("button", { name: title }).click();
+    await doctor.getByRole("region", { name: "سابقهٔ درخواست‌های آنلاین" }).getByRole("button", { name: title }).click();
     await expect(doctor.getByText(privateText)).toBeVisible();
     await doctor.getByLabel("نتیجهٔ خصوصی").fill("نتیجهٔ آزمایشی دامپزشک");
-    await doctor.getByRole("button", { name: "ثبت نتیجه" }).click();
+    await doctor.getByRole("button",{name:"افزودن دارو"}).click();
+    await doctor.getByLabel("نام دارو").fill("داروی فرضی");
+    await doctor.getByLabel("مقدار و روش مصرف").fill("نمایشی");
+    await doctor.getByLabel("فاصله به ساعت").fill("8");
+    await doctor.getByLabel("تعداد نوبت").fill("3");
+    await doctor.getByRole("button",{name:"بازبینی نسخه"}).click();
+    await doctor.getByRole("button",{name:"زدن مهر بیمار"}).click();
+    await doctor.getByRole("button",{name:"ارسال نسخه و نتیجه"}).click();
     await expect(doctor.getByText("نتیجه ثبت شد.")).toBeVisible();
-    await page.getByRole("region", { name: "درخواست‌های من" }).getByRole("button", { name: title }).click();
+    await page.reload();
+    await page.getByRole("region", { name: "سابقهٔ درخواست‌های آنلاین" }).getByRole("button", { name: title }).click();
     await expect(page.getByText("نتیجهٔ آزمایشی دامپزشک")).toBeVisible();
     await expect(page.getByText(/صلاحیت معتبر در زمان ثبت/)).toBeVisible();
   } finally {

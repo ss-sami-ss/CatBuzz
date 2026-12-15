@@ -1,3 +1,4 @@
+import {AlertCount} from "./calendar/visit-alerts";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { eq } from "drizzle-orm";
@@ -44,7 +45,7 @@ export async function SiteShell({ children }: { children: React.ReactNode }) {
         <WeatherControl />
         {userId && <div className={styles.shortcuts}>
           <Link href="/messages" aria-label="پیام‌ها"><svg viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 3V6a2 2 0 0 1 2-2Z M8 9h8m-8 4h5"/></svg></Link>
-          <Link href="/calendar#inbox-heading" aria-label="اعلان‌ها"><svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0q0 4 2 7H3q2-3 2-7M10 20q2 2 4 0"/></svg></Link>
+          <Link href="/calendar#inbox-heading" aria-label="اعلان‌ها" style={{position:"relative"}}><AlertCount key={userId} user={userId}/><svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0q0 4 2 7H3q2-3 2-7M10 20q2 2 4 0"/></svg></Link>
         </div>}
       </nav>
     </header>
