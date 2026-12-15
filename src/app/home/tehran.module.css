@@ -123,3 +123,5 @@
 .credits summary{display:grid;place-items:center;border-radius:50%;background:#fffffff0;color:#143d35;font:700 20px/1 sans-serif;width:34px;height:34px;cursor:pointer;list-style:none;box-shadow:0 2px 8px #1234}
 .credits span{position:absolute;bottom:40px;left:0;display:grid;gap:.25rem;background:white;color:#174c41;padding:.7rem;border-radius:.75rem;width:min(215px,70vw);font-size:.74rem}
 .credits a{color:inherit}
+
+.toolbar[data-compact-toolbar] .currentWeather > [data-condition] {transform:scale(.75);margin:-4px}

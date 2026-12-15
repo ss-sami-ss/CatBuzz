@@ -89,7 +89,7 @@ export function TehranLayer({ need,onCat,compact, map, Marker, slot, selected, s
       <span dir="ltr"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a><a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles / SRTM</a><a href="https://open-meteo.com/">Open-Meteo</a></span>
     </details>
     <div className={styles.toolbar} data-compact-toolbar={compact||undefined}>
-      <small className={styles.currentWeather} aria-live="polite">تهران {live&&<WeatherIcon icon={live.icon}/>} · {seasons[today]} · {weather.description || "در حال دریافت هوا…"}
+      <small className={styles.currentWeather} aria-live="polite">تهران {!compact&&live&&<WeatherIcon icon={live.icon}/>} · {seasons[today]} {compact&&live&&<WeatherIcon icon={live.icon}/>} · {weather.description || "در حال دریافت هوا…"}
         {weather.temperature !== undefined && <bdi dir="ltr">{weather.temperature.toLocaleString("fa-IR")}°C</bdi>}</small>
       {!compact && <>{!simple && <div className={styles.atmosphere}>
         <small>پیش‌نمایش آزمایشی فصل و بارش</small>

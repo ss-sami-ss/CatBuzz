@@ -395,7 +395,18 @@
 .roleGrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.6rem; margin-block:1rem; }
 .roleGrid :is(a,button) { font:inherit;cursor:pointer; display:flex; align-items:center; gap:.5rem; background:#f2faf5; border:1px solid #adcabe; border-radius:14px; padding:.85rem; color:#164a3e; text-decoration:none; }
 .roleGrid :is(a,button):is(:hover,[aria-current]) { background:#cef1df; border-color:#338262; }
-@media(max-width:620px){.shortcuts{display:none}}
+@media(max-width:460px){
+  .header:has(.shortcuts){padding-inline:8px;gap:4px}
+  .headerActions:not([data-guest]){gap:4px}
+  .header .profileTrigger{inline-size:44px}
+  .profileUsername{display:none}
+  .shortcuts a{width:34px}
+  .header:has(.shortcuts) .brand{font-size:.88rem;gap:4px}
+}
+@media(max-width:354px){
+  .header:has(.shortcuts) .brand{font-size:0;gap:0}
+  .header:has(.shortcuts) .brand span{font-size:1rem}
+}
 
 .header .weather summary bdi{font-size:.9rem;font-weight:700;white-space:nowrap}
 .weatherIcon[data-condition="unknown"]{text-align:center;line-height:32px}
@@ -409,3 +420,7 @@
 .weatherPanel input { border:1px solid #81ac9e; border-radius:.8rem; padding:.5rem .75rem; background:white; color:#153e34; min-width:0 }
 .weatherPanel form, .weatherPanel label {min-width:0}
 .weatherPanel button:disabled {opacity:.65}
+
+.cityRow {display:flex;align-items:center;justify-content:space-between}
+.cityRow button {display:grid;place-items:center;width:44px;height:44px;color:#155747;background:#e5f4ed;border:1px solid #badacf;border-radius:14px;cursor:pointer}
+.cityRow button:hover {background:#cdebe0}

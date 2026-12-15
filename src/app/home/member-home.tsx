@@ -82,8 +82,7 @@ async function LocalMap(){
 
 const loading=<p role="status" className={s.panel}>در حال دریافت اطلاعات…</p>;
 export function MemberHome(){
-  return <main className={s.dashboard}>
-    <h1>خانهٔ من</h1>
+  return <main className={s.dashboard} aria-label="خانه">
     <div className={s.banners}>
       <CareSlides/>
       <Suspense fallback={loading}><Rescue/></Suspense>

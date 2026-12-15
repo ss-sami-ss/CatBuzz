@@ -114,17 +114,23 @@ export function WeatherControl() {
       <bdi dir="ltr">{temperature??"–"}°C</bdi>
     </summary>
     <div className={styles.weatherPanel}>
-      <button type="button" className={styles.quiet} disabled={state.busy} onClick={gps}>استفاده از موقعیت من</button>
       <form onSubmit={manual}>
-        <label>انتخاب شهر
-          <input type="search" list="weather-cities" placeholder="نام شهر را بنویسید" autoComplete="off"
+        <div className={styles.cityRow}>
+          <label htmlFor="weather-city">انتخاب شهر</label>
+          <button type="button" aria-label="استفاده از موقعیت من" title="استفاده از موقعیت من" disabled={state.busy} onClick={gps}>
+            <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none"/>
+              <path d="M12 1v3.5M12 19.5V23M1 12h3.5M19.5 12H23"/>
+            </svg>
+          </button>
+        </div>
+        <input id="weather-city" type="search" list="weather-cities" placeholder="نام شهر را بنویسید" autoComplete="off"
             maxLength={80} value={city} disabled={state.busy} onChange={e=>{
               const value=e.target.value;
               setCity(value);
               setMatches(options.filter(p=>p.name===value && !cities.includes(p)));
               setNotice("");
             }}/>
-        </label>
         <datalist id="weather-cities">{options.map(p=><option key={p.name+p.latitude+p.longitude} value={p.name}/>)}</datalist>
         {notice && <small role="status">{notice}</small>}
         {state.error && <small role="alert">{state.error}</small>}

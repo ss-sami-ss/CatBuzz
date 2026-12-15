@@ -17,9 +17,31 @@ async function run(){
  for(const width of [1440,360]){
  await page.setViewportSize({width,height:800});
  if(process.argv.includes("--member-home")){
+   if(process.argv.includes("--night-header"))await page.route("https://api.open-meteo.com/**",
+     route=>route.fulfill({json:{current:{temperature_2m:8,weather_code:0,is_day:0}}}));
    await page.goto("/");
-   await expect(page.getByRole("heading",{name:"خانهٔ من"})).toBeVisible();
+   await expect(page.getByRole("main",{name:"خانه"})).toBeVisible();
+   await expect(page.getByRole("heading",{name:"خانهٔ من"})).toHaveCount(0);
+   for(const name of ["پیام‌ها","اعلان‌ها"])await expect(page.locator("header").getByRole("link",{name,exact:true})).toBeVisible();
+   const weather=page.locator("header summary").filter({has:page.locator("bdi")});
+   await weather.click();
+   const gps=page.getByRole("button",{name:"استفاده از موقعیت من"});
+   await expect(gps).toBeVisible();
+   const label=await page.locator('label[for="weather-city"]').boundingBox();
+   expect((await gps.boundingBox())!.x).toBeLessThan(label!.x);
+   await weather.click();
    await expect(page.locator("canvas[data-buildings]")).toBeVisible({timeout:45000});
+   if(process.argv.includes("--night-header")){
+     const moon=page.locator('[data-compact-toolbar] [data-condition="🌙"]');
+     await expect(moon).toBeVisible();
+     expect((await moon.boundingBox())!.width).toBeLessThan(30);
+     expect(await moon.evaluate(node=>{
+       const range=document.createRange();
+       range.setStart(node.parentElement!,0);
+       range.setEndBefore(node);
+       return range.toString();
+     })).toMatch(/بهار|تابستان|پاییز|زمستان/);
+   }
    await expect(page.getByRole("region",{name:"گربه‌های نیازمند نگهداری"})).toBeVisible();
    await expect(page.getByRole("region",{name:"آمادهٔ سرپرستی"})).toBeVisible();
    await page.getByRole("button",{name:"فیلتر",exact:true}).click();
