@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useReducer, type ReactNode } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { RecordsTable, recordDate, recordTime } from "@/components/ui/records-table";
 import { MissionMetrics, VerifiedMissionActivity } from "@/shared/contracts/missions";
 import { api, Failure } from "../caregivers/data";
 import styles from "./mission-insights.module.css";
@@ -53,18 +54,17 @@ const activitySchema = z.array(VerifiedMissionActivity);
 const missionNames = { transport: "جابه‌جایی", feeding: "غذا و آب", vet_visit: "ویزیت دامپزشکی",
   trapping: "زنده‌گیری", foster: "نگهداری موقت", medication: "دارورسانی", other: "سایر مأموریت‌ها" };
 const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "Asia/Tehran" });
-const timestamp = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" });
 const number = new Intl.NumberFormat("fa-IR");
 
 export function VerifiedActivityView() {
   return <DataPanel endpoint="me/activity" schema={activitySchema} denied="این سابقه برای حساب فعال در دسترس است.">
-    {(rows) => rows.length ? <ol className={styles.timeline} aria-label="فعالیت‌های تأییدشده">
-      {rows.map((row, index) => <li key={`${row.type}-${row.verifiedAt}-${index}`}>
-        <strong>{missionNames[row.type]}</strong>
-        <time dateTime={row.verifiedAt}>{timestamp.format(new Date(row.verifiedAt))}</time>
-        <span>تأیید پایان توسط مسئول مأموریت</span>
-      </li>)}
-    </ol> : <p>هنوز مأموریت تأییدشده‌ای در سابقهٔ شما ثبت نشده است.</p>}
+    {(rows) => rows.length ? <RecordsTable label="فعالیت‌های تأییدشده" columns={["مأموریت","تاریخ تأیید","ساعت تهران","وضعیت"]}
+      rows={rows.map((row,index)=>({id:`${row.type}-${row.verifiedAt}-${index}`,cells:[
+        <strong>{missionNames[row.type]}</strong>,
+        <time dateTime={row.verifiedAt}>{recordDate.format(new Date(row.verifiedAt))}</time>,
+        <time dateTime={row.verifiedAt}>{recordTime.format(new Date(row.verifiedAt))}</time>,
+        "پایان تأیید شده توسط مسئول مأموریت",
+      ]}))}/> : <p>هنوز مأموریت تأییدشده‌ای در سابقهٔ شما ثبت نشده است.</p>}
   </DataPanel>;
 }
 

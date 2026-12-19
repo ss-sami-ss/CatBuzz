@@ -53,10 +53,30 @@ export function CatMap({ need=null, filterButton, compact = false, tehran = fals
   const chooseVet = useCallback((id: string) => setDetail(id ? { kind: "vet", id } : null), []);
   const [error, setError] = useState(false);
   const [moved, setMoved] = useState(false);
+  const [mapZoom, setMapZoom] = useState(0);
   const [location, setLocation] = useState<"idle" | "loading" | "unavailable">("idle");
-  const colors = useMemo(() => tehran ? catColors(cats) : [], [tehran, cats]);
+  const detailZoom = tehran && mapZoom >= 16;
+  const displayedCats = useMemo(() => {
+    const sampleGroups = tehran ? clusters.filter(group => group.sampleMembers?.length) : [];
+    const samples = sampleGroups.flatMap(group => {
+      const members = group.sampleMembers ?? [];
+      return (detailZoom ? members : members.slice(0, 1)).map((member, index) => {
+        const columns = Math.ceil(Math.sqrt(members.length));
+        const row = Math.floor(index / columns);
+        const rows = Math.ceil(members.length / columns);
+        const rowLength = Math.min(columns, members.length - row * columns);
+        const offset: [number, number] = detailZoom
+          ? [(index % columns - (rowLength - 1) / 2) * 47, (row - (rows - 1) / 2) * 52]
+          : [35, 18];
+        return { ...member, center: group.center, offset, sample: true as const };
+      });
+    });
+    return [...cats.map(cat => ({ ...cat, offset: undefined })), ...(detailZoom ? samples : samples.slice(0, 4))];
+  }, [cats, clusters, detailZoom, tehran]);
+  const colors = useMemo(() => tehran ? catColors(displayedCats) : [], [tehran, displayedCats]);
   const markers = useRef<LibreMarker[]>([]);
   const remember = useCallback((map: LibreMap, hasMoved: boolean) => {
+    setMapZoom(map.getZoom());
     saveCamera?.({
       center: map.getCenter().toArray(), zoom: map.getZoom(), moved: hasMoved,
     });
@@ -100,6 +120,7 @@ export function CatMap({ need=null, filterButton, compact = false, tehran = fals
         setError(false);
         window.clearTimeout(timeout);
         setMoved(savedCamera?.moved ?? false);
+        setMapZoom(instance.getZoom());
         setEngine({ map: instance, Marker });
         instance.on("moveend", () => remember(instance, true));
         instance.on("click", () => setDetail(null));
@@ -122,7 +143,7 @@ export function CatMap({ need=null, filterButton, compact = false, tehran = fals
 
   useEffect(() => {
     if (!engine || error) return;
-    markers.current = cats.map((cat, index) => {
+    markers.current = displayedCats.map((cat, index) => {
       const name = cat.name ?? "بی‌نام";
       const urgent = cat.needs.includes("urgent");
       const button = document.createElement("button");
@@ -156,18 +177,18 @@ export function CatMap({ need=null, filterButton, compact = false, tehran = fals
         select(cat.id);
         if (tehran) setDetail({ kind: "cat", id: cat.id });
       });
-      return new engine.Marker({ element: button }).setLngLat(cat.center).addTo(engine.map);
+      return new engine.Marker({ element: button, offset: cat.offset }).setLngLat(cat.center).addTo(engine.map);
     });
 
     return () => {
       for (const marker of markers.current) marker.remove();
       markers.current = [];
     };
-  }, [cats, colors, engine, error, select, tehran]);
+  }, [displayedCats, colors, engine, error, select, tehran]);
 
   useEffect(() => {
     if (!engine || error) return;
-    const groupMarkers = clusters.map(({ center, count, cellId, sampleMembers }) => {
+    const groupMarkers = clusters.filter(group => !detailZoom || !group.sampleMembers?.length).map(({ center, count, cellId, sampleMembers }) => {
       const marker = document.createElement("button");
       marker.type = "button";
       if (tehran) Object.assign(marker.dataset, { point: "group", lng: center[0], lat: center[1] });
@@ -178,7 +199,7 @@ export function CatMap({ need=null, filterButton, compact = false, tehran = fals
       marker.addEventListener("click", event => {
         event.stopPropagation();
         const { map } = engine;
-        if (tehran && (sampleMembers?.length || map.getZoom() >= map.getMaxZoom())) {
+        if (tehran && map.getZoom() >= map.getMaxZoom()) {
           setDetail({kind:"group",id:cellId});
           return;
         }
@@ -191,14 +212,14 @@ export function CatMap({ need=null, filterButton, compact = false, tehran = fals
       return new engine.Marker({ element: marker }).setLngLat(center).addTo(engine.map);
     });
     return () => { for (const marker of groupMarkers) marker.remove(); };
-  }, [applyBounds, clusters, engine, error, remember, tehran]);
+  }, [applyBounds, clusters, detailZoom, engine, error, remember, tehran]);
 
   useEffect(() => {
     for (const marker of markers.current) {
       const button = marker.getElement();
       button.setAttribute("aria-pressed", String(button.dataset.catId === selectedId));
     }
-  }, [cats, engine, selectedId]);
+  }, [displayedCats, engine, selectedId]);
 
   useEffect(() => {
     if (!engine || !near) return;
@@ -222,7 +243,7 @@ export function CatMap({ need=null, filterButton, compact = false, tehran = fals
     return () => { window.clearTimeout(timer); map.off("moveend", update); };
   }, [engine, tehran, live, applyBounds, compact]);
 
-  const cat = detail?.kind === "cat" ? detail.hit ?? cats.find(v => v.id === detail.id) : undefined;
+  const cat = detail?.kind === "cat" ? detail.hit ?? displayedCats.find(v => v.id === detail.id) : undefined;
   const group = detail?.kind === "group" ? clusters.find(v => v.cellId === detail.id) : undefined;
   const vet = detail?.kind === "vet" ? vets?.find(v => v.id === detail.id) : undefined;
 
@@ -286,9 +307,10 @@ export function CatMap({ need=null, filterButton, compact = false, tehran = fals
                 </Link>)}
               </> : <p>این گربه‌ها موقعیت عمومی مشترکی دارند. محل دقیق آن‌ها نمایش داده نمی‌شود.</p>}
             </> : <>
-            {cat ? <span aria-hidden="true" className={styles.face} style={{ backgroundColor: colors[cats.findIndex(item=>item.id===cat.id)] ?? "#f6bd69" }} />
+            {cat ? <span aria-hidden="true" className={styles.face} style={{ backgroundColor: colors[displayedCats.findIndex(item=>item.id===cat.id)] ?? "#f6bd69" }} />
               : <span className={styles.clinicIcon} aria-hidden="true" />}
             <strong>{vet?.name ?? cat?.name ?? "گربهٔ بی‌نام"}</strong>
+            {cat && "sample" in cat && !detail?.hit && <Link href={"/cats/"+cat.id}>نمونه · مشاهدهٔ پرونده</Link>}
             {vet?.preview && <small>نمای آزمایشی · تأییدنشده</small>}
             {detail?.hit && <Link href={"/cats/"+detail.hit.id}>{detail.hit.sample?"نمونه · ":""}مشاهدهٔ پرونده</Link>}
             {vet ? <><p>نشانی‌ — {vet.address || "ثبت نشده"}</p>

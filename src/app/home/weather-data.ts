@@ -1,10 +1,18 @@
 export type Place = { name: string; latitude: number; longitude: number };
-export const cities: Place[] = [
-  { name: "تهران", latitude: 35.69, longitude: 51.39 }, { name: "مشهد", latitude: 36.3, longitude: 59.6 },
-  { name: "اصفهان", latitude: 32.65, longitude: 51.67 }, { name: "شیراز", latitude: 29.59, longitude: 52.58 },
-  { name: "تبریز", latitude: 38.08, longitude: 46.29 }, { name: "کرج", latitude: 35.84, longitude: 50.97 },
-  { name: "رشت", latitude: 37.28, longitude: 49.58 }, { name: "اهواز", latitude: 31.32, longitude: 48.67 },
+export const cities: (Place & { aliases: string[] })[] = [
+  { name: "تهران", aliases: ["tehran", "teheran"], latitude: 35.69, longitude: 51.39 },
+  { name: "مشهد", aliases: ["mashhad", "mashad"], latitude: 36.3, longitude: 59.6 },
+  { name: "اصفهان", aliases: ["isfahan", "esfahan"], latitude: 32.65, longitude: 51.67 },
+  { name: "شیراز", aliases: ["shiraz"], latitude: 29.59, longitude: 52.58 },
+  { name: "تبریز", aliases: ["tabriz"], latitude: 38.08, longitude: 46.29 },
+  { name: "کرج", aliases: ["karaj"], latitude: 35.84, longitude: 50.97 },
+  { name: "رشت", aliases: ["rasht"], latitude: 37.28, longitude: 49.58 },
+  { name: "اهواز", aliases: ["ahvaz", "ahwaz"], latitude: 31.32, longitude: 48.67 },
 ];
+
+export function normalizeCity(value: string) {
+  return value.trim().toLowerCase().replace(/ي/g, "ی").replace(/ك/g, "ک");
+}
 export type Weather = { place: string; temperature: number; icon: string; description: string; intensity: number };
 
 export async function findPlaces(name: string): Promise<Place[]> {
@@ -12,9 +20,9 @@ export async function findPlaces(name: string): Promise<Place[]> {
   endpoint.search = new URLSearchParams({ name, count: "5", language: "fa" }).toString();
   const response = await fetch(endpoint, { signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error("Place search unavailable");
-  const { results } = await response.json() as { results?: (Place & { admin1?: string; country?: string })[] };
-  return (results ?? []).filter((row) => Number.isFinite(row.latitude) && Number.isFinite(row.longitude))
-    .map((row) => ({ ...row, name: [...new Set([row.name, row.admin1, row.country].filter(Boolean))].join("، ") }));
+  const { results } = await response.json() as { results?: Place[] };
+  return (results ?? []).filter(({ name, latitude, longitude }) =>
+    /\p{Script=Arabic}/u.test(name) && Number.isFinite(latitude) && Number.isFinite(longitude));
 }
 
 // Multiple mounted views may ask for the same forecast. Only share pending

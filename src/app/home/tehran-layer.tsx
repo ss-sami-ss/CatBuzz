@@ -90,10 +90,6 @@ export function TehranLayer({ need,onCat,compact, map, Marker, slot, selected, s
       setSimple(!simple);
 
     }}>{simple ? "نمای فصلی" : "نقشهٔ ساده"}</button>}
-    <details className={styles.credits}>
-      <summary aria-label="منابع نقشه" title="منابع نقشه">ⓘ</summary>
-      <span dir="ltr"><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a><a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles / SRTM</a><a href="https://open-meteo.com/">Open-Meteo</a></span>
-    </details>
     <div className={styles.toolbar} data-compact-toolbar={compact||undefined}>
       <small className={styles.currentWeather} aria-live="polite">تهران · {seasons[today]} {live&&<WeatherIcon icon={live.icon}/>} · {weather.description || "در حال دریافت هوا…"}
         {weather.temperature !== undefined && <bdi dir="ltr">{weather.temperature.toLocaleString("fa-IR")}°C</bdi>}</small>
@@ -122,8 +118,11 @@ export function TehranLayer({ need,onCat,compact, map, Marker, slot, selected, s
         {vets.map(v => <option key={v.id} value={v.id}>{v.name}{v.preview ? " · تأییدنشده" : ""}</option>)}
       </select>
       </>}
-
-
+      <small className={styles.credits} dir="ltr">
+        <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+        <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles / SRTM</a>
+        <a href="https://open-meteo.com/">Open-Meteo</a>
+      </small>
     </div>
   </>;
 }

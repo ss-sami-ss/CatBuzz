@@ -4,6 +4,7 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { RecordsTable } from "@/components/ui/records-table";
 import type { PublicCaregiverSummary } from "@/shared/contracts/caregivers";
 import { api, apiPage, Failure, message, value, write } from "./data";
 import styles from "../cats/cats.module.css";
@@ -203,8 +204,10 @@ export function CaregiverDirectory({ personal=false }:{personal?:boolean}) {
       <OwnStays revision={state.revision} />
       <section aria-labelledby="own-requests">
         <h2 id="own-requests">درخواست‌های من</h2>
-        {state.account.requests.length ? <ul className={styles.fundingList}>{state.account.requests.map((row) => <li key={row.id} className={styles.card}>
-          <strong>{kindLabels[row.kind]}</strong><span dir="ltr">{row.fromDate} – {row.toDate}</span><span>{statusLabels[row.status]}</span>
+        {state.account.requests.length ? <RecordsTable label="درخواست‌های نگهداری" columns={["نوع درخواست", "شروع", "پایان", "وضعیت", "پیگیری"]}
+          rows={state.account.requests.map(row => ({ id: row.id, cells: [
+          <strong>{kindLabels[row.kind]}</strong>, <time dateTime={row.fromDate}>{row.fromDate}</time>,
+          <time dateTime={row.toDate}>{row.toDate}</time>, statusLabels[row.status], <>
           {row.placementId && <Link href={"/caregivers/stays/" + row.placementId}>جزئیات نگهداری</Link>}
           {row.canDecide && <form onSubmit={(event) => {
             event.preventDefault();
@@ -223,7 +226,7 @@ export function CaregiverDirectory({ personal=false }:{personal?:boolean}) {
               reason: value(new FormData(event.currentTarget), "reason") }, "درخواست لغو شد.");
           }}><label>دلیل انصراف <input name="reason" required minLength={2} maxLength={500} /></label>
             <Button variant="secondary" type="submit" disabled={state.pending}>لغو درخواست پیش از تحویل</Button></form>}
-        </li>)}</ul> : <p>هنوز درخواستی ندارید.</p>}
+        </>] }))}/> : <p>هنوز درخواستی ندارید.</p>}
       </section>
       <details>
         <summary>پروفایل و زمان‌های نگهداری {profile && "‌(" + statusLabels[profile.status] + ")"}</summary>

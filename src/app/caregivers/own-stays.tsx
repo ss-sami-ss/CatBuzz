@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useReducer } from "react";
 import { Button } from "@/components/ui/button";
-import styles from "../cats/cats.module.css";
+import { RecordsTable } from "@/components/ui/records-table";
 import { api, Failure, message } from "./data";
 
 const kinds = { permanent: "سرپرستی دائم", foster: "خانهٔ موقت", sitting: "نگهداری گربهٔ خانگی" };
@@ -41,12 +41,13 @@ export function OwnStays({ revision }: { revision: number }) {
       <Button variant="secondary" onClick={() => dispatch({ type: "retry" })}>تلاش دوباره برای دریافت نگهداری‌ها</Button></> :
       !state.rows ? <p role="status">در حال دریافت نگهداری‌ها…</p> :
       state.rows.length === 0 ? <p>هنوز نگهداری یا واگذاری ثبت‌شده‌ای ندارید.</p> :
-      <ul className={styles.fundingList}>{state.rows.map((row) => <li key={row.id} className={styles.card}>
-        <strong>{kinds[row.kind]}{row.catNames.length > 0 && <> · {row.catNames.join("، ")}</>}</strong>
-        <span>{statuses[row.status]} · {row.role === "caregiver" ? "نگهدارنده یا سرپرست" : "درخواست‌دهنده یا واگذارکننده"}</span>
-        <span>شروع <time dateTime={row.fromDate}>{row.fromDate}</time>
-          {row.toDate && <> · پایان <time dateTime={row.toDate}>{row.toDate}</time></>}</span>
-        <Link href={"/caregivers/stays/" + row.id}>جزئیات نگهداری</Link>
-      </li>)}</ul>}
+      <RecordsTable label="نگهداری‌ها و واگذاری‌های من" columns={["نگهداری", "شروع", "پایان", "وضعیت و نقش", "جزئیات"]}
+        rows={state.rows.map(row => ({ id: row.id, cells: [
+          <strong>{kinds[row.kind]}{row.catNames.length > 0 && <> · {row.catNames.join("، ")}</>}</strong>,
+          <time dateTime={row.fromDate}>{row.fromDate}</time>,
+          row.toDate ? <time dateTime={row.toDate}>{row.toDate}</time> : "بدون تاریخ پایان",
+          <><strong>{statuses[row.status]}</strong><small>{row.role === "caregiver" ? "نگهدارنده یا سرپرست" : "درخواست‌دهنده یا واگذارکننده"}</small></>,
+          <Link href={"/caregivers/stays/" + row.id}>جزئیات نگهداری</Link>,
+        ] }))}/>}
   </section>;
 }

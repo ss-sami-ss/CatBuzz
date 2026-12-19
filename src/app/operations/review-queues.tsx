@@ -2,6 +2,7 @@
 
 import { useEffect, useReducer, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { RecordsTable, recordDate, recordTime } from "@/components/ui/records-table";
 import { api, Failure, message, value, write } from "../caregivers/data";
 import styles from "../cats/cats.module.css";
 
@@ -20,10 +21,11 @@ function reduce<T>(state: ReviewState<T>, event: ReviewEvent<T>): ReviewState<T>
   }
 }
 
-function ReviewQueue<T extends Entry>({ title, endpoint, render, accessMessage = "این صف به ورود با حساب بازبین مجاز نیاز دارد." }: {
+function ReviewQueue<T extends Entry>({ title, endpoint, columns, render, accessMessage = "این صف به ورود با حساب بازبین مجاز نیاز دارد." }: {
   title: string;
   endpoint: string;
-  render: (row: T, saved: () => void) => ReactNode;
+  columns: string[];
+  render: (row: T, saved: () => void) => ReactNode[];
   accessMessage?: string;
 }) {
   const [state, dispatch] = useReducer(reduce<T>, { rows: [], phase: "loading", problem: "", notice: "" });
@@ -49,9 +51,9 @@ function ReviewQueue<T extends Entry>({ title, endpoint, render, accessMessage =
       <Button onClick={() => dispatch({ type: "refresh", notice: "" })}>تلاش دوباره</Button>
     </>}
     {state.phase === "ready" && (state.rows.length === 0 ? <p>موردی در صف نیست.</p> :
-      <ul className={styles.fundingList}>{state.rows.map((row) => <li key={row.id} className={styles.card}>
-        {render(row, () => dispatch({ type: "refresh", notice: "تصمیم ثبت شد." }))}
-      </li>)}</ul>)}
+      <RecordsTable label={title} columns={columns} rows={state.rows.map(row => ({
+        id: row.id, cells: render(row, () => dispatch({ type: "refresh", notice: "تصمیم ثبت شد." })),
+      }))}/>)}
   </section>;
 }
 
@@ -91,8 +93,6 @@ const professions = { veterinarian: "دامپزشک", vet_technician: "تکنس�
 function CredentialDecision({ row, saved }: { row: Credential; saved: () => void }) {
   const [status, setStatus] = useState("");
   return <>
-    <h3>{professions[row.profession]}</h3>
-    <p>شناسهٔ متقاضی <bdi>{row.subjectId}</bdi></p>
     {row.hasEvidence ? <a href={`/api/v1/credentials/${row.id}/evidence`} target="_blank" rel="noreferrer">
       باز کردن مدرک خصوصی
     </a> : <p>مدرک قابل مشاهده در دسترس نیست.</p>}
@@ -124,7 +124,6 @@ function ClaimDecision({ row, saved }: { row: Claim; saved: () => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   return <>
-    <p>شناسهٔ گربه <bdi>{row.catId}</bdi></p>
     {problem && <p role="alert">{problem}</p>}
     {detail ? <>
       <p>{detail.note}</p>
@@ -156,13 +155,13 @@ const communityCategories: Record<string, string> = {
 
 export function ReviewQueues() {
   return <>
-    <ReviewQueue<CommunityReport> title="گزارش‌های جامعه" endpoint="admin/community-reports" render={(row, saved) => <>
-      <h3>{communityCategories[row.category] ?? "سایر"}</h3>
-      <p>متن پست</p>
-      <blockquote>{row.body}</blockquote>
-      {row.description && <p>توضیح گزارش‌دهنده: {row.description}</p>}
-      {row.moderation === "removed" && <p>نویسنده پست را حذف کرده است.</p>}
-      {row.moderation === "hidden" && <p>پست در فهرست عمومی پنهان است.</p>}
+    <ReviewQueue<CommunityReport> title="گزارش‌های جامعه" endpoint="admin/community-reports"
+      columns={["دسته","گزارش و وضعیت","تصمیم"]} render={(row, saved) => [
+      communityCategories[row.category] ?? "سایر",
+      <><blockquote>{row.body}</blockquote>
+        {row.description && <p>توضیح گزارش‌دهنده: {row.description}</p>}
+        {row.moderation === "removed" && <p>نویسنده پست را حذف کرده است.</p>}
+        {row.moderation === "hidden" && <p>پست در فهرست عمومی پنهان است.</p>}</>,
       <DecisionForm endpoint={`admin/community-reports/${row.id}/decision`} saved={saved} label="ثبت تصمیم گزارش جامعه"
         body={(fields) => ({ decision: value(fields, "decision"), reason: value(fields, "reason") })}>
         <label>تصمیم <select aria-label="تصمیم گزارش جامعه" name="decision" required defaultValue="">
@@ -171,24 +170,24 @@ export function ReviewQueues() {
           <option value="dismiss">رد گزارش</option>
         </select></label>
         <label>دلیل تصمیم <textarea name="reason" minLength={2} maxLength={500} required /></label>
-      </DecisionForm>
-    </>} />
+      </DecisionForm>,
+    ]} />
     <ReviewQueue<SuspendedStay> title="نگهداری فعال با پروفایل تعلیق‌شده" endpoint="admin/caregiver-profiles?suspended=1"
-      render={(row) => <>
-        <p>شناسهٔ نگهداری <bdi>{row.id}</bdi></p>
-        <p>شناسهٔ پروفایل <bdi>{row.profileId}</bdi></p>
-        <p>{row.status === "in_care" ? "در حال نگهداری" : "پذیرفته‌شده و در انتظار تحویل"}</p>
-        <p>از <bdi>{row.from}</bdi>{row.to && <> تا <bdi>{row.to}</bdi></>}</p>
-      </>} />
+      columns={["نگهداری","پروفایل","وضعیت","شروع","پایان"]} render={row => [
+        <bdi>{row.id}</bdi>, <bdi>{row.profileId}</bdi>,
+        row.status === "in_care" ? "در حال نگهداری" : "پذیرفته‌شده و در انتظار تحویل",
+        <time dateTime={row.from}>{row.from}</time>, row.to && <time dateTime={row.to}>{row.to}</time>,
+      ]} />
     <ReviewQueue<Credential> title="صلاحیت حرفه‌ای" endpoint="credentials/reviews"
-      render={(row, saved) => <CredentialDecision row={row} saved={saved} />} />
+      columns={["صلاحیت","متقاضی","مدرک و تصمیم"]} render={(row, saved) => [
+        professions[row.profession], <bdi>{row.subjectId}</bdi>, <CredentialDecision row={row} saved={saved} />,
+      ]} />
     <ReviewQueue<Claim> title="ادعاهای مالکیت" endpoint="ownership-claims?review=1"
-      render={(row, saved) => <ClaimDecision row={row} saved={saved} />} />
+      columns={["گربه","مدرک و تصمیم"]} render={(row, saved) => [<bdi>{row.catId}</bdi>, <ClaimDecision row={row} saved={saved} />]} />
     <ReviewQueue<AdoptionApplication> title="درخواست‌های سرپرستی آگهی‌های من" endpoint="adoption-applications/reviews"
       accessMessage="برای رسیدگی به درخواست‌های آگهی خود وارد حساب کاربری شوید."
-      render={(row, saved) => <>
-        <p>شناسهٔ گربه <bdi>{row.catId}</bdi></p>
-        {row.privateDetails?.note && <p>{row.privateDetails.note}</p>}
+      columns={["گربه","یادداشت خصوصی","تصمیم"]} render={(row, saved) => [
+        <bdi>{row.catId}</bdi>, row.privateDetails?.note,
         <DecisionForm endpoint={`adoption-applications/${row.id}/decision`} saved={saved} label="ثبت تصمیم سرپرستی"
           body={(fields) => ({ version: row.version, decision: value(fields, "decision"), reason: value(fields, "reason") })}>
           <label>تصمیم <select name="decision" required defaultValue="">
@@ -196,16 +195,18 @@ export function ReviewQueues() {
             <option value="accept">پذیرش درخواست</option><option value="reject">رد درخواست</option>
           </select></label>
           <label>دلیل تصمیم <textarea name="reason" minLength={2} maxLength={500} required /></label>
-        </DecisionForm>
-      </>} />
-    <ReviewQueue<Counseling> title="تخصیص مشاور" endpoint="counseling-requests/reviews" render={(row, saved) => <>
-      <p>شناسهٔ درخواست <bdi>{row.id}</bdi></p>
-      <p>زمان ثبت <time dateTime={row.createdAt}>{new Date(row.createdAt).toLocaleDateString("fa-IR", { timeZone: "Asia/Tehran" })}</time></p>
+        </DecisionForm>,
+      ]} />
+    <ReviewQueue<Counseling> title="تخصیص مشاور" endpoint="counseling-requests/reviews"
+      columns={["درخواست","تاریخ ثبت","ساعت تهران","تخصیص"]} render={(row, saved) => [
+      <bdi>{row.id}</bdi>,
+      <time dateTime={row.createdAt}>{recordDate.format(new Date(row.createdAt))}</time>,
+      <time dateTime={row.createdAt}>{recordTime.format(new Date(row.createdAt))}</time>,
       <DecisionForm endpoint={`counseling-requests/${row.id}/assignments`} saved={saved} label="تخصیص مشاور"
         body={(fields) => ({ counselorId: value(fields, "counselorId").trim(), version: row.version })}>
         <label>شناسهٔ حساب مشاور دارای صلاحیت <input name="counselorId" dir="ltr"
           pattern="[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}" required /></label>
-      </DecisionForm>
-    </>} />
+      </DecisionForm>,
+    ]} />
   </>;
 }

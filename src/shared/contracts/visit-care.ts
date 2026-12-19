@@ -5,8 +5,10 @@ export const areas=Object.keys(locations).sort((a,b)=>a.localeCompare(b,"fa"));
 const area=z.string().refine(v=>areas.includes(v));
 const clock=z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/);
 const shift=z.object({from:clock,to:clock}).refine(s=>s.from!==s.to).nullable();
+export const OnlineVisitKind = z.enum(["street", "owned"]);
+export type OnlineVisitKind = z.infer<typeof OnlineVisitKind>;
 export const Hours=z.strictObject({
-  online:shift,local:shift,base:z.union([area,z.literal("")]),areas:z.array(area).max(465),
+  online:shift,onlineOwned:shift.optional(),local:shift,base:z.union([area,z.literal("")]),areas:z.array(area).max(465),
 }).refine(v=>!v.local || !!v.base && v.areas.length>0);
 export type Schedule=z.infer<typeof Hours>;
 export const Patient=z.strictObject({

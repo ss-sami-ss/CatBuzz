@@ -3,6 +3,7 @@
 import {useState,type FormEvent} from "react";
 import {DetailsSurface} from "@/components/motion/details-surface";
 import {Button} from "@/components/ui/button";
+import { RecordsTable, recordDate, recordTime } from "@/components/ui/records-table";
 import type {PatientInfo,Rx} from "@/shared/contracts/visit-care";
 import {api,write,message,value} from "../caregivers/data";
 import s from "./visits.module.css";
@@ -127,13 +128,20 @@ export function Composer({name,clinic,save,busy}:{name:string;clinic?:string|nul
   </form>;
 }
 export function Examples({local}:{local:boolean}){
+  const createdAt = "2026-12-12T12:00:00Z";
   return <details className={s.examples}><summary>سوابق آزمایشی · ۳ درخواست</summary>
-    {["پشمک","فندق","نارنج"].map((name,i)=>{
+    <RecordsTable label="سوابق آزمایشی ویزیت" columns={["بیمار", "نوع ویزیت", "تاریخ ثبت", "ساعت تهران", "وضعیت", "نسخه"]}
+      rows={["پشمک","فندق","نارنج"].map((name,i)=>{
       const patient={name,age:["دو سال","هفت ماه","سه سال"][i]!,sex:"نامشخص" as const,marks:"مشخصات نمونه"};
-      return <div key={name} className={s.line}><strong>{name}</strong><span>{local?"حضوری":"آنلاین"} · {i===2?"در حال انجام":"انجام شده"}</span>
-        <Identity patient={patient}/>{i!==2&&<PrescriptionButton id={name} demo={{id:name,patient,role:"requester",clinic:"کلینیک نمونه",
-          result:{createdAt:"2026-12-12T12:00:00Z",veterinarianName:"دامپزشک نمونه",note:"نسخهٔ نمایشی برای آزمایش زمان‌بندی",
-          prescription:{medicines:[{name:"داروی فرضی "+(i?"ب":"الف"),amount:"مقدار نمایشی",interval:8+i*4,count:3+i}],revisit:i?"2026-12-23T10:00:00Z":null}}}}/>}</div>;
-    })}
+      return {id:name,cells:[
+        <><strong>{name}</strong><Identity patient={patient}/></>, local?"حضوری":"آنلاین",
+        <time dateTime={createdAt}>{recordDate.format(new Date(createdAt))}</time>,
+        <time dateTime={createdAt}>{recordTime.format(new Date(createdAt))}</time>,
+        i===2?"در حال انجام":"تمام شده",
+        i===2?"ثبت نشده":<PrescriptionButton id={name} demo={{id:name,patient,role:"requester",clinic:"کلینیک نمونه",
+          result:{createdAt,veterinarianName:"دامپزشک نمونه",note:"نسخهٔ نمایشی برای آزمایش زمان‌بندی",
+          prescription:{medicines:[{name:"داروی فرضی "+(i?"ب":"الف"),amount:"مقدار نمایشی",interval:8+i*4,count:3+i}],revisit:i?"2026-12-23T10:00:00Z":null}}}}/>,
+      ]};
+    })}/>
   </details>;
 }

@@ -38,6 +38,8 @@ import { createCareHandlers } from "@/server/care/handlers";
 import { publicReports, publicGuardians } from "@/server/adoption/notices";
 import {schedulePrescription,available,practiceHistory} from "@/server/care/visit-care";
 import { createVeterinaryHandlers } from "@/server/care/veterinary-requests";
+import { cleanVisitAttachments } from "@/server/care/visit-attachment-cleanup";
+import { listPets, registerPet } from "@/server/cats/pets";
 import { createCatHandlers } from "@/server/cats/handlers";
 import { ApiError } from "@/server/http/api-error";
 import { decodeCursor } from "@/server/http/cursor";
@@ -2107,6 +2109,100 @@ describe("T28 caregiver requests and capacity", () => {
 });
 
 describe("T39 veterinary offers", () => {
+  it("uses separate online queues and checks the doctor's shift before accepting an offer", async () => {
+    const owner = await newUser("queue_owner");
+    const doctor = await newUser("queue_doctor");
+    let timestamp = new Date("2026-12-18T07:30:00Z");
+    await db.insert(s.professionalCredentials).values({
+      userId: doctor, profession: "veterinarian", status: "verified", verifiedBy: owner, verifiedAt: timestamp,
+    });
+    await db.insert(s.visitHours).values({
+      ownerId: doctor, doctorId: doctor, settings: {
+        online: { from: "10:00", to: "12:00" }, onlineOwned: { from: "13:00", to: "15:00" },
+        local: null, base: "", areas: [],
+      },
+    });
+    const rows = await db.insert(s.veterinaryRequests).values([
+      { requesterId: owner, subject: "Street sample", privateDescription: "Private", onlineKind: "street" },
+      { requesterId: owner, subject: "Owned sample", privateDescription: "Private", onlineKind: "owned" },
+    ]).returning();
+    const street = rows.find(row=>row.onlineKind==="street")!;
+    const owned = rows.find(row=>row.onlineKind==="owned")!;
+    const handler = createVeterinaryHandlers(()=>db,async()=>({userId:doctor,sessionId:doctor,status:"active"}),()=>timestamp);
+    const url = "http://localhost/veterinary?mode=online";
+    const queue = async () => (await (await handler.queue(new Request(url))).json()).data.map((row: {id:string})=>row.id);
+    const offer = (id: string) => handler.offer(new Request(url, { method: "POST", body: JSON.stringify({message:"Sample offer"}) }),
+      {params:Promise.resolve({id})});
+    expect(await queue()).toContain(street.id);
+    expect(await queue()).not.toContain(owned.id);
+    expect((await offer(owned.id)).status).toBe(403);
+    timestamp = new Date("2026-12-18T10:30:00Z");
+    expect(await queue()).not.toContain(street.id);
+    expect(await queue()).toContain(owned.id);
+    expect((await offer(owned.id)).status).toBe(201);
+  });
+  it("expires private visit files and lets only the selected doctor retain photos", async () => {
+    const owner = await newUser("visit_files_owner");
+    const doctor = await newUser("visit_files_doctor");
+    let now = new Date();
+    await db.insert(s.professionalCredentials).values({
+      userId: doctor, profession: "veterinarian", status: "verified", verifiedBy: owner, verifiedAt: now,
+    });
+    const files = await db.insert(s.media).values(["image/jpeg", "application/pdf", "video/quicktime"].map((mime, index) => ({
+      ownerId: owner, mime, storageKey: `private/visits/retention-test-${index}`, sizeBytes: 3, status: "visit_ready" as const,
+    }))).returning();
+    const as = (actor: string) => createVeterinaryHandlers(() => db,
+      async () => ({ userId: actor, sessionId: actor, status: "active" }), () => now,
+      () => ({ read: async () => Uint8Array.of(1, 2, 3) }));
+    const request = new Request("http://localhost/veterinary");
+    const response = await as(owner).create(new Request(request, { method: "POST", body: JSON.stringify({
+      subject: "Retention test", description: "Private test files", mediaIds: files.map(file => file.id),
+    }) }));
+    expect(response.status).toBe(201);
+    const { data: { id } } = await response.json();
+    const context = { params: Promise.resolve({ id }) };
+    expect((await as(owner).extendPhotos(request, context)).status).toBe(404);
+    expect((await as(doctor).extendPhotos(request, context)).status).toBe(404);
+    await db.update(s.veterinaryRequests).set({ acceptedVeterinarianId: doctor }).where(eq(s.veterinaryRequests.id, id));
+    const detail = async () => (await (await as(doctor).detail(request, context)).json()).data;
+    const original = await detail();
+    expect(original.attachments).toHaveLength(3);
+    expect(original.canExtendPhotos).toBe(true);
+    expect((await as(doctor).extendPhotos(request, context)).status).toBe(200);
+    const archived = await detail();
+    const deadline = (kind: string, value: typeof archived) => value.attachments.find((file: {kind: string}) => file.kind === kind).expiresAt;
+    expect(Date.parse(deadline("image", archived)) - Date.parse(deadline("image", original))).toBe(335 * 86400000);
+    expect(deadline("document", archived)).toBe(deadline("document", original));
+    expect(deadline("video", archived)).toBe(deadline("video", original));
+    const video = files.find(file => file.mime === "video/quicktime")!;
+    const imageContext = { params: Promise.resolve({ id, mediaId: video.id }) };
+    const download = await as(doctor).image(request, imageContext);
+    expect(download.headers.get("content-disposition")).toContain("attachment");
+    now = new Date(deadline("video", original));
+    expect((await as(owner).image(request, imageContext)).status).toBe(404);
+    const removed: string[] = [];
+    await cleanVisitAttachments(db, { remove: async key => { removed.push(key); } }, now);
+    expect(removed).toEqual([video.storageKey]);
+    expect((await detail()).attachments).toHaveLength(2);
+  });
+  it("keeps pet passports private and leaves paid online visits out of the free queue", async () => {
+    const owner = await newUser("passport_owner");
+    const other = await newUser("passport_other");
+    const pet = await registerPet(db, owner, { name: "نمونه خانگی", age: "adult", sex: "female", markings: "" });
+    expect(await listPets(db, owner)).toEqual([pet]);
+    expect(await listPets(db, other)).toEqual([]);
+    const asUser = (userId: string) => createVeterinaryHandlers(
+      () => db, async () => ({ userId, sessionId: userId, status: "active" }), () => new Date(),
+    );
+    const post = (body: object) => new Request("http://localhost/veterinary", {
+      method: "POST", body: JSON.stringify({ subject: "Sample visit", description: "Private details", ...body }),
+    });
+    expect((await asUser(owner).create(post({ onlineKind: "owned", catId: pet.id }))).status).toBe(503);
+    expect((await asUser(owner).create(post({ catId: pet.id }))).status).toBe(503);
+    expect((await asUser(owner).create(post({ onlineKind: "street", catId: pet.id }))).status).toBe(404);
+    expect((await asUser(other).create(post({ catId: pet.id }))).status).toBe(404);
+    expect((await asUser(owner).create(post({ onlineKind: "street" }))).status).toBe(201);
+  });
   it.each(["home","neighborhood"])("shares a %s visit point only with the selected volunteer during a visit", async (place)=>{
     const requester = await newUser("ask_"+place);
     const vet = await newUser("vet_"+place);
@@ -2162,6 +2258,9 @@ describe("T39 veterinary offers", () => {
     const now = new Date();
     await db.insert(s.professionalCredentials).values([first, second].map((userId) => ({
       userId, profession: "veterinarian" as const, status: "verified" as const, verifiedBy: requester, verifiedAt: now,
+    })));
+    await db.insert(s.visitHours).values([first, second].map(id => ({
+      ownerId: id, doctorId: id, settings: { online: { from: "00:00", to: "23:59" }, local: null, base: "", areas: [] },
     })));
     const [attachment] = await db.insert(s.media).values({
       ownerId: requester, mime: "image/jpeg", sizeBytes: 3, storageKey: "sample/vet-private", status: "ready",

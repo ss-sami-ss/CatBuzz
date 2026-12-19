@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { z } from "zod";
 import type { HelpReportDto } from "@/shared/contracts/help";
-import styles from "../../cats/cats.module.css";
+import { RecordsTable, recordDate, recordTime } from "@/components/ui/records-table";
 
 type Item = z.output<typeof HelpReportDto>;
 const labels = { open: "در انتظار بررسی", triaged: "ارجاع شده", in_progress: "در حال رسیدگی",
@@ -29,11 +29,12 @@ export default function ReportsPage() {
     {state.kind === "gated" && <p>برای پیگیری <Link href="/account">وارد حساب کاربری شوید</Link>.</p>}
     {state.kind === "error" && <p role="alert">گزارش‌ها در دسترس نیستند. صفحه را دوباره بارگذاری کنید.</p>}
     {state.kind === "ready" && (state.items.length === 0 ? <p>گزارشی برای نمایش وجود ندارد.</p> :
-      <div className={styles.grid}>{state.items.map((item) => <article key={item.id} className={styles.card}>
-        <h2>{labels[item.status]}</h2>
-        <p>{item.description}</p>
-        {item.deadlineAt && <p>مهلت <time dateTime={item.deadlineAt}>{new Date(item.deadlineAt).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}</time></p>}
-        {item.response && <p>پاسخ: {item.response}</p>}
-      </article>)}</div>)}
+      <RecordsTable label="گزارش‌های کمک" columns={["شرح گزارش","وضعیت","تاریخ مهلت","ساعت تهران","پاسخ"]}
+        rows={state.items.map(item => ({id:item.id,cells:[
+          item.description, labels[item.status],
+          item.deadlineAt && <time dateTime={item.deadlineAt}>{recordDate.format(new Date(item.deadlineAt))}</time>,
+          item.deadlineAt && <time dateTime={item.deadlineAt}>{recordTime.format(new Date(item.deadlineAt))}</time>,
+          item.response,
+        ]}))}/>)}
   </>;
 }

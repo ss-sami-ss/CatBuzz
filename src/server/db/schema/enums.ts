@@ -18,7 +18,7 @@ export const locationPrecision = pgEnum("location_precision", ["exact", "approxi
 export const relationshipType = pgEnum("relationship_type", ["mother_of", "sibling_of"]);
 export const verificationStatus = pgEnum("verification_status", ["unverified", "pending", "verified", "rejected"]);
 
-export const mediaStatus = pgEnum("media_status", ["quarantine", "processing", "ready", "rejected", "deleted"]);
+export const mediaStatus = pgEnum("media_status", ["quarantine", "processing", "ready", "rejected", "deleted", "visit_ready"]);
 export const mediaVisibility = pgEnum("media_visibility", ["public", "private"]);
 
 export const recordSource = pgEnum("record_source", ["volunteer", "owner", "vet"]);

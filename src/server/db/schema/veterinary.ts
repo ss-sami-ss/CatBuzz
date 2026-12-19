@@ -1,4 +1,4 @@
-import type { PatientInfo,Rx,Schedule } from "@/shared/contracts/visit-care";
+import type { OnlineVisitKind,PatientInfo,Rx,Schedule } from "@/shared/contracts/visit-care";
 import { clinics } from "./care";
 import { check, jsonb,integer, index, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -16,6 +16,7 @@ export const veterinaryRequests = pgTable("veterinary_requests", {
   targetId:uuid().references(()=>users.id),
   clinicId:uuid().references(()=>clinics.id),
   visitPlace: text().$type<"home" | "neighborhood">(),
+  onlineKind: text().$type<OnlineVisitKind>(),
   visitArea: text(),
   visitWindow: text(),
   privateMeetingPoint: text(),
@@ -29,6 +30,9 @@ export const veterinaryRequests = pgTable("veterinary_requests", {
     OR (visit_place IS NOT NULL AND visit_place IN ('home','neighborhood')
       AND visit_area IS NOT NULL AND visit_window IS NOT NULL AND private_meeting_point IS NOT NULL)`),
   index("veterinary_requests_queue_idx").on(table.createdAt, table.id).where(sql`${table.acceptedVeterinarianId} IS NULL`),
+  check("veterinary_request_online_kind", sql`
+    (${table.visitPlace} IS NULL AND ${table.onlineKind} IN ('street','owned'))
+    OR (${table.visitPlace} IS NOT NULL AND ${table.onlineKind} IS NULL)`),
   check("veterinary_request_parties_differ", sql`${table.requesterId} <> ${table.acceptedVeterinarianId}`),
 ]);
 
@@ -53,7 +57,11 @@ export const veterinaryResults = pgTable("veterinary_results", {
 export const veterinaryAttachments = pgTable("veterinary_attachments", {
   mediaId: uuid().primaryKey().references(() => media.id),
   requestId: uuid().notNull().references(() => veterinaryRequests.id),
-}, (table) => [index("veterinary_attachments_request_idx").on(table.requestId)]);
+  expiresAt: tstz().notNull(),
+}, (table) => [
+  index("veterinary_attachments_request_idx").on(table.requestId),
+  index("veterinary_attachments_expires_idx").on(table.expiresAt),
+]);
 
 export const visitHours=pgTable("visit_hours",{
   ownerId:uuid().primaryKey().references(()=>users.id),

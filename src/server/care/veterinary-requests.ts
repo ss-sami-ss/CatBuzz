@@ -1,9 +1,11 @@
-import { and, desc, ne, eq, sql, isNotNull, inArray, isNull, or } from "drizzle-orm";
-import {Patient,Prescription} from "@/shared/contracts/visit-care";
-import {available} from "./visit-care";
+import { and, desc, ne, eq, gt, lt, like, sql, isNotNull, inArray, isNull, or } from "drizzle-orm";
+import {OnlineVisitKind,Patient,Prescription} from "@/shared/contracts/visit-care";
+import {available,onlineQueuesForDoctor} from "./visit-care";
 import { z } from "zod";
 import { Uuid } from "@/shared/contracts/common";
-import { MAX_IMAGE_BYTES } from "@/shared/contracts/uploads";
+import {
+  daysInMs, VisitMediaMime, visitAttachmentLimit, visitMediaPrefix, visitMediaTypes, visitRetentionDays, visitVideoLimit,
+} from "@/shared/contracts/visit-attachments";
 import { authHandlers } from "../auth/handlers";
 import type { SessionUser } from "../auth/auth-service";
 import { requireProfessionalCredential } from "../auth/access-policy";
@@ -16,6 +18,7 @@ import { getMediaStorage, type MediaStorage } from "../media/storage";
 
 const Create = z.strictObject({
   patient:Patient.optional(),provider:Uuid.optional(),
+  onlineKind: OnlineVisitKind.optional(),
   subject: z.string().trim().min(2).max(100),
   description: z.string().trim().min(2).max(2000),
   visit: z.strictObject({
@@ -25,11 +28,15 @@ const Create = z.strictObject({
     meetingPoint: z.string().trim().min(5).max(350),
   }).optional(),
   catId: Uuid.optional(),
-  mediaIds: z.array(Uuid).max(4).default([]),
-});
+  mediaIds: z.array(Uuid).max(visitAttachmentLimit).default([]),
+}).refine(input => !input.visit || !input.onlineKind);
 const Offer = z.strictObject({ volunteer: z.literal(true).optional(), message: z.string().trim().min(2).max(600) });
 const Accept = z.strictObject({ offerId: Uuid, version: z.number().int().nonnegative() });
 const Result = z.strictObject({ prescription:Prescription.optional(),note: z.string().trim().min(2).max(4000), version: z.number().int().nonnegative() });
+const readyVisitMedia = or(
+  and(eq(media.status, "visit_ready"), like(media.storageKey, visitMediaPrefix + "%")),
+  and(eq(media.status, "ready"), eq(media.mime, "image/jpeg")),
+);
 
 function visitFilter(request:Request){
   const mode=new URL(request.url).searchParams.get("mode");
@@ -64,7 +71,7 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
         hasRx:sql<boolean>`${veterinaryResults.prescription} is not null`,
         completed:veterinaryResults.requestId,
         offered:sql<boolean>`exists (select 1 from ${veterinaryOffers} where ${veterinaryOffers.requestId} = ${veterinaryRequests.id})`,
-        place: veterinaryRequests.visitPlace,
+        place: veterinaryRequests.visitPlace, onlineKind: veterinaryRequests.onlineKind,
         requesterId: veterinaryRequests.requesterId, acceptedVeterinarianId: veterinaryRequests.acceptedVeterinarianId,
       }).from(veterinaryRequests)
         .innerJoin(users,eq(users.id,veterinaryRequests.requesterId))
@@ -76,6 +83,7 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
         id:row.id,subject:row.subject,...(row.place && {place:row.place}),
         ...(mode && {
           patient:row.patient,clinic:row.clinic,hasRx:row.hasRx,
+          ...(row.place ? {} : {onlineKind: row.onlineKind ?? "street"}),
           ...(row.requesterId!==actor&&{client:row.client,clientId:row.requesterId}),
           createdAt:row.createdAt,role:row.requesterId===actor?"requester":"veterinarian",
           status:row.completed?"completed":row.acceptedVeterinarianId?"in_progress":row.offered?"offered":"waiting",
@@ -94,21 +102,30 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
     create: withApi(async (request, ctx) => {
       const requesterId = await activeActor(request);
       const input = await parseJson(request, Create);
+      if (input.onlineKind === "owned") {
+        throw new ApiError("SERVICE_UNAVAILABLE", { message: "پرداخت ویزیت خانگی هنوز فعال نیست." });
+      }
       const result = await database().transaction(async (tx) => {
         if (input.catId) {
-          const [cat] = await tx.select({ id: cats.id }).from(cats).where(and(
+          const [cat] = await tx.select({ custody: cats.custody }).from(cats).where(and(
             eq(cats.id, input.catId), isNull(cats.archivedAt), eq(cats.lifecycle, "active"),
-            or(publicFilter, eq(cats.ownerUserId, requesterId)),
+            input.onlineKind === "street" ? publicFilter : or(publicFilter, eq(cats.ownerUserId, requesterId)),
           )).for("share");
           if (!cat) throw new ApiError("NOT_FOUND");
+          if (!input.visit && cat.custody === "owned") {
+            throw new ApiError("SERVICE_UNAVAILABLE", { message: "پرداخت ویزیت خانگی هنوز فعال نیست." });
+          }
         }
         const mediaIds = [...new Set(input.mediaIds.map((id) => id.toLowerCase()))];
+        const files = mediaIds.length ? await tx.select({ id: media.id, mime: media.mime }).from(media).where(and(
+            inArray(media.id, mediaIds), eq(media.ownerId, requesterId), readyVisitMedia,
+            eq(media.visibility, "private"), inArray(media.mime, VisitMediaMime.options),
+          )).orderBy(media.id).for("update") : [];
         if (mediaIds.length) {
-          const files = await tx.select({ id: media.id }).from(media).where(and(
-            inArray(media.id, mediaIds), eq(media.ownerId, requesterId), eq(media.status, "ready"),
-            eq(media.visibility, "private"), eq(media.mime, "image/jpeg"),
-          )).orderBy(media.id).for("update");
           if (files.length !== mediaIds.length) throw new ApiError("FORBIDDEN");
+          if (files.filter(({ mime }) => mime.startsWith("video/")).length > visitVideoLimit) {
+            throw new ApiError("VALIDATION_FAILED", { message: "در هر ویزیت یک ویدیو می‌توانید بفرستید." });
+          }
           const [catPhoto] = await tx.select({ id: catMedia.mediaId }).from(catMedia).where(inArray(catMedia.mediaId, mediaIds)).limit(1);
           const [invoice] = await tx.select({ id: expenses.id }).from(expenses).where(or(
             inArray(expenses.originalInvoiceMediaId, mediaIds), inArray(expenses.redactedInvoiceMediaId, mediaIds),
@@ -117,15 +134,22 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
             .where(inArray(veterinaryAttachments.mediaId, mediaIds)).limit(1);
           if (catPhoto || invoice || existing) throw new ApiError("CONFLICT");
         }
-        const target=input.provider?(await available(tx,requesterId,input.visit?.area??null,now())).find(v=>v.id===input.provider):undefined;
+        const target=input.provider?(await available(tx,requesterId,input.visit?.area??null,now(),input.onlineKind)).find(v=>v.id===input.provider):undefined;
         if(input.provider&&!target)throw new ApiError("CONFLICT");
         const [row] = await tx.insert(veterinaryRequests).values({
           patient:input.patient,targetId:target?.doctor,clinicId:target?.clinicId,
           visitPlace: input.visit?.place, visitArea: input.visit?.area,
+          onlineKind: input.visit ? null : input.onlineKind ?? "street",
           visitWindow: input.visit?.window, privateMeetingPoint: input.visit?.meetingPoint,
           requesterId, subject: input.subject, privateDescription: input.description, catId: input.catId,
         }).returning();
-        if (mediaIds.length) await tx.insert(veterinaryAttachments).values(mediaIds.map((mediaId) => ({ mediaId, requestId: row!.id })));
+        if (files.length) await tx.insert(veterinaryAttachments).values(files.map(file => {
+          const kind = visitMediaTypes[VisitMediaMime.parse(file.mime)].kind;
+          return {
+            mediaId: file.id, requestId: row!.id,
+            expiresAt: new Date(row!.createdAt.getTime() + daysInMs(visitRetentionDays[kind])),
+          };
+        }));
         return { id: row!.id, version: row!.version };
       });
       return ok(ctx, result, { status: 201 });
@@ -134,10 +158,17 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
     queue: withApi(async (request, ctx) => {
       const actor = await activeActor(request);
       const db = database();
-      await requireProfessionalCredential(db, actor, "veterinarian", now());
+      const timestamp = now();
+      await requireProfessionalCredential(db, actor, "veterinarian", timestamp);
+      const onlineQueues = await onlineQueuesForDoctor(db, actor, timestamp);
+      const onlineKind = sql<OnlineVisitKind>`coalesce(${veterinaryRequests.onlineKind}, 'street')`;
       const rows = await db.select({ id: veterinaryRequests.id, subject: veterinaryRequests.subject, createdAt: veterinaryRequests.createdAt,
-        place: veterinaryRequests.visitPlace, area: veterinaryRequests.visitArea, window: veterinaryRequests.visitWindow })
+        place: veterinaryRequests.visitPlace, area: veterinaryRequests.visitArea, window: veterinaryRequests.visitWindow,
+        onlineKind: veterinaryRequests.onlineKind,
+        offeredByMe: sql<boolean>`exists (select 1 from ${veterinaryOffers}
+          where ${veterinaryOffers.requestId} = ${veterinaryRequests.id} and ${veterinaryOffers.veterinarianId} = ${actor})` })
         .from(veterinaryRequests).where(and(visitFilter(request),
+          or(isNotNull(veterinaryRequests.visitPlace), inArray(onlineKind, onlineQueues)),
           or(isNull(veterinaryRequests.targetId),eq(veterinaryRequests.targetId,actor)),
           sql`not (${veterinaryRequests.subject}='درخواست آزمایشی دامپزشکی' and ${veterinaryRequests.privateDescription}='شرح آزمایشی خصوصی')`,
           isNull(veterinaryRequests.acceptedVeterinarianId),ne(veterinaryRequests.requesterId,actor)))
@@ -161,18 +192,29 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
       const [result] = await db.select({
         prescription:veterinaryResults.prescription,note: veterinaryResults.note, veterinarianName: veterinaryResults.veterinarianName, createdAt: veterinaryResults.createdAt,
       }).from(veterinaryResults).where(eq(veterinaryResults.requestId, id));
-      const attachments = await db.select({ id: veterinaryAttachments.mediaId }).from(veterinaryAttachments)
-        .where(eq(veterinaryAttachments.requestId, id)).orderBy(veterinaryAttachments.mediaId).limit(4);
+      const attachmentRows = await db.select({ id: veterinaryAttachments.mediaId, mime: media.mime, expiresAt: veterinaryAttachments.expiresAt })
+        .from(veterinaryAttachments).innerJoin(media, eq(media.id, veterinaryAttachments.mediaId))
+        .where(and(eq(veterinaryAttachments.requestId, id), gt(veterinaryAttachments.expiresAt, now()), readyVisitMedia))
+        .orderBy(veterinaryAttachments.mediaId).limit(visitAttachmentLimit);
+      const attachments = attachmentRows.flatMap(entry => {
+        const mime = VisitMediaMime.safeParse(entry.mime);
+        return mime.success ? [{
+          id: entry.id, kind: visitMediaTypes[mime.data].kind, expiresAt: entry.expiresAt,
+          url: `/api/v1/veterinary-requests/${id}/images/${entry.id}`,
+        }] : [];
+      });
       const [scheduled]=result?.prescription?await db.select({start:visitReminders.dueAt}).from(visitReminders)
         .where(and(eq(visitReminders.requestId,id),eq(visitReminders.userId,actor),eq(visitReminders.item,0),eq(visitReminders.sequence,0))):[];
       const [center]=row.clinicId?await db.select({name:clinics.name}).from(clinics).where(eq(clinics.id,row.clinicId)):[];
       return ok(ctx, { id, ...(row.patient&&{patient:row.patient}),...(center&&{clinic:center.name}),...(scheduled&&{startedAt:scheduled.start}), subject: row.subject, description: row.privateDescription, catId: row.catId,
-        place: row.visitPlace, area: row.visitArea, window: row.visitWindow,
+        place: row.visitPlace, area: row.visitArea, window: row.visitWindow, onlineKind: row.onlineKind,
         acceptedMessage: accepted?.message,
         meetingPoint: row.requesterId === actor || !result ? row.privateMeetingPoint : null,
         version: row.version, acceptedVeterinarianId: row.acceptedVeterinarianId, offers,
         role: row.requesterId === actor ? "requester" : "veterinarian",
-        attachmentUrls: attachments.map((entry) => `/api/v1/veterinary-requests/${id}/images/${entry.id}`),
+        attachments, attachmentUrls: attachments.map(entry => entry.url),
+        canExtendPhotos: row.acceptedVeterinarianId === actor && attachments.some(entry =>
+          entry.kind === "image" && entry.expiresAt.getTime() < row.createdAt.getTime() + daysInMs(visitRetentionDays.extendedImage)),
         result: result ? { ...result, credentialVerifiedAtSubmission: true } : null });
     }),
 
@@ -181,21 +223,50 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
       const id = requestId(ctx.params.id);
       const mediaId = requestId(ctx.params.mediaId);
       const db = database();
-      const [row] = await db.select({ key: media.storageKey, requesterId: veterinaryRequests.requesterId })
+      const [row] = await db.select({ key: media.storageKey, mime: media.mime, requesterId: veterinaryRequests.requesterId })
         .from(veterinaryAttachments).innerJoin(veterinaryRequests, eq(veterinaryRequests.id, veterinaryAttachments.requestId))
         .innerJoin(media, eq(media.id, veterinaryAttachments.mediaId)).where(and(
           eq(veterinaryAttachments.requestId, id), eq(media.id, mediaId), eq(media.ownerId, veterinaryRequests.requesterId),
-          eq(media.status, "ready"), eq(media.visibility, "private"), eq(media.mime, "image/jpeg"),
+          readyVisitMedia, eq(media.visibility, "private"), gt(veterinaryAttachments.expiresAt, now()),
           or(eq(veterinaryRequests.requesterId, actor), eq(veterinaryRequests.acceptedVeterinarianId, actor)),
         ));
       if (!row) throw new ApiError("NOT_FOUND");
       if (row.requesterId !== actor) await requireProfessionalCredential(db, actor, "veterinarian", now());
-      const bytes = await storage().read(row.key, MAX_IMAGE_BYTES);
+      const mime = VisitMediaMime.safeParse(row.mime);
+      if (!mime.success) throw new ApiError("NOT_FOUND");
+      const type = visitMediaTypes[mime.data];
+      const bytes = await storage().read(row.key, type.max);
       if (!bytes) throw new ApiError("NOT_FOUND");
       return new Response(new Uint8Array(bytes), { headers: {
-        "Content-Type": "image/jpeg", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        "Content-Type": mime.data, "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+        ...(type.kind !== "image" && { "Content-Disposition": `attachment; filename="visit-attachment.${type.extension}"` }),
         "x-request-id": ctx.requestId,
       } });
+    }),
+
+    extendPhotos: withApi<{ id: string }>(async (request, ctx) => {
+      const actor = await activeActor(request);
+      const id = requestId(ctx.params.id);
+      const expiresAt = await database().transaction(async tx => {
+        const [visit] = await tx.select({
+          doctor: veterinaryRequests.acceptedVeterinarianId, createdAt: veterinaryRequests.createdAt,
+        }).from(veterinaryRequests).where(eq(veterinaryRequests.id, id)).for("update");
+        if (!visit || visit.doctor !== actor) throw new ApiError("NOT_FOUND");
+        const timestamp = now();
+        await requireProfessionalCredential(tx, actor, "veterinarian", timestamp);
+        const deadline = new Date(visit.createdAt.getTime() + daysInMs(visitRetentionDays.extendedImage));
+        const photos = tx.select({ id: media.id }).from(media).where(and(eq(media.mime, "image/jpeg"), readyVisitMedia));
+        const extended = await tx.update(veterinaryAttachments).set({ expiresAt: deadline }).where(and(
+          eq(veterinaryAttachments.requestId, id), inArray(veterinaryAttachments.mediaId, photos),
+          sql`${veterinaryAttachments.expiresAt} > clock_timestamp()`, lt(veterinaryAttachments.expiresAt, deadline),
+        )).returning({ id: veterinaryAttachments.mediaId });
+        if (extended.length) await tx.insert(auditLogs).values({
+          actorId: actor, action: "veterinary.photo_retention_extended", resourceKind: "veterinary_request",
+          resourceId: id, requestId: ctx.requestId, changes: { expiresAt: deadline.toISOString() },
+        });
+        return deadline;
+      });
+      return ok(ctx, { expiresAt });
     }),
 
     offer: withApi<{ id: string }>(async (request, ctx) => {
@@ -209,7 +280,11 @@ export function createVeterinaryHandlers(database: () => Db, sessionFor: (reques
         if (row.requesterId === veterinarianId) throw new ApiError("FORBIDDEN");
         if (row.visitPlace && !volunteer) throw new ApiError("VALIDATION_FAILED");
         if (row.acceptedVeterinarianId) throw new ApiError("CONFLICT");
-        await requireProfessionalCredential(tx, veterinarianId, "veterinarian", now());
+        const timestamp = now();
+        await requireProfessionalCredential(tx, veterinarianId, "veterinarian", timestamp);
+        if (!row.visitPlace && !(await onlineQueuesForDoctor(tx, veterinarianId, timestamp)).includes(row.onlineKind ?? "street")) {
+          throw new ApiError("FORBIDDEN", { message: "در این ساعت پذیرش این نوع ویزیت برای شما فعال نیست." });
+        }
         const [offer] = await tx.insert(veterinaryOffers).values({ requestId: id, veterinarianId, message })
           .onConflictDoNothing().returning({ id: veterinaryOffers.id });
         if (!offer) throw new ApiError("CONFLICT");

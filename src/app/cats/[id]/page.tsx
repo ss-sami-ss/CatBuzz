@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { RecordsTable } from "@/components/ui/records-table";
 import { notFound, redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { desc, eq } from "drizzle-orm";
@@ -70,10 +71,12 @@ export default async function CatPage({ params }: { params: Promise<{ id: string
       <NamePollPanel key={cat.id} catId={cat.id} version={cat.version} canVote={canVote} canManage={canVote && owner[0]?.id === session?.userId} />
       {history.length > 0 && <section aria-labelledby="name-history">
         <h2 id="name-history">تاریخچهٔ نام</h2>
-        <ul>{history.map((item) => <li key={item.from.toISOString()}>
-          {item.name} · از <time dateTime={item.from.toISOString()}>{dateFormat.format(item.from)}</time>
-          {item.to && <> تا <time dateTime={item.to.toISOString()}>{dateFormat.format(item.to)}</time></>}
-        </li>)}</ul>
+        <RecordsTable label="تاریخچهٔ نام" columns={["نام","از تاریخ","تا تاریخ"]}
+          rows={history.map(item=>({id:item.from.toISOString(),cells:[
+            item.name,
+            <time dateTime={item.from.toISOString()}>{dateFormat.format(item.from)}</time>,
+            item.to ? <time dateTime={item.to.toISOString()}>{dateFormat.format(item.to)}</time> : "نام فعلی",
+          ]}))}/>
       </section>}
     </article>
   );

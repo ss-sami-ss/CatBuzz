@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { RecordsTable } from "@/components/ui/records-table";
 import { activeId, memberships } from "@/server/account/workspaces";
 import { listOwnCredentials } from "@/server/auth/access-policy";
 import { getDb } from "@/server/db/client";
@@ -15,9 +16,11 @@ export default async function JoinPage(){
     <p>با همان حساب شخصی می‌توانید در چند نقش فعالیت کنید.</p>
     <Join active={!!id}/>
     {id && <section className={styles.panel}><h2>پیگیری درخواست‌ها</h2>
-      {credentials.map(c=><div key={c.id}>{spaces[c.profession][0]} • {status[c.status]}</div>)}
-      {centers.map((c,i)=><div key={i}>{c.name} • {status[c.status]}</div>)}
-      {!credentials.length && !centers.length && <p>هنوز مدرک یا مرکزی ثبت نکرده‌اید.</p>}
+      {credentials.length || centers.length ? <RecordsTable label="پیگیری درخواست‌های همکاری" columns={["درخواست","نوع","وضعیت"]}
+        rows={[
+          ...credentials.map(c=>({id:c.id,cells:[spaces[c.profession][0],"صلاحیت حرفه‌ای",status[c.status]]})),
+          ...centers.map((c,i)=>({id:`clinic-${i}`,cells:[c.name,"کلینیک",status[c.status]]})),
+        ]}/> : <p>هنوز مدرک یا مرکزی ثبت نکرده‌اید.</p>}
       <Link href="/account">ویرایش توانمندی‌های داوطلبانه</Link>
     </section>}
   </main>;

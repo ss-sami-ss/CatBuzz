@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useReducer, useRef, useState, type ReactNode, type FormEvent } from "react";
-import { cities, findPlaces, loadWeather, type Place, type Weather } from "./weather-data";
+import { cities, findPlaces, loadWeather, normalizeCity, type Place, type Weather } from "./weather-data";
 import styles from "./landing.module.css";
 
 const TehranWeather = createContext<Weather | null | undefined>(undefined);
@@ -48,12 +48,19 @@ export function WeatherControl() {
   const temperature = current?.temperature.toLocaleString("fa-IR");
 
   const panel = useRef<HTMLDetailsElement>(null);
+  const cityInput = useRef<HTMLInputElement>(null);
   const [city,setCity] = useState("");
-  const [matches,setMatches] = useState<Place[]>([]);
-  const [notice,setNotice] = useState("");
+  const [selected, setSelected] = useState<Place>();
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [search, setSearch] = useState<{ query: string; places: Place[]; notice?: string }>();
   const name=city.trim();
-  const options=[...cities,...matches];
-  const chosen=options.find(p=>p.name===name);
+  const query = normalizeCity(name);
+  const localMatches = cities.filter((place) =>
+    [place.name, ...place.aliases].some((alias) => normalizeCity(alias).includes(query)));
+  const matchingSearch = search?.query === query ? search : undefined;
+  const chosen = selected ?? localMatches.find((place) =>
+    [place.name, ...place.aliases].some((alias) => normalizeCity(alias) === query));
+  const options = localMatches.length ? localMatches : matchingSearch?.places ?? [];
   useEffect(()=>{
     function outside(event:Event){
       if(panel.current && !panel.current.contains(event.target as Node)) panel.current.open=false;
@@ -74,19 +81,18 @@ export function WeatherControl() {
     };
   },[]);
   useEffect(()=>{
-    if(name.length<2 || chosen)return;
+    if(!suggestionsOpen || name.length < 2 || localMatches.length) return;
     let active=true;
     const timer=setTimeout(async()=>{
       try{
         const places=await findPlaces(name);
         if(active){
-          setMatches(places);
-          setNotice(places.length?"":"شهری پیدا نشد.");
+          setSearch({ query, places, notice: places.length ? undefined : "شهری پیدا نشد." });
         }
-      }catch{if(active)setNotice("جست‌وجوی آنلاین در دسترس نیست.");}
+      }catch{if(active)setSearch({ query, places: [], notice: "جست‌وجوی آنلاین در دسترس نیست." });}
     },350);
     return ()=>{active=false;clearTimeout(timer);};
-  },[name,chosen]);
+  },[name, query, localMatches.length, suggestionsOpen]);
 
   async function forecast(place: Parameters<typeof loadWeather>[0]) {
     dispatch({ type: "start" });
@@ -105,10 +111,22 @@ export function WeatherControl() {
 
   function manual(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if(chosen) void forecast(chosen);
+    if(chosen) {
+      selectCity(chosen);
+      void forecast(chosen);
+    }
   }
 
-  return <details ref={panel} className={styles.weather}>
+  function selectCity(place: Place) {
+    setCity(place.name);
+    setSelected(place);
+    cityInput.current?.focus();
+    setSuggestionsOpen(false);
+  }
+
+  return <details ref={panel} className={styles.weather} onToggle={(event) => {
+    if (!event.currentTarget.open) setSuggestionsOpen(false);
+  }}>
     <summary className={styles.quiet} aria-label={current ? "تنظیم محل هواشناسی، "+current.place+"، "+current.description+"، "+temperature+" درجهٔ سانتی‌گراد" : "تنظیم محل هواشناسی"}>
       <WeatherIcon icon={current?.icon}/>
       <bdi dir="ltr">{temperature??"–"}°C</bdi>
@@ -124,15 +142,21 @@ export function WeatherControl() {
             </svg>
           </button>
         </div>
-        <input id="weather-city" type="search" list="weather-cities" placeholder="نام شهر را بنویسید" autoComplete="off"
-            maxLength={80} value={city} disabled={state.busy} onChange={e=>{
-              const value=e.target.value;
-              setCity(value);
-              setMatches(options.filter(p=>p.name===value && !cities.includes(p)));
-              setNotice("");
+        <div className={styles.weatherSearch}>
+          <input ref={cityInput} id="weather-city" type="search" dir="auto" placeholder="نام شهر را بنویسید" autoComplete="off"
+            maxLength={80} value={city} disabled={state.busy}
+            onFocus={() => setSuggestionsOpen(true)} onClick={() => setSuggestionsOpen(true)} onChange={event => {
+              setCity(event.target.value);
+              setSelected(undefined);
+              setSuggestionsOpen(true);
             }}/>
-        <datalist id="weather-cities">{options.map(p=><option key={p.name+p.latitude+p.longitude} value={p.name}/>)}</datalist>
-        {notice && <small role="status">{notice}</small>}
+          {suggestionsOpen && options.length > 0 && <ul className={styles.weatherPlaces} aria-label="پیشنهاد شهرها">
+            {options.map(place => <li key={`${place.name}-${place.latitude}-${place.longitude}`}>
+              <button type="button" onClick={() => selectCity(place)} disabled={state.busy}>{place.name}</button>
+            </li>)}
+          </ul>}
+        </div>
+        {suggestionsOpen && !options.length && matchingSearch?.notice && <small role="status">{matchingSearch.notice}</small>}
         {state.error && <small role="alert">{state.error}</small>}
         <button type="submit" className={styles.button} disabled={state.busy||!chosen}>{state.busy?"در حال دریافت…":"نمایش هوا"}</button>
       </form>

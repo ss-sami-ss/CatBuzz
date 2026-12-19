@@ -2,6 +2,8 @@ import {activeId,availableSpaces} from "@/server/account/workspaces";
 import {getDb} from "@/server/db/client";
 import {clinicLog,practiceHistory} from "@/server/care/visit-care";
 import {HoursForm,Patients} from "./practice";
+import { RecordsTable, recordDate, recordTime } from "@/components/ui/records-table";
+import { visitLabel } from "../visit-labels";
 import styles from "../../cats/cats.module.css";
 
 export default async function Practice(){
@@ -24,7 +26,14 @@ export default async function Practice(){
       {!log?<p role="alert">سوابق کلینیک در دسترس نیست.</p>:!log.length?<p>پذیرشی ثبت نشده است.</p>:null}
       {Array.from(clients,([key,list])=><details key={key}>
         <summary>{list[0]?.client||"کاربر "+key.slice(0,6)} · {list.length.toLocaleString("fa-IR")} درخواست</summary>
-        {list.map((r,i)=><p key={i}>{r.clinic} · {r.place?"حضوری":"آنلاین"} · {r.createdAt.toLocaleDateString("fa-IR",{timeZone:"Asia/Tehran"})} · {r.hasRx?"نسخه صادر شد":r.complete?"انجام شد":"در جریان"}</p>)}
+        <RecordsTable label="پذیرش‌های کلینیک" columns={["کلینیک و نوع ویزیت","تاریخ ثبت","ساعت تهران","وضعیت","نسخه"]}
+          rows={list.map(r=>({id:r.id,cells:[
+            <><strong>{r.clinic}</strong><small>{visitLabel(r)}</small></>,
+            <time dateTime={r.createdAt.toISOString()}>{recordDate.format(r.createdAt)}</time>,
+            <time dateTime={r.createdAt.toISOString()}>{recordTime.format(r.createdAt)}</time>,
+            r.complete?"تمام شده":!r.accepted?"در انتظار تأیید":r.place?"رزرو شده":"در حال انجام",
+            r.hasRx?"صادر شده":"ثبت نشده",
+          ]}))}/>
       </details>)}
     </section>}
     {!roles.includes("veterinarian")&&<p>نسخه و پروندهٔ درمانی فقط در پنل دامپزشک منتخب قابل مشاهده است.</p>}

@@ -4,6 +4,7 @@ import {useEffect,useReducer,type FormEvent} from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {Button} from "@/components/ui/button";
+import { RecordsTable, recordDate, recordTime } from "@/components/ui/records-table";
 import type {LostNotice} from "@/shared/contracts/adoption";
 import {api,Failure,message,value,write} from "./data";
 import styles from "../cats/cats.module.css";
@@ -82,18 +83,27 @@ export function LostFound(){
   return <>
     {state.notice && <p role="status">{state.notice}</p>}
     <h2>گزارش‌های من</h2>
-    {!data.rows.length?<p>هنوز گزارشی ثبت نکرده‌اید.</p>:<div className={board.cards}>{data.rows.map(r=>
-      <article key={r.id} className={styles.card}>
-        {r.photo && <Image unoptimized width={320} height={220} src={"data:image/jpeg;base64,"+r.photo} alt="عکس گربه"/>}
-        <strong>{r.type==="lost"?"گمشده":"پیداشده"} · {r.notice?.name||"بدون نام"}</strong>
-        <span>{r.notice?.published?"عمومی":"خصوصی"} · {r.notice?.district}</span>
-        <p>{r.description}</p>
+    {!data.rows.length?<p>هنوز گزارشی ثبت نکرده‌اید.</p>:<RecordsTable label="گزارش‌های گمشده و پیداشده"
+      columns={["گزارش","تاریخ مشاهده","ساعت تهران","نمایش و محله","پیگیری"]} rows={data.rows.map(r=>({
+      id:r.id,cells:[
+        <><strong>{r.type==="lost"?"گمشده":"پیداشده"} · {r.notice?.name||"بدون نام"}</strong>
+          <small>{r.description}</small>
+          {r.photo && <details><summary>عکس گزارش</summary>
+            <Image unoptimized width={160} height={110} style={{ maxWidth: "100%", height: "auto" }}
+              src={"data:image/jpeg;base64,"+r.photo} alt="عکس گربه"/>
+          </details>}</>,
+        r.lastSeenAt && <time dateTime={r.lastSeenAt}>{recordDate.format(new Date(r.lastSeenAt))}</time>,
+        r.lastSeenAt && <time dateTime={r.lastSeenAt}>{recordTime.format(new Date(r.lastSeenAt))}</time>,
+        <><strong>{r.notice?.published?"عمومی":"خصوصی"}</strong><small>{r.notice?.district}</small></>,
+        <>
         {state.confirm===r.id?<><p>این گزارش حذف شود؟</p>
           <Button disabled={busy} onClick={()=>remove(r.id)}>تأیید حذف</Button>
           <Button disabled={busy} variant="secondary" onClick={()=>dispatch({type:"delete"})}>انصراف</Button></>:<>
           <Button disabled={busy} onClick={()=>{dispatch({type:"edit",row:r});document.getElementById("report-title")?.focus();}}>ویرایش</Button>
           <Button disabled={busy} variant="secondary" onClick={()=>dispatch({type:"delete",id:r.id})}>حذف</Button></>}
-      </article>)}</div>}
+        </>,
+      ],
+    }))}/>}
     <h2 id="report-title" tabIndex={-1}>{editing?"ویرایش گزارش":"اعلام گربهٔ گمشده یا پیداشده"}</h2>
     <form key={editing?.id??"new"} className={styles.form+" "+board.form} onSubmit={save}>
       <fieldset disabled={busy}>

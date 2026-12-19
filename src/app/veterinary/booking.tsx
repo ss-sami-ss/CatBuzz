@@ -1,35 +1,50 @@
 "use client";
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useState} from "react";
 import {areas,type Provider} from "@/shared/contracts/visit-care";
+import type { Pet } from "@/shared/contracts/pets";
 import {api} from "../caregivers/data";
 import s from "./visits.module.css";
 
-export function Booking({local}:{local:boolean}){
+export function Booking({local, homeVisit, pets}:{local:boolean; homeVisit:boolean; pets:Pet[]}){
   const [area,setArea]=useState("");
   const [options,setOptions]=useState<Provider[]|null>();
   const [preferred,setPreferred]=useState("");
-  const [photo,setPhoto]=useState(false);
-  const [count,setCount]=useState(0);
-  const [photoKey,resetPhotos]=useState(0);
-  function countPhotos(){setCount((gallery.current?.files?.length??0)+(camera.current?.files?.length??0));}
-  const camera=useRef<HTMLInputElement>(null),gallery=useRef<HTMLInputElement>(null);
+  const [patient,setPatient]=useState<Pet>();
+  const [patientName, setPatientName] = useState("");
+  const [showPets, setShowPets] = useState(false);
   useEffect(()=>{
     if(local&&!area)return;
     const controller=new AbortController();
-    void api<Provider[]>("visit-providers"+(local?"?area="+encodeURIComponent(area):""),{signal:controller.signal}).then(rows=>{
+    void api<Provider[]>("visit-providers"+(local?"?area="+encodeURIComponent(area):"?kind="+(homeVisit?"owned":"street")),{signal:controller.signal}).then(rows=>{
       if(!controller.signal.aborted)setOptions(rows);
     },()=>{if(!controller.signal.aborted)setOptions(null);});
     return ()=>controller.abort();
-  },[local,area]);
+  },[local,area,homeVisit]);
   const nearest=options?.find(p=>p.available);
   return <>
-    <fieldset className={s.drug}>
+    {local || homeVisit ? <fieldset className={s.drug}>
       <legend>شناسنامهٔ بیمار</legend>
-      <label>نام گربه<input name="patientName" placeholder="نام یا لقب گربه" maxLength={80}/></label>
-      <label>سن تقریبی<input name="age" maxLength={50}/></label>
-      <label>جنسیت<select name="sex"><option>نامشخص</option><option>ماده</option><option>نر</option></select></label>
-      <label>رنگ و نشانه‌ها<input name="marks" maxLength={200}/></label>
-    </fieldset>
+      {homeVisit ? <>
+        <label>نام گربه<input name="patientName" placeholder="نام بیمار را بنویسید یا از شناسنامه‌ها انتخاب کنید"
+          value={patientName} maxLength={80} required onFocus={() => setShowPets(true)}
+          onChange={event => { setPatientName(event.target.value); setPatient(undefined); setShowPets(true); }}
+          onKeyDown={event => { if (event.key === "Escape") setShowPets(false); }}/></label>
+        {patient && <input type="hidden" name="catId" value={patient.id}/>}
+        {showPets && !patient && pets.length > 0 && <div className={s.line} role="group" aria-label="شناسنامه‌های گربهٔ خانگی">
+          {pets.filter(pet => pet.name.includes(patientName.trim())).map(pet =>
+            <button type="button" className={s.link} key={pet.id} onClick={() => {
+              setPatient(pet);
+              setPatientName(pet.name);
+              setShowPets(false);
+            }}>{pet.name}</button>)}
+        </div>}
+      </> : <label>نام گربه<input name="patientName" placeholder="نام یا لقب گربه" maxLength={80}/></label>}
+      {(!homeVisit || !patient) && <>
+        <label>سن تقریبی<input name="age" maxLength={50}/></label>
+        <label>جنسیت<select name="sex"><option>نامشخص</option><option>ماده</option><option>نر</option></select></label>
+        <label>رنگ و نشانه‌ها<input name="marks" maxLength={200}/></label>
+      </>}
+    </fieldset> : <label>نام یا لقب گربه <input name="patientName" maxLength={80} /></label>}
     {local&&<label>محله در تهران<select name="area" required value={area} onChange={e=>{setArea(e.target.value);setPreferred("");setOptions(undefined);}}>
       <option value="">انتخاب محله</option>{areas.map(a=><option key={a}>{a}</option>)}
     </select></label>}
@@ -47,15 +62,5 @@ export function Booking({local}:{local:boolean}){
       <small>نشانی دقیق فقط در طول ویزیت به پزشک منتخب نشان داده می‌شود.</small>
       <label>زمان پیشنهادی به وقت تهران<input name="window" type="datetime-local" required onChange={e=>e.target.setCustomValidity(Date.parse(e.target.value+":00+03:30")<=Date.now()?"زمان آینده را انتخاب کنید.":"")}/></label>
     </>}
-    <div className={s.photos}>
-      <button type="button" className={s.link} aria-expanded={photo} onClick={()=>setPhoto(!photo)}>
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4q1 0 1 2v10H2V9q0-2 1-2Z"/><circle cx="12" cy="13" r="4"/></svg> ارسال عکس
-      </button>
-      {photo&&<><button type="button" onClick={()=>gallery.current?.click()}>انتخاب از گالری</button><button type="button" onClick={()=>camera.current?.click()}>گرفتن عکس</button></>}
-      <input key={"gallery"+photoKey} name="photos" type="file" hidden ref={gallery} multiple accept="image/jpeg,image/png,image/webp" onChange={countPhotos}/>
-      <input key={"camera"+photoKey} name="photos" type="file" hidden ref={camera} capture="environment" accept="image/jpeg,image/png,image/webp" onChange={countPhotos}/>
-      <small>{count.toLocaleString("fa-IR")} از ۴ عکس</small>
-      {!!count&&<button type="button" onClick={()=>{resetPhotos(n=>n+1);setCount(0);}}>حذف عکس‌ها</button>}
-    </div>
   </>;
 }

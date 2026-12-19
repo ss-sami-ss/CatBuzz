@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect, useReducer, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { RecordsTable, recordDate, recordTime } from "@/components/ui/records-table";
 import { Skeleton } from "@/components/ui/skeleton";
 import { counselingPolicyVersion } from "@/shared/contracts/counseling";
 import styles from "../cats/cats.module.css";
 
-type Row = { id: string; topic: string; status: string; version: number; hasConsent: boolean };
+type Row = { id: string; topic: string; status: string; version: number; hasConsent: boolean; createdAt?: string };
 type State = { rows: Row[] | null; pending: boolean; message: string; gate: number; refresh: number };
 type Intent = { type: "loaded"; rows: Row[] } | { type: "fail"; message: string; gate: number } |
   { type: "start" } | { type: "refresh"; message: string };
@@ -73,12 +74,15 @@ export function CounselingForm() {
         <Button type="submit" disabled={state.pending}>ثبت درخواست</Button>
       </form>
       <h2>درخواست‌های من</h2>
-      {state.rows.length ? <ul className={styles.fundingList}>{state.rows.map((row) => {
+      {state.rows.length ? <RecordsTable label="درخواست‌های مشاوره" columns={["موضوع", "تاریخ ثبت", "ساعت تهران", "وضعیت", "پیگیری"]} rows={state.rows.map((row) => {
         const waiting = row.status === "awaiting_consent" || row.status === "submitted";
-        return <li key={row.id} className={styles.card}>
-          <strong>{row.topic}</strong>
+        const created = row.createdAt ? new Date(row.createdAt) : null;
+        return {id:row.id,cells:[
+          <strong>{row.topic}</strong>,
+          created && <time dateTime={row.createdAt}>{recordDate.format(created)}</time>,
+          created && <time dateTime={row.createdAt}>{recordTime.format(created)}</time>,
           <span>{row.status === "withdrawn" ? "لغو شده" : row.status === "assigned" ? "مشاور تخصیص یافته" :
-            row.status === "closed" ? "بسته شده" : row.hasConsent ? "رضایت ثبت شده. در انتظار تخصیص." : "در انتظار رضایت"}</span>
+            row.status === "closed" ? "بسته شده" : row.hasConsent ? "رضایت ثبت شده. در انتظار تخصیص." : "در انتظار رضایت"}</span>, <>
           {waiting && !row.hasConsent && <form className={styles.form} aria-label="رضایت برای تماس مشاور" onSubmit={(event) => {
             event.preventDefault();
             const fields = new FormData(event.currentTarget);
@@ -97,8 +101,8 @@ export function CounselingForm() {
             onClick={() => void mutate("/" + row.id + "/revoke-consent", { version: row.version }, "درخواست و دسترسی تماس لغو شد.")}>
             {row.hasConsent ? "لغو رضایت و درخواست" : "لغو درخواست"}
           </Button></div>}
-        </li>;
-      })}</ul> : <p>هنوز درخواست مشاوره‌ای ندارید.</p>}
+        </>]};
+      })}/> : <p>هنوز درخواست مشاوره‌ای ندارید.</p>}
     </>}
   </>;
 }

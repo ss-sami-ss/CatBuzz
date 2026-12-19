@@ -94,3 +94,11 @@
   text-underline-offset: .18em;
   cursor: pointer;
 }
+
+.signInLinks :is(a, button) {
+  text-decoration: none;
+}
+
+:global(html[data-theme=dark] [role=dialog]) .panel .signInLinks button {
+  background: transparent !important;
+}

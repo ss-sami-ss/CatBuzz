@@ -6,6 +6,7 @@ import { getDb } from "@/server/db/client";
 import { ApiError } from "@/server/http/api-error";
 import styles from "../cats/cats.module.css";
 import { VeterinaryView } from "./veterinary-view";
+import { listPets } from "@/server/cats/pets";
 
 export async function VisitPage({local}:{local:boolean}) {
   const token = (await cookies()).get("catbuzz_session")?.value;
@@ -22,7 +23,8 @@ export async function VisitPage({local}:{local:boolean}) {
   }
   return <main className={styles.page}>
     <h1>{local?"درخواست ویزیت حضوری":"درخواست ویزیت آنلاین"}</h1>
-    {active ? <VeterinaryView key={String(local)} local={local} canOffer={canOffer} />
+    {active ? <VeterinaryView key={String(local)} local={local} canOffer={canOffer}
+      pets={local ? [] : await listPets(getDb(), session.userId)} />
       : <p><Link href="/account">برای ثبت یا پیگیری درخواست وارد حساب فعال شوید</Link></p>}
   </main>;
 }

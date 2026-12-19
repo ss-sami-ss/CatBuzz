@@ -14,7 +14,7 @@ test.beforeEach(async({page},info)=>{
   });
 });
 
-test("live Tehran weather stays separate from previews and map credits are collapsible", async ({page})=>{
+test("live Tehran weather stays separate from previews and map credits have no overlay", async ({page})=>{
   await page.route("https://api.open-meteo.com/**",route=>route.fulfill({
     json:{current:{temperature_2m:9,weather_code:0,is_day:1}},
   }));
@@ -26,9 +26,8 @@ test("live Tehran weather stays separate from previews and map credits are colla
   await expect(panel.locator("[data-condition]")).toHaveAttribute("data-condition","☀️");
   await expect(panel.locator("small bdi")).toHaveText("۹°C");
   const credits=panel.locator('a[href*="openstreetmap.org"]');
-  await expect(credits).toBeHidden();
-  await page.getByLabel("منابع نقشه").click();
   await expect(credits).toBeVisible();
+  await expect(panel.getByLabel("منابع نقشه")).toHaveCount(0);
 });
 
 test("map filters needs and searches cats alongside streets", async ({page})=>{
@@ -221,7 +220,8 @@ test("clinic review requires an authorized session", async ({ page }) => {
   await expect(page.getByRole("button", { name: "تأیید و انتشار روی نقشه" })).toHaveCount(0);
 });
 
-test("Sima Iran shows one nearby cat then all twenty at the final two zooms",async({page})=>{
+test("live map handles Sima Iran count and all twenty cats at the final two zooms",async({page})=>{
+  test.skip(process.env.CATBUZZ_TEST_LOCAL_MAP !== "1", "Requires the local Sima Iran map seed");
   test.setTimeout(180000);
   await page.goto("/discover");
   const map=page.locator(".maplibregl-map");
@@ -247,6 +247,7 @@ test("Sima Iran shows one nearby cat then all twenty at the final two zooms",asy
   await expect.poll(fits).toBe(true);
   await map.locator(".maplibregl-ctrl-zoom-out").click();
   await expect(group).toHaveCount(1,{timeout:20000});
+  await expect(map.locator('[data-point="group"][data-lng="51.360529"]:not([hidden])')).toHaveText("۲۰");
   for(let zoom=14;zoom>=10;zoom--){
     await map.locator(".maplibregl-ctrl-zoom-out").click();
     await expect(map.locator("canvas[data-zoom='"+zoom+"']")).toHaveCount(1,{timeout:30000});
@@ -260,6 +261,17 @@ test("weather dismissal and sidebar pagination",async({page})=>{
   await weather.click();
   const city=page.getByLabel("انتخاب شهر",{exact:true});
   await expect(city).toBeVisible();
+  await city.fill("Shir");
+  const suggestions = page.getByRole("list", { name: "پیشنهاد شهرها" });
+  const shiraz = suggestions.getByRole("button", { name: "شیراز", exact: true });
+  await expect(shiraz).toBeVisible();
+  const fieldBounds = (await city.boundingBox())!;
+  const suggestionsBounds = (await suggestions.boundingBox())!;
+  expect(suggestionsBounds.y).toBeGreaterThanOrEqual(fieldBounds.y + fieldBounds.height - 1);
+  expect(suggestionsBounds.x).toBeCloseTo(fieldBounds.x, 0);
+  await shiraz.click();
+  await expect(city).toHaveValue("شیراز");
+  await expect(suggestions).toHaveCount(0);
   await city.fill("شیراز");
   await expect(page.getByRole("button",{name:"نمایش هوا"})).toBeEnabled();
   await page.keyboard.press("Escape");

@@ -1,9 +1,9 @@
 import { Suspense } from "react";
 import { fundingHandlers } from "@/server/funding/handlers";
 import { Skeleton } from "@/components/ui/skeleton";
+import { RecordsTable } from "@/components/ui/records-table";
 import type { z } from "zod";
 import type { PublicExpense, PublicFundraiser } from "@/shared/contracts/funding";
-import styles from "../cats.module.css";
 
 const amount = new Intl.NumberFormat("fa-IR");
 const statusLabels = { pending: "در انتظار بررسی", approved: "تأیید شده", rejected: "رد شده" };
@@ -20,22 +20,23 @@ async function FundingEntries({ catId }: { catId: string }) {
   ] = await Promise.all([fundraising.json(), spending.json()]);
   return <>
     <h3>درخواست‌های حمایت</h3>
-    {fundraisers.length ? <ul className={styles.fundingList}>{fundraisers.map((fundraiser) => <li key={fundraiser.id} className={styles.card}>
-      <strong>{fundraiser.title}</strong>
-      {fundraiser.description && <p>{fundraiser.description}</p>}
-      <span>مبلغ هدف {amount.format(fundraiser.goalMinor)} <bdi>{fundraiser.currency}</bdi></span>
-      <span>دریافت‌کننده {fundraiser.recipientDescription}</span>
-      <span>{fundraiser.status === "closed" ? "درخواست بسته شده" : "درخواست منتشر شده"}</span>
-    </li>)}</ul> : <p>درخواست حمایتی منتشر نشده است.</p>}
+    {fundraisers.length ? <RecordsTable label="درخواست‌های حمایت" columns={["درخواست","مبلغ هدف","دریافت‌کننده","وضعیت"]}
+      rows={fundraisers.map(fundraiser=>({id:fundraiser.id,cells:[
+        <><strong>{fundraiser.title}</strong>{fundraiser.description && <small>{fundraiser.description}</small>}</>,
+        <span>{amount.format(fundraiser.goalMinor)} <bdi>{fundraiser.currency}</bdi></span>,
+        fundraiser.recipientDescription,
+        fundraiser.status === "closed" ? "درخواست بسته شده" : "درخواست منتشر شده",
+      ]}))}/> : <p>درخواست حمایتی منتشر نشده است.</p>}
     <h3>هزینه‌های ثبت‌شده</h3>
-    {expenses.length ? <ul className={styles.fundingList}>{expenses.map((expense) => <li key={expense.id} className={styles.card}>
-      <strong>{expense.category ?? "هزینهٔ ثبت‌شده"}</strong>
-      <span>{amount.format(expense.amountMinor)} <bdi>{expense.currency}</bdi></span>
-      <time dateTime={expense.day}>{new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(expense.day))}</time>
-      <span>{statusLabels[expense.reviewStatus]}</span>
-      {expense.invoiceUrl ? <a href={expense.invoiceUrl}>مشاهدهٔ نسخهٔ عمومی فاکتور</a> :
-        <span>{expense.hasInvoice ? "نسخهٔ عمومی در دسترس نیست" : "فاکتور ثبت نشده است"}</span>}
-    </li>)}</ul> : <p>هنوز هزینه‌ای ثبت نشده است.</p>}
+    {expenses.length ? <RecordsTable label="هزینه‌های ثبت‌شده" columns={["نوع هزینه","مبلغ","تاریخ","وضعیت","فاکتور"]}
+      rows={expenses.map(expense=>({id:expense.id,cells:[
+        <strong>{expense.category ?? "هزینهٔ ثبت‌شده"}</strong>,
+        <span>{amount.format(expense.amountMinor)} <bdi>{expense.currency}</bdi></span>,
+        <time dateTime={expense.day}>{new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(expense.day))}</time>,
+        statusLabels[expense.reviewStatus],
+        expense.invoiceUrl ? <a href={expense.invoiceUrl}>مشاهدهٔ نسخهٔ عمومی فاکتور</a> :
+          expense.hasInvoice ? "نسخهٔ عمومی در دسترس نیست" : "فاکتور ثبت نشده است",
+      ]}))}/> : <p>هنوز هزینه‌ای ثبت نشده است.</p>}
   </>;
 }
 

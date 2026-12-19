@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { RecordsTable } from "@/components/ui/records-table";
 import { api, Failure, message, value, write } from "../caregivers/data";
 import styles from "../cats/cats.module.css";
 import { ReviewQueues } from "./review-queues";
@@ -29,13 +30,14 @@ function Queue({ profiles }: { profiles: boolean }) {
     {problem && <p role="alert">{problem}</p>}
     {notice && <p role="status">{notice}</p>}
     {!rows ? !problem && <p role="status">در حال بارگذاری…</p> : rows.length === 0 ? <p>موردی در صف نیست.</p> :
-      <ul className={styles.fundingList}>{rows.map((row) => <li key={row.id} className={styles.card}>
-        {profiles ? <dl>
+      <RecordsTable label={profiles ? "بررسی محتوای پروفایل" : "گزارش‌های تخلف نگهداری"}
+        columns={[profiles?"پروفایل":"گزارش","تصمیم"]} rows={rows.map(row=>({id:row.id,cells:[
+        profiles ? <dl>
           <dt>محدوده</dt><dd>{row.publicAreaLabel} <bdi>{row.publicCellId}</bdi></dd>
           <dt>ظرفیت</dt><dd>{row.capacity}</dd>
           <dt>خدمت</dt><dd>{row.serviceKinds?.map((kind) => kind === "foster" ? "خانهٔ موقت" : "نگهداری خانگی").join("، ")}</dd>
           <dt>شیوه</dt><dd>{row.modes?.map((mode) => mode === "host_home" ? "خانهٔ نگهدارنده" : "سر زدن").join("، ")}</dd>
-        </dl> : <><strong>{row.category === "welfare" ? "رفاه گربه" : row.category === "privacy" ? "حریم خصوصی" : "رفتار"}</strong><p>{row.description}</p></>}
+        </dl> : <><strong>{row.category === "welfare" ? "رفاه گربه" : row.category === "privacy" ? "حریم خصوصی" : "رفتار"}</strong><p>{row.description}</p></>,
         <form className={styles.form} onSubmit={async (event) => {
           event.preventDefault();
           const fields = new FormData(event.currentTarget);
@@ -56,8 +58,8 @@ function Queue({ profiles }: { profiles: boolean }) {
             : <><option value="actioned">رسیدگی شد</option><option value="dismissed">رد گزارش</option></>}</select></label>
           <label>دلیل تصمیم <textarea name="reason" minLength={2} maxLength={500} required /></label>
           <Button type="submit" disabled={busy}>ثبت تصمیم</Button>
-        </form>
-      </li>)}</ul>}
+        </form>,
+      ]}))}/>}
     {problem && <Button onClick={() => { setProblem(""); refresh((count) => count + 1); }}>تلاش دوباره</Button>}
   </section>;
 }

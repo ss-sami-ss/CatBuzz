@@ -6,6 +6,8 @@ import { createDb } from "@/server/db/client";
 import { serverEnv } from "@/server/env";
 import { deliverOutboxEvent, enqueueDueEvents } from "@/server/jobs/outbox";
 import { createOutboxConsumer, createOutboxQueue, relayOutbox } from "@/server/jobs/queue";
+import { cleanVisitAttachments } from "@/server/care/visit-attachment-cleanup";
+import { getMediaStorage } from "@/server/media/storage";
 
 const configuration = z.object({
   CATBUZZ_REMINDER_MINUTES: z.coerce.number().int().min(1).max(1440).default(30),
@@ -34,7 +36,16 @@ async function main() {
   try {
     await Promise.all([queue.waitUntilReady(), worker.waitUntilReady()]);
     console.log("CatBuzz notification worker ready");
+    let nextVisitCleanup = 0;
     while (!stop.signal.aborted) {
+      if (Date.now() >= nextVisitCleanup) {
+        nextVisitCleanup = Date.now() + 15 * 60_000;
+        try {
+          await cleanVisitAttachments(db, getMediaStorage(), new Date());
+        } catch {
+          console.error("Visit attachment cleanup failed; will retry");
+        }
+      }
       try {
         await expirePlacementRequests(db, new Date());
         await publishDuePlacementReviews(db, new Date());

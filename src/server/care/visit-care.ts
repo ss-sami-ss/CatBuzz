@@ -1,6 +1,6 @@
 import {and,eq,gt,isNull,or,gte,lt,lte,asc,sql} from "drizzle-orm";
 import {z} from "zod";
-import {Hours,type Provider} from "@/shared/contracts/visit-care";
+import {Hours,OnlineVisitKind,type Provider} from "@/shared/contracts/visit-care";
 import locations from "@/shared/visit-areas.json";
 import {authHandlers} from "../auth/handlers";
 import {requireProfessionalCredential} from "../auth/access-policy";
@@ -46,15 +46,15 @@ function distance(a:string,b:string){
   if(!Array.isArray(x)||!Array.isArray(y))return null;
   return Math.round(Math.hypot((x[0]!-y[0]!)*90,(x[1]!-y[1]!)*111)*10)/10;
 }
-export async function available(db:Reader,id:string,area:string|null,now:Date){
+export async function available(db:Reader,id:string|null,area:string|null,now:Date,kind:OnlineVisitKind="street",doctor?:string){
   const clock=new Intl.DateTimeFormat("en-GB",{hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:"Asia/Tehran"}).format(now);
   const rows=await db.selectDistinct({id:hours.ownerId,doctor:hours.doctorId,name:users.username,settings:hours.settings,clinic:clinics.name,clinicId:hours.clinicId})
     .from(hours).innerJoin(users,eq(users.id,hours.doctorId)).innerJoin(credentials,eq(credentials.userId,users.id))
-    .leftJoin(clinics,eq(clinics.id,hours.clinicId)).where(and(valid(now),or(isNull(hours.clinicId),and(eq(clinics.verifiedStatus,"verified"),
+    .leftJoin(clinics,eq(clinics.id,hours.clinicId)).where(and(valid(now),doctor ? eq(hours.doctorId,doctor) : undefined,or(isNull(hours.clinicId),and(eq(clinics.verifiedStatus,"verified"),
       sql`exists(select 1 from clinic_staff s where s.clinic_id=${hours.clinicId} and s.user_id=${hours.ownerId} and s.role='manager')`,
       sql`exists(select 1 from clinic_staff s where s.clinic_id=${hours.clinicId} and s.user_id=${hours.doctorId} and s.role<>'applicant')`))));
   return rows.flatMap(r=>{
-    const shift=area===null?r.settings.online:r.settings.local;
+    const shift=area===null?(kind==="owned"?r.settings.onlineOwned:r.settings.online):r.settings.local;
     if(!shift||r.doctor===id||area!==null&&!r.settings.areas.includes(area))return [];
     const {from,to}=shift;
     const available=from<to?clock>=from&&clock<to:clock>=from||clock<to;
@@ -63,9 +63,19 @@ export async function available(db:Reader,id:string,area:string|null,now:Date){
 }
 export const providers=withApi(async(request,ctx)=>{
   const id=await actor(request);
-  const list=await available(getDb(),id,new URL(request.url).searchParams.get("area"),new Date());
+  const params=new URL(request.url).searchParams;
+  const kind=OnlineVisitKind.safeParse(params.get("kind") ?? "street");
+  if(!kind.success)throw new ApiError("VALIDATION_FAILED");
+  const list=await available(getDb(),id,params.get("area"),new Date(),kind.data);
   return ok(ctx,list.map(({id,name,hours,available,distance}):Provider=>({id,name,hours,available,distance})));
 });
+
+export async function onlineQueuesForDoctor(db:Reader,doctor:string,now:Date) {
+  const queues = await Promise.all(OnlineVisitKind.options.map(async kind => ({
+    kind, accepting: (await available(db,null,null,now,kind,doctor)).some(provider=>provider.available),
+  })));
+  return queues.filter(queue=>queue.accepting).map(queue=>queue.kind);
+}
 export const calendar=withApi(async(request,ctx)=>{
   const id=await actor(request),db=getDb();
   if(request.method==="POST"){
@@ -89,7 +99,7 @@ export const calendar=withApi(async(request,ctx)=>{
 export async function practiceHistory(db:Reader,id:string){
   await requireProfessionalCredential(db,id,"veterinarian",new Date());
   return db.select({id:visits.id,createdAt:visits.createdAt,clientId:users.id,client:users.username,subject:visits.subject,
-    patient:visits.patient,place:visits.visitPlace,clinic:clinics.name,hasRx:sql<boolean>`${results.prescription} is not null`,
+    patient:visits.patient,place:visits.visitPlace,onlineKind:visits.onlineKind,clinic:clinics.name,hasRx:sql<boolean>`${results.prescription} is not null`,
     status:sql<string>`case when ${results.requestId} is null then 'in_progress' else 'completed' end`})
     .from(visits).innerJoin(users,eq(users.id,visits.requesterId)).leftJoin(results,eq(results.requestId,visits.id))
     .leftJoin(clinics,eq(visits.clinicId,clinics.id)).where(eq(visits.acceptedVeterinarianId,id)).orderBy(sql`${visits.createdAt} desc`);
@@ -114,8 +124,9 @@ export async function schedulePrescription(db:Db,id:string,input:{requestId:stri
 }
 
 export async function clinicLog(db:Reader,id:string){
-  return db.select({clinic:clinics.name,clientId:visits.requesterId,client:users.username,
-    place:visits.visitPlace,createdAt:visits.createdAt,hasRx:sql<boolean>`${results.prescription} is not null`,
+  return db.select({id:visits.id,clinic:clinics.name,clientId:visits.requesterId,client:users.username,
+    place:visits.visitPlace,onlineKind:visits.onlineKind,createdAt:visits.createdAt,hasRx:sql<boolean>`${results.prescription} is not null`,
+    accepted:sql<boolean>`${visits.acceptedVeterinarianId} is not null`,
     complete:sql<boolean>`${results.requestId} is not null`})
     .from(visits).innerJoin(clinics,eq(visits.clinicId,clinics.id))
     .innerJoin(users,eq(users.id,visits.requesterId))

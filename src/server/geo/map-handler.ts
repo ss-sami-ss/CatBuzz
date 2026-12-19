@@ -1,13 +1,16 @@
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { z } from "zod";
+import { simaCats, simaDemoCenter } from "@/app/home/discovery";
 import type { CatNeed } from "@/shared/contracts/cats";
 import { MapQuery, type PublicMapItem } from "@/shared/contracts/map";
 import type { Db } from "../db/client";
+import { cats } from "../db/schema";
 import { ok, parseQuery, withApi } from "../http/respond";
 import { PUBLIC_CELL_DEG, publicCellCenter } from "./public-cell";
 
 const MAP_ITEM_LIMIT = 500;
 const PUBLIC_CELL_SIZES = [PUBLIC_CELL_DEG, 0.05, 0.1];
+const demoIds = simaCats.map(cat => cat.id);
 type Query = z.output<typeof MapQuery>;
 type MapRow = {
   cell_id: string;
@@ -25,8 +28,8 @@ async function readPublicMap(db: Db, { bbox, zoom, needs, catName }: Query): Pro
   const details = zoom >= 13;
   // Only the local seed may expand a shared public cell. Never expose
   // mixed groups or derive separate pins from private observations.
-  const preview = details && process.env.NODE_ENV === "development" &&
-    ["localhost","127.0.0.1","[::1]"].includes(new URL(process.env.DATABASE_URL!).hostname);
+  const preview = process.env.NODE_ENV === "development" && !!process.env.DATABASE_URL &&
+    ["localhost","127.0.0.1","[::1]"].includes(new URL(process.env.DATABASE_URL).hostname);
   const sampleGroup=sql`bool_and(coalesce(
           cat.created_by in (select id from users where username in ('sample_volunteer_1','sample_volunteer_2'))
           and cat.public_area_label like 'محلهٔ نمونهٔ %', false))`;
@@ -63,7 +66,7 @@ async function readPublicMap(db: Db, { bbox, zoom, needs, catName }: Query): Pro
     ), grouped as (
       select ${details ? sql`candidate.cell_id` : sql`'g' || candidate.cluster_size || ':' || candidate.cluster_x || ':' || candidate.cluster_y`} as cell_id,
         count(*)::integer as count
-        ${preview ? sql`, case when count(*) > 1 and ${sampleGroup}
+        ${preview ? sql`, case when ${sampleGroup}
           then jsonb_agg(jsonb_build_object('id',cat.id,'name',cat.current_name,'needs',cat.needs)
                          order by cat.id) end as sample_members` : sql``}
         ${details ? sql`, min(cat.id::text)::uuid as cat_id` : sql``}
@@ -71,6 +74,7 @@ async function readPublicMap(db: Db, { bbox, zoom, needs, catName }: Query): Pro
       join cats cat on cat.public_cell_id = candidate.cell_id
       where cat.custody = 'street' and cat.lifecycle = 'active' and cat.last_seen_at is not null and cat.archived_at is null
         ${needsFilter}
+        ${preview ? sql`and cat.id not in (${sql.join(demoIds.map(id => sql`${id}::uuid`), sql`, `)})` : sql``}
       group by ${details ? sql`candidate.cell_id` : sql`candidate.cluster_size, candidate.cluster_x, candidate.cluster_y`}
       ${catName ? sql`having (count(*) = 1 ${preview ? sql`or ${sampleGroup}` : sql``}) and bool_or(strpos(
         translate(lower(cat.current_name), 'يىكآ ‌ـ', 'ییکا'),
@@ -92,7 +96,7 @@ async function readPublicMap(db: Db, { bbox, zoom, needs, catName }: Query): Pro
     return tx.execute<MapRow>(statement);
   });
 
-  return rows.map((row) => {
+  const items = rows.map((row): z.output<typeof PublicMapItem> => {
     const [lng, lat] = publicCellCenter(row.cell_id);
     const center: [number, number] = [Number(lng.toFixed(8)), Number(lat.toFixed(8))];
     if (!row.id || !row.last_seen_day) return {
@@ -109,6 +113,20 @@ async function readPublicMap(db: Db, { bbox, zoom, needs, catName }: Query): Pro
       thumbnailUrl: null,
     };
   });
+
+  const [lng, lat] = simaDemoCenter;
+  if (preview && lng >= minLng && lng <= maxLng && lat >= minLat && lat <= maxLat) {
+    const members = await db.select({ id: cats.id, name: cats.currentName, needs: cats.needs })
+      .from(cats).where(and(inArray(cats.id, demoIds), eq(cats.custody, "street"),
+        eq(cats.lifecycle, "active"), eq(cats.publicAreaLabel, "محلهٔ نمونهٔ سیمای ایران")))
+      .orderBy(cats.id);
+    const filtered = members.filter(member => (!needs?.length || needs.some(need => member.needs.includes(need))) &&
+      (!catName || member.name?.includes(catName)));
+    if (filtered.length) items.unshift({
+      kind: "cluster", cellId: "demo-sima-iran", center: simaDemoCenter, count: filtered.length, sampleMembers: filtered,
+    });
+  }
+  return items;
 }
 
 export function createMapHandler(getDb: () => Db) {

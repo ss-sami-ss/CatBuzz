@@ -57,10 +57,10 @@ export function arrangePins(map: LibreMap, ranks: WeakMap<HTMLElement, number>) 
   const zoom = map.getZoom();
   const far = zoom < 11;
   host.toggleAttribute("data-overview", far);
-  const limits = far ? [1, 2] : zoom < 13 ? [2, 3] : zoom < 14 ? [4, 4] : zoom < 15 ? [5, 6] : [Infinity, Infinity];
+  const limits = far ? [3, 2, 4] : zoom < 13 ? [4, 3, 6] : zoom < 14 ? [4, 4, 6] : zoom < 15 ? [5, 6, 8] : [Infinity, Infinity, Infinity];
   const center=map.getCenter();
   const nearbyCats: {lng:number;lat:number}[]=[];
-  const placed: { x: number; y: number }[] = [];
+  const placed: { x: number; y: number; index: number }[] = [];
   const points = Array.from(host.querySelectorAll<HTMLElement>("[data-point]")).map(pin => {
     if (!ranks.has(pin)) ranks.set(pin, Math.random());
     const chosen = pin.getAttribute("aria-pressed") === "true";
@@ -68,7 +68,7 @@ export function arrangePins(map: LibreMap, ranks: WeakMap<HTMLElement, number>) 
     // Reserve one slot around the camera focus before sampling the rest of the city.
     const focused=cat && Math.hypot((Number(pin.dataset.lng)-center.lng)*90500,(Number(pin.dataset.lat)-center.lat)*111000)<180;
     const priority = chosen ? 5 : focused ? 4 : !far && pin.dataset.urgent === "true" ? 3 : cat ? 2 : 0;
-    return { pin, chosen, index: cat ? 0 : 1, rank: priority + ranks.get(pin)! };
+    return { pin, chosen, index: pin.dataset.point === "group" ? 2 : cat ? 0 : 1, rank: priority + ranks.get(pin)! };
   });
   for (const { pin, chosen, index } of points.sort((a,b) => b.rank - a.rank)) {
     const lng=Number(pin.dataset.lng),lat=Number(pin.dataset.lat);
@@ -83,12 +83,13 @@ export function arrangePins(map: LibreMap, ranks: WeakMap<HTMLElement, number>) 
     const cat=pin.dataset.point==="cat";
     const crowded=cat && zoom<16 && nearbyCats.some(p=>Math.hypot((p.lng-lng)*90500,(p.lat-lat)*111000)<230);
     pin.toggleAttribute("data-compact",cat && zoom>=16 && zoom<17);
-    const show = chosen || (inside && !crowded && limits[index]! > 0 && !placed.some(p => Math.hypot(p.x - pt.x, p.y - pt.y) < gap));
+    const show = chosen || (inside && !crowded && limits[index]! > 0 &&
+      !placed.some(p => (index === 1 || p.index === 1 || p.index === index) && Math.hypot(p.x - pt.x, p.y - pt.y) < gap));
     pin.hidden = !show;
     if (show) {
       if(cat && inside)nearbyCats.push({lng,lat});
       if(!inside)continue;
-      placed.push(pt);
+      placed.push({ x: pt.x, y: pt.y, index });
       limits[index] = limits[index]! - 1;
     }
   }

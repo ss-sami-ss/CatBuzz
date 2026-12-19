@@ -14,10 +14,11 @@ export type SampleCat = z.infer<typeof PublicMapCat> & { area: string };
 
 // Synthetic sightings around the street search result in tehran-places.json.
 const simaNames = ["پشمک","موکا","توت","پنبه","شیر","نخود","ماه","نقره","تافی","چیپس","خرما","میشا","کشمش","پونه","لیمو","ملوس","هلو","پینو","تپلی","آبی"];
+export const simaDemoCenter: [number, number] = [51.360529, 35.752068];
 export const simaCats = simaNames.map((name,i):SampleCat=>({
   kind:"cat",id:"00000000-0000-4000-8000-"+String(101+i).padStart(12,"0"),name,
   area:"شهرک غرب، سیمای ایران",
-  center:[51.360529+(i%5-2)*(.000282-.000009*(3-Math.floor(i/5))),35.752068+(Math.floor(i/5)-1.5)*.00049],
+  center:[simaDemoCenter[0]+(i%5-2)*(.000282-.000009*(3-Math.floor(i/5))),simaDemoCenter[1]+(Math.floor(i/5)-1.5)*.00049],
   needs:[i%2?"food_water":"adoption"],lastSeenAt:"2026-11-15T12:00:00Z",thumbnailUrl:null,
 }));
 

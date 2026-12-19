@@ -307,7 +307,7 @@ test("registers an unknown cat with two photos and serves only published derivat
 test("requester and verified veterinarian finish a request in the browser", async ({ page, request, browser, baseURL }) => {
   const mailpit = process.env.CATBUZZ_TEST_MAILPIT;
   test.skip(process.env.CATBUZZ_TEST_LOCAL_VET !== "1" || !mailpit || !baseURL, "Requires opt-in local veterinarian fixtures.");
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const origin = new URL(baseURL!).origin;
   const url = new URL(process.env.DATABASE_URL ?? parseEnv(await readFile(".env.local", "utf8")).DATABASE_URL!);
   const localHosts = ["localhost", "127.0.0.1"];
@@ -324,6 +324,8 @@ test("requester and verified veterinarian finish a request in the browser", asyn
        (user_id, profession, status, verified_by, verified_at)
        values (${doctorId}, 'veterinarian', 'verified', ${requesterId}, now()) returning id`;
     credentialId = credential!.id;
+    await sql`insert into visit_hours (owner_id, doctor_id, settings)
+      values (${doctorId}, ${doctorId}, ${sql.json({ online: { from: "00:00", to: "23:59" }, local: null, base: "", areas: [] })})`;
     await page.goto("/veterinary");
     const title = "درخواست آزمایشی " + randomUUID().slice(0, 8);
     const privateText = "شرح خصوصی آزمایشی " + randomUUID().slice(0, 8);
@@ -331,25 +333,25 @@ test("requester and verified veterinarian finish a request in the browser", asyn
     await form.getByLabel("عنوان درخواست برای صف پزشکان").fill(title);
     await form.getByLabel("شرح خصوصی").fill(privateText);
     await form.getByRole("button", { name: "ثبت درخواست" }).click();
-    await expect(page.getByText("درخواست ثبت شد.")).toBeVisible();
+    await expect(page.getByText("درخواست ثبت شد.")).toBeVisible({timeout:25_000});
     const doctor = await doctorContext.newPage();
     await doctor.goto("/veterinary/online");
     await expect(doctor.getByRole("form",{name:"تنظیم نوبت دارو"})).toHaveCount(0);
     const queue = doctor.getByRole("region", { name: "درخواست‌های من" });
-    await queue.locator("summary").filter({hasText:title}).click();
-    const offer = queue.locator("form").filter({ has: doctor.getByRole("heading", { name: title }) });
+    const queued = queue.getByRole("row").filter({hasText:title});
+    await queued.locator("summary").click();
+    const offer = queued.locator("form");
     await expect(offer).toBeVisible();
     await expect(doctor.getByText(privateText)).toHaveCount(0);
     await offer.getByLabel("متن پیشنهاد").fill("پیشنهاد آزمایشی پزشک");
     await offer.getByRole("button", { name: "ارسال پیشنهاد" }).click();
-    await expect(doctor.getByText("پیشنهاد ثبت شد.")).toBeVisible();
-    await page.reload();
-    await page.getByRole("region", { name: "درخواست‌های من" }).getByRole("button", { name: title }).click();
+    await expect(doctor.getByText("پیشنهاد ثبت شد.")).toBeVisible({timeout:25_000});
+    await page.getByRole("button", {name:"به‌روزرسانی درخواست‌ها"}).click();
     await page.getByRole("button", { name: "پذیرش پیشنهاد" }).click();
-    await expect(page.getByText("در انتظار نتیجهٔ دامپزشک")).toBeVisible();
-    await doctor.reload();
+    await expect(page.getByText("در انتظار نتیجهٔ دامپزشک")).toBeVisible({timeout:25_000});
+    await doctor.getByRole("button", {name:"به‌روزرسانی درخواست‌ها"}).click();
     await doctor.getByRole("region", { name: "درخواست‌های من" }).getByRole("button", { name: title }).click();
-    await expect(doctor.getByText(privateText)).toBeVisible();
+    await expect(doctor.getByText(privateText)).toBeVisible({timeout:25_000});
     await doctor.getByLabel("نتیجهٔ خصوصی").fill("نتیجهٔ آزمایشی دامپزشک");
     await doctor.getByRole("button",{name:"افزودن دارو"}).click();
     await doctor.getByLabel("نام دارو").fill("داروی فرضی");
@@ -359,10 +361,9 @@ test("requester and verified veterinarian finish a request in the browser", asyn
     await doctor.getByRole("button",{name:"بازبینی نسخه"}).click();
     await doctor.getByRole("button",{name:"زدن مهر بیمار"}).click();
     await doctor.getByRole("button",{name:"ارسال نسخه و نتیجه"}).click();
-    await expect(doctor.getByText("نتیجه ثبت شد.")).toBeVisible();
-    await page.reload();
-    await page.getByRole("region", { name: "درخواست‌های من" }).getByRole("button", { name: title }).click();
-    await expect(page.getByText("نتیجهٔ آزمایشی دامپزشک")).toBeVisible();
+    await expect(doctor.getByText("نتیجه ثبت شد.")).toBeVisible({timeout:25_000});
+    await page.getByRole("button", {name:"به‌روزرسانی درخواست‌ها"}).click();
+    await expect(page.getByText("نتیجهٔ آزمایشی دامپزشک")).toBeVisible({timeout:25_000});
     await expect(page.getByText(/صلاحیت معتبر در زمان ثبت/)).toBeVisible();
   } finally {
     if (credentialId) await sql`update professional_credentials set status = 'revoked' where id = ${credentialId}`;

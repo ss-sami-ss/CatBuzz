@@ -9,6 +9,7 @@ import type { Capability } from "@/shared/contracts/users";
 import { accountApi, accountFailure, initialModel, reduceAccount } from "./account-controller";
 import { useRouter } from "next/navigation";
 import styles from "./account.module.css";
+import { PetPassports } from "./pet-passports";
 
 const capabilities: Record<Capability, string> = {
   feeding: "غذارسانی",
@@ -108,7 +109,7 @@ export function AccountView({ purpose = "sign_in", inDialog = false, profileOnly
           <TextField label="نام کاربری، ایمیل یا شمارهٔ تلفن" name="identifier" dir="ltr" autoComplete="username" maxLength={254} required />
           <TextField label="رمز عبور" name="password" passwordToggle dir="ltr" autoComplete="current-password" maxLength={128} required />
           <Button type="submit" disabled={busy}>ورود با رمز عبور</Button>
-          <div className={styles.authLinks}>
+          <div className={`${styles.authLinks} ${styles.signInLinks}`}>
             <button type="button" disabled={busy} onClick={() => dispatch({ type: "show", screen: { kind: "reset" } })}>رمز عبور را فراموش کرده‌ام</button>
             {onOpenSignUp ? <button type="button" disabled={busy} onClick={onOpenSignUp}>ثبت‌نام</button>
               : <Link href="/account?mode=sign_up">ثبت‌نام</Link>}
@@ -228,6 +229,7 @@ export function AccountView({ purpose = "sign_in", inDialog = false, profileOnly
             </fieldset>
             <Button type="submit" disabled={busy}>ذخیرهٔ توانمندی‌ها</Button>
           </form>
+          <PetPassports />
           {!profileOnly && <Button variant="secondary" disabled={busy} onClick={() => void run(async () => {
             await accountApi.logout();
             refreshSite();

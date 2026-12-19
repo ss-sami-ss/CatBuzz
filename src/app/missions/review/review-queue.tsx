@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { HelpReportDto } from "@/shared/contracts/help";
 import type { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { RecordsTable, recordDate, recordTime } from "@/components/ui/records-table";
 import { TextField } from "@/components/ui/text-field";
 import { post, send } from "../../cats/new/cat-data";
 import styles from "../../cats/cats.module.css";
@@ -75,13 +76,18 @@ export function ReviewQueue({ actorId, reviewers }: { actorId: string; reviewers
     }}>تازه‌سازی صف</Button></p>}
     {model.notice && <p role="status">{model.notice} {model.notice === "مأموریت ساخته شد." && <Link href="/missions">مشاهدهٔ مأموریت‌ها</Link>}</p>}
     {!model.pending && !model.error && model.reports.length === 0 && <p>گزارش بازی برای رسیدگی وجود ندارد.</p>}
-    {model.reports.map((report) => <article key={report.id} className={styles.card}>
-      <h2>{labels[report.urgency]}</h2>
-      <p>{report.description || "گزارش بدون شرح"}</p>
+    {!!model.reports.length && <RecordsTable label="صف رسیدگی به گزارش‌ها" columns={["شرح و مدارک","فوریت","مهلت رسیدگی","اقدام"]}
+      rows={model.reports.map(report => ({ id: report.id, cells: [
+      <><strong>{report.description || "گزارش بدون شرح"}</strong>
       {report.catId && <Link href={"/cats/" + report.catId}>پروندهٔ گربه</Link>}
       {report.evidenceIds.map((id, index) => <a key={id} href={"/api/v1/help-requests/" + report.id + "/evidence/" + id}>
         عکس خصوصی {(index + 1).toLocaleString("fa-IR")}
-      </a>)}
+      </a>)}</>,
+      labels[report.urgency],
+      report.deadlineAt && <time dateTime={report.deadlineAt}>
+        {recordDate.format(new Date(report.deadlineAt))} · {recordTime.format(new Date(report.deadlineAt))}
+      </time>,
+      <>
       <form className={styles.form} onSubmit={(event) => void act(event, report, "triage")}>
         <fieldset disabled={model.pending}>
           <legend>ارجاع گزارش</legend>
@@ -108,6 +114,7 @@ export function ReviewQueue({ actorId, reviewers }: { actorId: string; reviewers
           <Button type="submit" disabled={model.pending}>پایان رسیدگی</Button>
         </form>
       </>}
-    </article>)}
+      </>,
+    ] }))}/>}
   </section>;
 }

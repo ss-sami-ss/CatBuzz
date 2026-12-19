@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useReducer, useRef, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { RecordsTable } from "@/components/ui/records-table";
 import { api, message, value, write } from "../../caregivers/data";
 import styles from "../cats.module.css";
 
@@ -77,12 +78,14 @@ export function AdoptionPanel({ catId, active, canManage, listings, applications
       </li>)}</ul>}
     {active && applications.length > 0 && <section aria-labelledby="own-adoption-title">
       <h3 id="own-adoption-title">درخواست‌های سرپرستی شما</h3>
-      <ul className={styles.fundingList}>{applications.map((row) => <li key={row.id} className={styles.card}>
-        <strong>{kinds[row.kind]} · {applicationLabels[row.status]}</strong>
-        {row.listingStatus !== "open" && <span>آگهی بسته شده است.</span>}
-        {row.decisionReason && <p dir="auto">{row.decisionReason}</p>}
-        {row.placementId && <Link href={"/caregivers/stays/" + row.placementId}>جزئیات تحویل</Link>}
-      </li>)}</ul>
+      <RecordsTable label="درخواست‌های سرپرستی شما" columns={["نوع","وضعیت درخواست","وضعیت آگهی","توضیح و پیگیری"]}
+        rows={applications.map(row=>({id:row.id,cells:[
+          <strong>{kinds[row.kind]}</strong>,
+          applicationLabels[row.status],
+          row.listingStatus==="open"?"باز":"آگهی بسته شده است.",
+          <>{row.decisionReason && <span dir="auto">{row.decisionReason}</span>}
+            {row.placementId && <Link href={"/caregivers/stays/" + row.placementId}>جزئیات تحویل</Link>}</>,
+        ]}))}/>
     </section>}
     {accepted && (accepted.placementId ? <Link href={"/caregivers/stays/" + accepted.placementId}>جزئیات تحویل</Link> :
       <form className={styles.form} aria-label="برنامهٔ تحویل سرپرستی" onSubmit={(event) => void submit(event, "plan")}>
